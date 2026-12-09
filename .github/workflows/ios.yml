@@ -1,0 +1,57 @@
+name: RaceDesk Engineer iPhone
+
+on:
+  push:
+    branches: [main]
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pw-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode kiválasztása
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$X" ]; then sudo xcode-select -s "$X"; fi
+          xcodebuild -version
+      - name: XcodeGen
+        run: brew install xcodegen
+      - name: App fordítása (aláírás nélkül – Sideloadly írja alá)
+        working-directory: ios
+        run: |
+          xcodegen generate
+          xcodebuild -project RaceDeskEngineer.xcodeproj -scheme RaceDeskEngineer -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build > build.log 2>&1 || {
+              grep -E "error:|warning: .*Swift" build.log | sort -u | head -80
+              tail -n 60 build.log
+              exit 1
+            }
+          test -d build/Build/Products/Release-iphoneos/RaceDeskEngineer.app
+      - name: IPA csomagolása
+        working-directory: ios
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/RaceDeskEngineer.app Payload/
+          zip -qry ../RaceDesk-Engineer.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RaceDesk-Engineer-iPhone
+          path: RaceDesk-Engineer.ipa
+          if-no-files-found: error
+      - name: Közzététel állandó címen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view app >/dev/null 2>&1 || gh release create app --title "RaceDesk Engineer" --notes "A legfrissebb változatok: PC (RaceDesk-Engineer.exe), Android/tévé (RaceDesk-Engineer.apk), iPhone (RaceDesk-Engineer.ipa)." --latest || true
+          gh release upload app RaceDesk-Engineer.ipa --clobber

@@ -1,0 +1,42 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'hu.racedesk.engineer'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'hu.racedesk.engineer'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    // Az aláíró kulcs nincs a tárolóban: a fordító gép adja meg környezeti változókban.
+    // Mindig ugyanaz a kulcs kell, hogy az új változat a régire települjön.
+    def ks = System.getenv('PW_KEYSTORE')
+    signingConfigs {
+        if (ks != null && new File(ks).exists()) {
+            pitwall {
+                storeFile new File(ks)
+                storePassword System.getenv('PW_KEYSTORE_PASSWORD')
+                keyAlias 'pitwall'
+                keyPassword System.getenv('PW_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig = (ks != null && new File(ks).exists()) ? signingConfigs.pitwall : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

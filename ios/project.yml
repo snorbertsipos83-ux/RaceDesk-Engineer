@@ -1,0 +1,32 @@
+name: RaceDeskEngineer
+options:
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  RaceDeskEngineer:
+    type: application
+    platform: iOS
+    sources:
+      - path: RaceDeskEngineer
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        PRODUCT_NAME: RaceDeskEngineer
+        PRODUCT_BUNDLE_IDENTIFIER: hu.racedesk.engineer
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_FILE: RaceDeskEngineer/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        OTHER_LDFLAGS:
+          - -framework WebKit
+schemes:
+  RaceDeskEngineer:
+    build:
+      targets:
+        RaceDeskEngineer: all

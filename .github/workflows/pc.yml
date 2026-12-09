@@ -1,0 +1,53 @@
+name: RaceDesk Engineer PC (Windows)
+
+on:
+  push:
+    branches: [main]
+    paths: ['pc/**', '.github/workflows/pc.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pw-pc-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Gyors önellenőrzés (demó mód 6 másodpercig)
+        working-directory: pc
+        shell: pwsh
+        run: |
+          $p = Start-Process python -ArgumentList "pitwall.py --demo --port 8799" -PassThru -NoNewWindow
+          Start-Sleep -Seconds 6
+          $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/ping
+          if (-not $r.Content.StartsWith("PITWALL")) { throw "ping hiba" }
+          $j = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/allapot.json).Content | ConvertFrom-Json
+          if ($j.cars.Count -ne 20) { throw "nincs autóadat" }
+          Stop-Process -Id $p.Id
+          Remove-Item -Recurse -Force RaceDesk_adatok -ErrorAction SilentlyContinue
+      - name: EXE készítése
+        working-directory: pc
+        run: |
+          pip install pyinstaller
+          pyinstaller --onefile --name RaceDesk-Engineer --add-data "web;web" --icon NONE pitwall.py
+          copy dist\RaceDesk-Engineer.exe ..\RaceDesk-Engineer.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RaceDesk-Engineer-PC
+          path: RaceDesk-Engineer.exe
+      - name: Közzététel állandó címen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release view app >/dev/null 2>&1 || gh release create app --title "RaceDesk Engineer" --notes "A legfrissebb változatok: PC (RaceDesk-Engineer.exe), Android/tévé (RaceDesk-Engineer.apk), iPhone (RaceDesk-Engineer.ipa)." --latest || true
+          gh release upload app RaceDesk-Engineer.exe --clobber

@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>RACEDESK ENGINEER</title>
+<style>
+:root{
+  --bg:#06080b; --panel:#0d1116; --panel2:#121820; --line:#1d2630; --txt:#d9e1ea; --dim:#7b8794; --faint:#4a5562;
+  --hy:#e8393a; --p2:#2f7df6; --gt3:#f2a516; --me:#18d6c8;
+  --purple:#b05cff; --green:#25d366; --yellow:#f5d000; --red:#ff4d4d; --orange:#ff9a3c;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:var(--bg)} body{width:1920px;height:1080px;background:var(--bg);color:var(--txt);overflow:hidden;transform-origin:0 0;position:absolute;left:0;top:0;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
+  font-family:"sans-serif-condensed","Roboto Condensed","Roboto","Inter",sans-serif;font-variant-numeric:tabular-nums}
+#app{display:grid;grid-template-rows:62px 1fr;gap:8px;padding:8px;height:1080px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:4px;position:relative;overflow:hidden;min-width:0;min-height:0}
+.ptitle{font-size:13px;letter-spacing:2px;color:var(--dim);text-transform:uppercase;padding:8px 12px 4px;font-weight:600;white-space:nowrap}
+.ptitle b{color:var(--txt);font-weight:700}
+.pc{position:absolute;left:0;top:30px}
+/* fejléc */
+#hdr{display:flex;align-items:stretch;gap:8px}
+#hdr .blk{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:6px 14px;display:flex;flex-direction:column;justify-content:center;min-width:110px}
+#hdr .lbl{font-size:11px;letter-spacing:2px;color:var(--dim);text-transform:uppercase;white-space:nowrap}
+#hdr .val{font-size:24px;font-weight:700;line-height:1.1;white-space:nowrap}
+#hdr .brand{font-size:26px;font-weight:800;letter-spacing:4px;color:var(--me);min-width:190px}
+#flag{min-width:140px;text-align:center}
+#hdr .grow{flex:1}
+#tabs{display:flex;gap:6px;align-items:stretch}
+#tabs div{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:0 18px;display:flex;align-items:center;font-size:17px;font-weight:700;letter-spacing:1.5px;color:var(--dim)}
+#tabs div.on{background:var(--me);color:#001;border-color:var(--me)}
+#tabs div span{font-size:12px;margin-right:8px;opacity:.7}
+.conn{font-size:13px;color:var(--dim);white-space:nowrap}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--green);margin-right:6px;vertical-align:middle}
+/* oldalak */
+.page{display:none;gap:8px;min-height:0}
+.page.on{display:grid}
+#p1{grid-template-columns:1010px 1fr}
+#p1r{display:grid;grid-template-rows:350px 300px 1fr;gap:8px;min-height:0}
+#p1mid{display:grid;grid-template-columns:1fr 1fr;gap:8px;min-height:0}
+#p2{grid-template-columns:1fr 600px}
+#p2r{display:grid;grid-template-rows:440px 1fr;gap:8px;min-height:0}
+#p3{grid-template-columns:760px 1fr}
+#p3l{display:grid;grid-template-rows:600px 1fr;gap:8px;min-height:0}
+#p3r{display:grid;grid-template-rows:400px 1fr;gap:8px;min-height:0}
+/* táblázatok */
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;letter-spacing:1.5px;color:var(--dim);font-weight:600;text-align:right;padding:6px 6px;border-bottom:1px solid var(--line);background:var(--panel2);white-space:nowrap}
+td{text-align:right;border-bottom:1px solid #141a21;white-space:nowrap;padding:0 6px}
+th.l,td.l{text-align:left} th.c,td.c{text-align:center}
+#tower td{font-size:19px;height:43px}
+#tower td.pos{font-weight:800;text-align:center;width:44px;font-size:21px}
+#tower td.cls{width:8px;padding:0}
+#tower td.num{width:54px;text-align:center;font-weight:700;color:#fff}
+#tower td.drv{font-weight:600;overflow:hidden;text-overflow:ellipsis;max-width:180px}
+#tower td.sec{font-size:17px}
+td.small{color:var(--dim)}
+tr.me td{background:rgba(24,214,200,.12)}
+tr.me td.pos{background:var(--me);color:#001}
+tr.pit td{color:var(--faint)}
+tr.ghost td{background:rgba(255,255,255,.06);color:var(--me);font-style:italic;font-size:15px!important;height:26px!important}
+.pb{color:var(--green)} .ob{color:var(--purple)}
+.badge{font-size:12px;border-radius:3px;padding:2px 6px;font-weight:700}
+.pitb{background:#3a3f46;color:#fff}
+.dots td{font-size:12px!important;height:20px!important;color:var(--dim);text-align:center!important;background:#0a0d11}
+/* stratégia */
+.strat{padding:2px 12px;display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.nb{background:var(--panel2);border-radius:3px;padding:5px 9px;min-width:0}
+.nb .l{font-size:11px;color:var(--dim);letter-spacing:1px;text-transform:uppercase;white-space:nowrap}
+.nb .v{font-size:22px;font-weight:700;white-space:nowrap}
+.nb .v small{font-size:14px;color:var(--dim);font-weight:600;margin-left:4px}
+.win{grid-column:1/3;background:var(--panel2);border-radius:3px;padding:6px 9px}
+.win .bar{position:relative;height:16px;background:#1a2129;border-radius:2px;margin-top:5px}
+.win .bar i{position:absolute;top:0;bottom:0;border-radius:2px}
+.win .lbls{display:flex;justify-content:space-between;font-size:13px;color:var(--dim);margin-top:3px}
+.rejoin{position:absolute;left:12px;right:12px;bottom:10px;font-size:17px;line-height:1.35}
+.rejoin b{color:var(--me)}
+/* események */
+#events{padding:0 12px}
+.ev{display:grid;grid-template-columns:70px 64px 1fr;gap:10px;align-items:center;font-size:18px;height:34px;border-bottom:1px solid #141a21;white-space:nowrap;overflow:hidden}
+.ev .t{color:var(--dim);font-size:15px}
+.ev .k{font-size:12px;font-weight:800;text-align:center;border-radius:3px;padding:3px 0;color:#000}
+/* szegmens tábla */
+#segT td{font-size:18px;height:31px}
+.gain{color:var(--green)} .loss{color:var(--red)}
+.dbar{display:inline-block;height:10px;vertical-align:middle;border-radius:2px}
+/* autó oldal */
+#tyresBig{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:10px 40px;padding:6px 14px 14px;height:calc(100% - 30px)}
+.tb{background:var(--panel2);border-radius:4px;padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+.tb .hd{display:flex;justify-content:space-between;font-size:15px;color:var(--dim);letter-spacing:1px}
+.tb .hd b{color:var(--txt);font-size:18px}
+.tb .t3{display:flex;gap:4px}
+.tb .t3 span{flex:1;text-align:center;font-size:30px;font-weight:800;border-radius:3px;padding:6px 0;color:#000}
+.tb .t3l{display:flex;gap:4px;font-size:11px;color:var(--dim);letter-spacing:1px}
+.tb .t3l span{flex:1;text-align:center}
+.tb .row{display:flex;justify-content:space-between;font-size:16px;color:var(--dim)}
+.tb .row b{color:var(--txt);font-size:20px}
+.wear{height:10px;background:#1a2129;border-radius:2px;overflow:hidden}
+.wear i{display:block;height:100%}
+#sysGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:4px 12px}
+.bars{padding:6px 12px;display:flex;flex-direction:column;gap:12px}
+.hb .top{display:flex;justify-content:space-between;font-size:14px;color:var(--dim);letter-spacing:1px}
+.hb .top b{color:var(--txt);font-size:18px}
+.hb .track{height:14px;background:#1a2129;border-radius:2px;overflow:hidden;margin-top:4px}
+.hb .track i{display:block;height:100%}
+#lapT td{font-size:17px;height:32px}
+#wait{position:fixed;inset:0;background:rgba(6,8,11,.88);display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;font-size:30px;z-index:9}
+#wait small{font-size:18px;color:var(--dim)}
+#help{position:fixed;right:16px;bottom:10px;font-size:13px;color:var(--faint)}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="hdr">
+    <div class="blk brand">RACEDESK</div>
+    <div class="blk"><span class="lbl">Szakasz</span><span class="val" id="hSess">–</span></div>
+    <div class="blk"><span class="lbl">Hátralévő idő</span><span class="val" id="hTime">–</span></div>
+    <div class="blk"><span class="lbl">Pálya</span><span class="val" id="hTrack">–</span></div>
+    <div class="blk"><span class="lbl">Levegő / Pálya</span><span class="val" id="hTemp">–</span></div>
+    <div class="blk"><span class="lbl">Eső</span><span class="val" id="hRain">–</span></div>
+    <div class="blk" id="flag"><span class="lbl" style="color:#06140a">Zászló</span><span class="val" id="hFlag" style="color:#06140a">–</span></div>
+    <div class="grow"></div>
+    <div id="tabs"><div data-p="0"><span>1</span>VERSENY</div><div data-p="1"><span>2</span>TELEMETRIA</div><div data-p="2"><span>3</span>AUTÓ</div></div>
+    <div class="blk"><span class="conn" id="hConn"><span class="dot"></span>DEMÓ</span><span class="val" id="hClock" style="font-size:20px">–</span></div>
+  </div>
+
+  <!-- 1. VERSENY (RaceWatch-szerű stratégiai nézet) -->
+  <div class="page" id="p1">
+    <div id="tower" class="panel">
+      <table>
+        <thead><tr><th class="c">POZ</th><th></th><th class="c">#</th><th class="l">VERSENYZŐ</th><th>KÖR</th><th>HÁTRÁNY</th><th>ELŐTTE</th>
+          <th>UTOLSÓ</th><th>LEGJOBB</th><th>S1</th><th>S2</th><th>S3</th><th class="c">STINT</th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <div id="p1r">
+      <div class="panel" id="gapP"><div class="ptitle">Versenytörténet – hátrány a kategóriaelsőhöz (mp) · <b id="gapCls">–</b></div><canvas class="pc" id="gapC"></canvas></div>
+      <div id="p1mid">
+        <div class="panel" id="stratP"><div class="ptitle">Stratégia · boxablak</div>
+          <div class="strat">
+            <div class="nb"><div class="l">Üzemanyag elég</div><div class="v" id="sFuel">–</div></div>
+            <div class="nb"><div class="l">Hátralévő körök</div><div class="v" id="sLaps">–</div></div>
+            <div class="nb"><div class="l">Még szükséges kiállás</div><div class="v" id="sStops">–</div></div>
+            <div class="nb"><div class="l">Gumik a stintben</div><div class="v" id="sStint">–</div></div>
+            <div class="win"><div class="l" style="font-size:11px;color:var(--dim);letter-spacing:1px">BOXABLAK (KÖR)</div>
+              <div class="bar" id="sWinBar"></div><div class="lbls" id="sWinLbl"></div></div>
+          </div>
+        </div>
+        <div class="panel" id="rejP"><div class="ptitle">Ha most kiállsz · boxveszteség <b id="rPl">–</b></div>
+          <canvas class="pc" id="rejC"></canvas>
+          <div class="rejoin" id="rTxt">–</div>
+        </div>
+      </div>
+      <div class="panel"><div class="ptitle">Események · riasztások</div><div id="events"></div></div>
+    </div>
+  </div>
+
+  <!-- 2. TELEMETRIA (ATLAS / Pi Toolbox-szerű elemzés) -->
+  <div class="page" id="p2">
+    <div class="panel" id="teleP"><div class="ptitle">Hullámforma – aktuális kör <b style="color:var(--me)">━</b> vs. referencia (legjobb kör) <b style="color:#6b7480">━</b> · távolság szerint</div><canvas class="pc" id="teleC"></canvas></div>
+    <div id="p2r">
+      <div class="panel" id="mapP"><div class="ptitle">Pályatérkép – hol nyersz <b class="gain">■</b> / hol vesztesz <b class="loss">■</b></div><canvas class="pc" id="mapC"></canvas></div>
+      <div class="panel"><div class="ptitle">Kanyarszegmensek – aktuális vs. legjobb kör</div>
+        <table id="segT"><thead><tr><th class="l">SZEGMENS</th><th>LEGJOBB</th><th>MOST</th><th>KÜLÖNBSÉG</th><th></th><th>MIN. SEB.</th></tr></thead><tbody></tbody></table>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. AUTÓ (rendszerek, köri összesítő) -->
+  <div class="page" id="p3">
+    <div id="p3l">
+      <div class="panel"><div class="ptitle" id="carTitle">Gumik és fékek</div><div id="tyresBig"></div></div>
+      <div class="panel"><div class="ptitle">Rendszerek</div>
+        <div id="sysGrid"></div>
+        <div class="bars" id="sysBars"></div>
+      </div>
+    </div>
+    <div id="p3r">
+      <div class="panel" id="stintP"><div class="ptitle">Stint – köridők és gumikopás trendje · <b id="degTxt">–</b></div><canvas class="pc" id="stintC"></canvas></div>
+      <div class="panel"><div class="ptitle">Köri összesítő</div>
+        <table id="lapT"><thead><tr><th class="c">KÖR</th><th>KÖRIDŐ</th><th>S1</th><th>S2</th><th>S3</th><th>DELTA</th><th>ÜZEMANYAG</th><th>V.MAX</th><th>GUMI Ø</th><th>ÁLLAPOT</th></tr></thead><tbody></tbody></table>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="wait">Várakozás a Le Mans Ultimate adataira…<small id="waitSub"></small></div>
+<div id="help">◀ ▶ lapozás</div>
+
+<script>
+"use strict";
+const CLS = {HY:{c:'#e8393a',n:'HYPERCAR'},P2:{c:'#2f7df6',n:'LMP2'},P3:{c:'#ff7ab6',n:'LMP3'},GTE:{c:'#ff9a3c',n:'GTE'},GT3:{c:'#f2a516',n:'LMGT3'}};
+const FONT = 'sans-serif-condensed, "Roboto Condensed", Roboto, sans-serif';
+const $ = id => document.getElementById(id);
+const clsCol = c => (CLS[c]||{c:'#9aa4ae'}).c;
+const clsName = c => (CLS[c]||{n:c}).n;
+
+// ---------- formázók ----------
+function fmtLap(t){ if(!(t>0)) return '–'; const m=Math.floor(t/60), s=t-m*60; return m ? m+':'+s.toFixed(3).padStart(6,'0') : s.toFixed(3); }
+function fmtSec(t){ return t>0 ? t.toFixed(3) : '–'; }
+function fmtClock(t){ if(!(t>=0)) return '–'; t=Math.floor(t); const h=Math.floor(t/3600),m=Math.floor(t%3600/60),s=t%60; return (h?h+':':'')+String(m).padStart(h?2:1,'0')+':'+String(s).padStart(2,'0'); }
+function fmtGap(c){ if(c.lapsBehind>0) return '+'+c.lapsBehind+' KÖR'; return c.gap>0 ? '+'+c.gap.toFixed(1) : ''; }
+function sgn(v,d=2){ return (v>=0?'+':'')+v.toFixed(d); }
+// színküszöbök (ATLAS numerikus kijelző elv)
+function tyreCol(t){ if(t<65) return '#4aa3ff'; if(t<78) return '#7fd0ff'; if(t<98) return '#25d366'; if(t<108) return '#f5d000'; return '#ff4d4d'; }
+function brakeCol(t){ if(t<250) return '#7fd0ff'; if(t<650) return '#25d366'; if(t<850) return '#f5d000'; return '#ff4d4d'; }
+function thr(v,lo,hi){ return v>=hi?'var(--red)':(v>=lo?'var(--yellow)':'var(--green)'); }
+
+// ---------- vásznak ----------
+function setupCanvas(cv){ const p=cv.parentElement, w=p.clientWidth, h=p.clientHeight-30, r=window.devicePixelRatio||1;
+  if(cv._w===w && cv._h===h) return cv._g; cv.width=w*r; cv.height=h*r; cv.style.width=w+'px'; cv.style.height=h+'px';
+  const g=cv.getContext('2d'); g.setTransform(r,0,0,r,0,0); cv._w=w; cv._h=h; cv._g=g; return g; }
+function cv(id){ const c=$(id); const g=setupCanvas(c); g.clearRect(0,0,c._w,c._h); return [g,c._w,c._h]; }
+
+// =====================================================================
+// Kliensoldali feldolgozás (élő és demó adatra is): előzmények, események
+// =====================================================================
+const newH = () => ({ gap:{}, lastLap:{}, laps:[], events:[], prev:null, stintStart:{}, seeded:false });
+let H = newH(), lastMode = null;
+function pushEvent(kind, txt, col, st){ H.events.unshift({t: st.session.elapsed, kind, txt, col}); if(H.events.length>40) H.events.length=40; }
+function process(st){
+  if(!H.seeded && st.seed){ Object.assign(H.gap, st.seed.gap||{}); H.laps = (st.seed.laps||[]).slice(); (st.seed.events||[]).forEach(e=>H.events.push(e)); H.seeded=true; }
+  const cars=st.cars, byId={}; cars.forEach(c=>byId[c.id]=c);
+  // kategóriaelső
+  const leaders={}; cars.forEach(c=>{ if(!leaders[c.cls] || c.classPos<leaders[c.cls].classPos) leaders[c.cls]=c; });
+  for(const c of cars){
+    const L=leaders[c.cls]; const g = L ? (L.total-c.total)/st.trackLen*(c.best||c.last||120) : 0;
+    const arr=H.gap[c.id]||(H.gap[c.id]=[]);
+    if(!arr.length || arr[arr.length-1].lap!==c.laps) arr.push({lap:c.laps, g:Math.max(0,g)}); else arr[arr.length-1].g=Math.max(0,g);
+    if(arr.length>400) arr.shift();
+  }
+  const p=H.prev;
+  if(p){
+    const pb={}; p.cars.forEach(c=>pb[c.id]=c);
+    const classBest={}; p.cars.forEach(c=>{ if(c.best>0 && (!classBest[c.cls]||c.best<classBest[c.cls])) classBest[c.cls]=c.best; });
+    for(const c of cars){ const o=pb[c.id]; if(!o) continue;
+      if(c.inPit && !o.inPit) pushEvent('BOX', `#${c.num} ${c.name} kiállt (P${c.pos})`, '#9aa4ae', st);
+      if(!c.inPit && o.inPit) { pushEvent('BOX', `#${c.num} ${c.name} visszaállt (P${c.pos})`, '#9aa4ae', st); H.stintStart[c.id]=c.laps; }
+      if(c.best>0 && c.best!==o.best && classBest[c.cls] && c.best<classBest[c.cls]) pushEvent('LILA', `#${c.num} ${c.name} kategória-legjobb: ${fmtLap(c.best)}`, '#b05cff', st);
+      if(c.me && c.pos!==o.pos) pushEvent(c.pos<o.pos?'ELŐZÉS':'VESZTÉS', `Helyezés: P${o.pos} → P${c.pos}`, c.pos<o.pos?'#25d366':'#ff4d4d', st);
+    }
+    if(st.session.flag!==p.session.flag) pushEvent('ZÁSZLÓ', 'Zászló: '+flagName(st.session.flag)[0], flagName(st.session.flag)[1], st);
+    const m=st.me, pm=p.me;
+    if(m && pm && m.lap!==pm.lap && m.lastLap>0){
+      H.laps.push({lap:m.lap-1, time:m.lastLap, s1:m.lastS1, s2:m.lastS2, s3:m.lastLap-m.lastS1-m.lastS2, fuel:Math.max(0,(H._fuelAtLap??m.fuel)-m.fuel), vmax:H._vmax||0,
+        tyre:m.tyres.reduce((a,t)=>a+t.temps[1],0)/4, wear:m.tyres.reduce((a,t)=>a+t.wear,0)/4, best:m.lastLap<=m.best+1e-4});
+      if(H.laps.length>60) H.laps.shift();
+      if(m.lastLap<=m.best+1e-4) pushEvent('EGYÉNI', 'Új egyéni legjobb kör: '+fmtLap(m.lastLap), '#25d366', st);
+      H._fuelAtLap=m.fuel; H._vmax=0;
+    }
+    if(m){ H._vmax=Math.max(H._vmax||0,m.speed); if(H._fuelAtLap==null) H._fuelAtLap=m.fuel;
+      const fl=m.fuelPerLap>0?m.fuel/m.fuelPerLap:99, pfl=pm&&pm.fuelPerLap>0?pm.fuel/pm.fuelPerLap:99;
+      if(fl<2.0 && pfl>=2.0) pushEvent('ÜZEMA.', 'Kevés üzemanyag: kb. '+fl.toFixed(1)+' körre elég', '#ff4d4d', st);
+      const hot=m.tyres.findIndex(t=>Math.max(...t.temps)>=108), phot=pm?pm.tyres.findIndex(t=>Math.max(...t.temps)>=108):-1;
+      if(hot>=0 && phot<0) pushEvent('GUMI', ['Bal első','Jobb első','Bal hátsó','Jobb hátsó'][hot]+' gumi túlmelegedett', '#ff9a3c', st);
+    }
+  }
+  H.prev=JSON.parse(JSON.stringify({cars:cars.map(c=>({id:c.id,inPit:c.inPit,best:c.best,pos:c.pos,cls:c.cls})),session:st.session,me:st.me&&{lap:st.me.lap,fuel:st.me.fuel,fuelPerLap:st.me.fuelPerLap,tyres:st.me.tyres}}));
+}
+function flagName(f){ return ({GREEN:['ZÖLD','#25d366'],YELLOW:['SÁRGA','#f5d000'],FCY:['FCY','#f5d000'],SC:['SAFETY CAR','#f5d000'],RED:['PIROS','#ff4d4d'],CHK:['KOCKÁS','#ffffff']})[f]||['–','#4a5562']; }
+
+// ---------- származtatott: szegmensek (Pi Toolbox elv) ----------
+function segments(st){
+  const best=st.bestTrace||[], cur=st.lapTrace||[], len=st.trackLen; if(best.length<20) return [];
+  // kanyarok = sebesség lokális minimumai a referenciakörön. Körkörösen keressük (a leggyorsabb ponttól indulva),
+  // hogy a célvonalon átnyúló kanyar se essen ketté. Feltétel: legalább 20 km/h esés és 12 km/h visszagyorsulás.
+  const n=best.length;
+  const sm=best.map((p,i)=>{ let a=0; for(let j=-2;j<=2;j++) a+=best[(i+j+n)%n].spd; return a/5; });
+  let g0=0; sm.forEach((v,i)=>{ if(v>sm[g0]) g0=i; });
+  const mins=[]; let lastMax=sm[g0], cand=-1;
+  const cd=(x,y)=>{ const d=Math.abs(x-y)%len; return Math.min(d,len-d); };
+  for(let k=1;k<=n;k++){ const i=(g0+k)%n;
+    if(cand<0){ if(sm[i]>lastMax) lastMax=sm[i]; else if(lastMax-sm[i]>=20) cand=i; }
+    else { if(sm[i]<sm[cand]) cand=i; else if(sm[i]-sm[cand]>=12){ if(!mins.some(m=>cd(best[m].d,best[cand].d)<120)) mins.push(cand); lastMax=sm[i]; cand=-1; } } }
+  const md=mins.map(i=>best[i].d).sort((x,y)=>x-y);
+  if(md.length<2) return [{n:'KÖR',a:0,b:len,bestT:best[n-1].t,curT:null,diff:null,bMin:Math.min(...best.map(p=>p.spd)),cMin:null}];
+  const cuts=[]; for(let k=0;k<md.length-1;k++) cuts.push((md[k]+md[k+1])/2);
+  const w=((md[md.length-1]+md[0]+len)/2)%len; // a kör végén / elején lévő határ
+  if(w>1 && w<len-1) cuts.push(w);
+  const bounds=[0,...cuts.sort((x,y)=>x-y),len];
+  const nameOf=d=>'T'+(md.findIndex(m=>Math.abs(m-d)<1e-6)+1);
+  const dAt=(arr,d)=>{ if(!arr.length||d>arr[arr.length-1].d) return null; let lo=0,hi=arr.length-1; while(hi-lo>1){const m=(lo+hi)>>1; if(arr[m].d<=d) lo=m; else hi=m;} return arr[lo].dlt; };
+  const segs=[];
+  for(let k=0;k<bounds.length-1;k++){
+    const a=bounds[k], b=bounds[k+1];
+    const bT=(best.find(p=>p.d>=b)||best[best.length-1]).t - (best.find(p=>p.d>=a)||best[0]).t;
+    const da=dAt(cur,a), db=dAt(cur,b);
+    const done = db!=null; const diff = (da!=null && db!=null) ? db-da : null;
+    const bMin=Math.min(...best.filter(p=>p.d>=a&&p.d<b).map(p=>p.spd));
+    const cs=cur.filter(p=>p.d>=a&&p.d<b); const cMin=cs.length?Math.min(...cs.map(p=>p.spd)):null;
+    const inside=md.filter(m=>m>=a&&m<b); const nm = inside.length? nameOf(inside[0]) : (a>=w-1e-6 ? nameOf(md[0])+' fékezés' : '–');
+    segs.push({n:nm, a, b, bestT:bT, curT: diff!=null? bT+diff : null, diff, done, bMin, cMin: done?cMin:null});
+  }
+  return segs;
+}
+
+// =====================================================================
+// RAJZOLÓK
+// =====================================================================
+function drawHdr(st){
+  const s=st.session;
+  $('hSess').textContent=s.name; $('hTime').textContent=fmtClock(s.timeLeft);
+  $('hTrack').textContent=s.track; $('hTemp').textContent=Math.round(s.air)+'° / '+Math.round(s.trackTemp)+'°';
+  $('hRain').textContent=Math.round(s.rain*100)+' %';
+  const f=flagName(s.flag); $('hFlag').textContent=f[0]; $('flag').style.background=f[1];
+  $('hClock').textContent=new Date().toTimeString().slice(0,8);
+}
+
+// ---------- 1. oldal ----------
+function sectorCls(v,pb,ob){ if(!(v>0)) return ''; if(ob>0 && v<=ob+1e-4) return 'ob'; if(pb>0 && v<=pb+1e-4) return 'pb'; return ''; }
+function drawTower(st, rj){
+  const cars=[...st.cars].sort((a,b)=>a.pos-b.pos), ob={};
+  for(const c of cars){ const o=ob[c.cls]||(ob[c.cls]={});
+    for(const k of ['s1','s2','s3']){ const v=c['b'+k]; if(v>0 && (!o[k]||v<o[k])) o[k]=v; }
+    if(c.best>0 && (!o.lap||c.best<o.lap)) o.lap=c.best; }
+  const max=21; let shown=cars;
+  if(cars.length>max){ const mi=cars.findIndex(c=>c.me); shown=cars.slice(0,max); if(mi>=max) shown=cars.slice(0,max-4).concat(cars.slice(mi-1,mi+2)); }
+  const rows=[]; let prev=null;
+  for(const c of shown){
+    if(prev && c.pos!==prev.pos+1) rows.push('<tr class="dots"><td colspan="13">· · ·</td></tr>');
+    if(rj && rj.beforeId===c.id) rows.push(`<tr class="ghost"><td colspan="13" class="l">▸ ide állnál vissza boxkiállás után (P${rj.pos}, ${rj.cls} P${rj.cpos})</td></tr>`);
+    prev=c; const o=ob[c.cls]||{};
+    const s=k=>`<td class="sec ${sectorCls(c['l'+k],c['b'+k],o[k])}">${fmtSec(c['l'+k])}</td>`;
+    const lastC=c.last>0?(c.last<=o.lap+1e-4?'ob':(c.last<=c.best+1e-4?'pb':'')):'';
+    const stint = c.inPit ? '<span class="badge pitb">BOX</span>' : `<span class="small">${Math.max(0,c.laps-(H.stintStart[c.id]??c.stintStart??0))}</span>`;
+    rows.push(`<tr class="${c.me?'me':''} ${c.inPit?'pit':''}"><td class="pos">${c.pos}</td><td class="cls" style="background:${clsCol(c.cls)}"></td>
+      <td class="num">${c.num}</td><td class="l drv">${c.name}</td><td class="small">${c.laps}</td>
+      <td>${c.pos===1?'<span class="small">VEZET</span>':fmtGap(c)}</td><td class="small">${c.pos===1?'':(c.int>0?'+'+c.int.toFixed(1):'')}</td>
+      <td class="${lastC}">${fmtLap(c.last)}</td><td class="${c.best>0&&c.best<=o.lap+1e-4?'ob':''}">${fmtLap(c.best)}</td>
+      ${s('s1')}${s('s2')}${s('s3')}<td class="c">${stint}</td></tr>`);
+  }
+  if(rj && !rj.beforeId) rows.push(`<tr class="ghost"><td colspan="13" class="l">▸ ide állnál vissza boxkiállás után (P${rj.pos}, ${rj.cls} P${rj.cpos})</td></tr>`);
+  $('tbody').innerHTML=rows.join('');
+}
+function drawGap(st){
+  const [g,W,Hh]=cv('gapC'); const me=st.cars.find(c=>c.me); if(!me) return;
+  $('gapCls').textContent=clsName(me.cls);
+  const rivals=st.cars.filter(c=>c.cls===me.cls).sort((a,b)=>a.classPos-b.classPos);
+  const mi=rivals.findIndex(c=>c.me); const pick=rivals.slice(Math.max(0,mi-3),mi+3);
+  const L=50,R=W-140,T=8,B=Hh-26;
+  let maxLap=1,minLap=1e9,maxG=5;
+  for(const c of pick){ for(const p of (H.gap[c.id]||[])){ maxLap=Math.max(maxLap,p.lap); minLap=Math.min(minLap,p.lap); maxG=Math.max(maxG,p.g); } }
+  if(minLap>maxLap) minLap=0; minLap=Math.max(minLap, maxLap-25);
+  maxG=Math.ceil(maxG/10)*10;
+  const X=l=>L+(l-minLap)/Math.max(1,maxLap-minLap)*(R-L), Y=v=>T+v/maxG*(B-T); // lefelé nő a hátrány
+  g.strokeStyle='#1c242d'; g.fillStyle='#6b7785'; g.font='12px '+FONT; g.lineWidth=1;
+  for(let v=0;v<=maxG;v+=maxG/5){ g.beginPath(); g.moveTo(L,Y(v)); g.lineTo(R,Y(v)); g.stroke(); g.textAlign='right'; g.fillText(Math.round(v)+'',L-6,Y(v)+4); }
+  for(let l=Math.ceil(minLap);l<=maxLap;l+=Math.max(1,Math.round((maxLap-minLap)/10))){ g.textAlign='center'; g.fillText(l,X(l),B+16); }
+  g.textAlign='left'; g.fillText('kör',R+18,B+16);
+  const pal=['#7fd0ff','#ff9a3c','#c07bff','#f5d000','#ff6b8b','#9be15d'];
+  let pi=0; const labels=[];
+  for(const c of pick){
+    const arr=(H.gap[c.id]||[]).filter(p=>p.lap>=minLap); if(arr.length<2) continue;
+    const col=c.me?'#18d6c8':pal[pi++%pal.length];
+    g.strokeStyle=col; g.lineWidth=c.me?3.2:1.8; g.beginPath(); arr.forEach((p,i)=>{ i?g.lineTo(X(p.lap),Y(p.g)):g.moveTo(X(p.lap),Y(p.g)); }); g.stroke();
+    const lp=arr[arr.length-1]; labels.push({y:Y(lp.g),col,t:`#${c.num} ${c.name.split(' ').pop()} ${c.classPos===1?'':'+'+lp.g.toFixed(1)}`});
+  }
+  labels.sort((a,b)=>a.y-b.y); for(let i=1;i<labels.length;i++) if(labels[i].y-labels[i-1].y<15) labels[i].y=labels[i-1].y+15;
+  g.font='bold 13px '+FONT; g.textAlign='left'; labels.forEach(l=>{ g.fillStyle=l.col; g.fillText(l.t,R+8,Math.min(B,l.y+4)); });
+}
+// stratégia (RaceWatch elv): üzemanyag, hátralévő körök, kiállások, boxablak, visszaállás
+function strategy(st){
+  const m=st.me, me=st.cars.find(c=>c.me); if(!m||!me) return null;
+  const lapT = me.best>0? me.best*1.01 : (me.last||120);
+  const fuelLaps = m.fuelPerLap>0 ? m.fuel/m.fuelPerLap : null;
+  const lapsLeft = st.session.timeLeft>0 ? Math.ceil((st.session.timeLeft)/lapT + (1-me.lapDist/st.trackLen)) : null;
+  const tankLaps = m.fuelPerLap>0 ? m.fuelCap/m.fuelPerLap : null;
+  let stops=null, winA=null, winB=null;
+  if(fuelLaps!=null && lapsLeft!=null){
+    const need=lapsLeft-fuelLaps; stops = need<=0?0:Math.ceil(need/Math.max(1,tankLaps-0.5));
+    const cur=me.laps+1; winB = cur+Math.max(0,Math.floor(fuelLaps-0.3)); winA = Math.max(cur, cur+Math.ceil(lapsLeft - (stops>1? stops*tankLaps : tankLaps)) );
+    if(winA>winB) winA=winB;
+  }
+  // visszaállási becslés
+  const pl=st.pitLoss; const order=[...st.cars].sort((a,b)=>b.total-a.total);
+  const myT=me.total - pl/lapT*st.trackLen; // "virtuális" távolság a kiállás után
+  let pos=1, cpos=1, beforeId=null, ahead=null, behind=null;
+  for(const c of order){ if(c.me) continue; if(c.total>myT){ pos++; if(c.cls===me.cls) cpos++; ahead=c; } else if(!behind){ behind=c; beforeId=c.id; } }
+  const gapA = ahead? (ahead.total-myT)/st.trackLen*lapT : null, gapB = behind? (myT-behind.total)/st.trackLen*lapT : null;
+  return {fuelLaps,lapsLeft,stops,winA,winB,cur:me.laps+1,tankLaps,rejoin:{pos,cpos,cls:clsName(me.cls),beforeId,ahead,behind,gapA,gapB,dist:((myT%st.trackLen)+st.trackLen)%st.trackLen}};
+}
+function drawStrategy(st,S){
+  const m=st.me, me=st.cars.find(c=>c.me);
+  if(!S){ return; }
+  $('sFuel').innerHTML = S.fuelLaps!=null ? S.fuelLaps.toFixed(1)+'<small>kör</small>' : '–';
+  $('sFuel').style.color = S.fuelLaps!=null && S.lapsLeft!=null && S.fuelLaps<S.lapsLeft ? (S.fuelLaps<2?'var(--red)':'var(--yellow)') : 'var(--green)';
+  $('sLaps').innerHTML = S.lapsLeft!=null ? '~'+S.lapsLeft+'<small>kör</small>' : '–';
+  $('sStops').innerHTML = S.stops!=null ? S.stops+'<small>× tankolás</small>' : '–';
+  const stint=Math.max(0,me.laps-(H.stintStart[me.id]??me.stintStart??0)); const wear=m.tyres.reduce((a,t)=>a+t.wear,0)/4;
+  $('sStint').innerHTML = stint+'<small>kör · '+Math.round(wear*100)+'%</small>';
+  const bar=$('sWinBar'), lbl=$('sWinLbl');
+  if(S.winB!=null && S.stops>0){
+    const a=S.cur, b=Math.max(S.winB+3,a+10); const X=l=>((l-a)/(b-a)*100).toFixed(1)+'%';
+    bar.innerHTML=`<i style="left:${X(S.winA)};width:calc(${X(S.winB+1)} - ${X(S.winA)});background:rgba(37,211,102,.55)"></i><i style="left:${X(S.winB)};width:calc(${X(S.winB+1)} - ${X(S.winB)});background:var(--red)"></i><i style="left:0;width:3px;background:#fff"></i>`;
+    lbl.innerHTML=`<span>most: ${a}.</span><span style="color:var(--green)">nyitva: ${S.winA}.–${S.winB}. kör</span><span>${b}.</span>`;
+  } else { bar.innerHTML='<i style="left:0;right:0;background:rgba(37,211,102,.35)"></i>'; lbl.innerHTML='<span>Nem kell több tankolás a végéig.</span>'; }
+  // visszaállás
+  const r=S.rejoin; $('rPl').textContent=st.pitLoss.toFixed(0)+' mp';
+  const nm=c=>c?`#${c.num} ${c.name.split(' ').pop()}`:'';
+  $('rTxt').innerHTML = `Visszaállás: <b>P${r.pos}</b> (${r.cls} P${r.cpos})<br>`+
+     (r.ahead?`előtted: ${nm(r.ahead)} <b>${r.gapA.toFixed(1)} mp</b>`:'')+(r.behind?` · mögötted: ${nm(r.behind)} <b>${r.gapB.toFixed(1)} mp</b>`:'');
+  // mini térkép szellem-autóval
+  const [g,W,Hh]=cv('rejC'); drawTrack(g,W,Hh-58,st,{ghost:r.dist, small:true});
+}
+function drawEvents(st){
+  const el=$('events'), n=Math.floor((el.parentElement.clientHeight-34)/34);
+  el.innerHTML = H.events.slice(0,n).map(e=>`<div class="ev"><span class="t">${fmtClock(e.t)}</span><span class="k" style="background:${e.col}">${e.kind}</span><span>${e.txt}</span></div>`).join('') || '<div class="ev"><span></span><span></span><span class="small">Még nincs esemény.</span></div>';
+}
+
+// ---------- pálya (közös) ----------
+function drawTrack(g,W,Hh,st,opt={}){
+  const pts=st.track&&st.track.length>10?st.track:null;
+  if(!pts){ g.fillStyle='#4a5562'; g.font='16px '+FONT; g.textAlign='center'; g.fillText('A pályarajz az első körben készül el…',W/2,Hh/2); return; }
+  let minX=1e9,maxX=-1e9,minZ=1e9,maxZ=-1e9; for(const p of pts){minX=Math.min(minX,p[0]);maxX=Math.max(maxX,p[0]);minZ=Math.min(minZ,p[1]);maxZ=Math.max(maxZ,p[1]);}
+  const pad=opt.small?14:30, sc=Math.min((W-2*pad)/(maxX-minX),(Hh-2*pad)/(maxZ-minZ));
+  const ox=(W-(maxX-minX)*sc)/2, oz=(Hh-(maxZ-minZ)*sc)/2; const P=(x,z)=>[ox+(x-minX)*sc, oz+(maxZ-z)*sc];
+  const atD=d=>{ const i=Math.floor(((d%st.trackLen)+st.trackLen)%st.trackLen/st.trackLen*pts.length)%pts.length; return pts[i]; };
+  g.lineJoin='round'; g.lineCap='round';
+  g.beginPath(); pts.forEach((p,i)=>{const q=P(p[0],p[1]); i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]);}); g.closePath();
+  g.strokeStyle='#222b35'; g.lineWidth=opt.small?8:14; g.stroke();
+  if(opt.segs){ // szegmensenkénti nyereség/veszteség színezés
+    for(const s of opt.segs){ if(s.diff==null) continue; const col=s.diff<-0.02?'#25d366':(s.diff>0.02?'#ff4d4d':'#8a96a3');
+      g.strokeStyle=col; g.lineWidth=7; g.beginPath(); let first=true;
+      for(let d=s.a; d<=s.b; d+=st.trackLen/pts.length){ const p=atD(d), q=P(p[0],p[1]); first?g.moveTo(q[0],q[1]):g.lineTo(q[0],q[1]); first=false; } g.stroke(); }
+    g.font='bold 13px '+FONT; g.textAlign='center';
+    for(const s of opt.segs){ if(s.n.includes(' ')) continue; const p=atD((s.a+s.b)/2), q=P(p[0],p[1]); g.fillStyle='#0d1116'; g.fillRect(q[0]-12,q[1]-22,24,16); g.fillStyle='#cfd8e2'; g.fillText(s.n,q[0],q[1]-9); }
+  } else { g.strokeStyle='#3b4652'; g.lineWidth=2.5; g.stroke(); }
+  const a=P(pts[0][0],pts[0][1]), b=P(pts[3][0],pts[3][1]), an=Math.atan2(b[1]-a[1],b[0]-a[0])+Math.PI/2;
+  g.strokeStyle='#fff'; g.lineWidth=3; g.beginPath(); g.moveTo(a[0]-Math.cos(an)*9,a[1]-Math.sin(an)*9); g.lineTo(a[0]+Math.cos(an)*9,a[1]+Math.sin(an)*9); g.stroke();
+  const cars=[...st.cars].sort((x,y)=>(x.me?1:0)-(y.me?1:0));
+  if(opt.ghost!=null){ const p=atD(opt.ghost), q=P(p[0],p[1]); g.setLineDash([3,3]); g.strokeStyle='#18d6c8'; g.lineWidth=2; g.beginPath(); g.arc(q[0],q[1],9,0,7); g.stroke(); g.setLineDash([]);
+    g.fillStyle='#18d6c8'; g.font='bold 12px '+FONT; g.textAlign='center'; g.fillText('BOX UTÁN',q[0],q[1]-13); }
+  for(const c of cars){ if(opt.onlyMe && !c.me) continue; const q=P(c.x,c.z); const r=c.me?(opt.small?7:9):(opt.small?4.5:6);
+    g.beginPath(); g.arc(q[0],q[1],r,0,7); g.fillStyle=c.me?'#18d6c8':clsCol(c.cls); g.globalAlpha=c.inPit?0.35:1; g.fill(); g.lineWidth=2; g.strokeStyle='#06080b'; g.stroke(); g.globalAlpha=1;
+    if(c.me && !opt.small){ g.fillStyle='#fff'; g.font='bold 13px '+FONT; g.textAlign='center'; g.fillText('TE',q[0],q[1]-13); } }
+}
+
+// ---------- 2. oldal ----------
+const TRACES=[
+  {k:'spd',n:'SEBESSÉG',u:'km/h',min:0,max:300,h:.24,col:'#18d6c8'},
+  {k:'thr',n:'GÁZ',u:'%',min:0,max:100,h:.13,col:'#25d366'},
+  {k:'brk',n:'FÉK',u:'%',min:0,max:100,h:.13,col:'#ff4d4d'},
+  {k:'str',n:'KORMÁNY',u:'',min:-1,max:1,h:.13,col:'#b05cff',mid:true},
+  {k:'gear',n:'FOKOZAT',u:'',min:0,max:8,h:.12,col:'#f5d000',step:true},
+  {k:'dlt',n:'DELTA',u:'s',min:-1,max:1,h:.25,col:'#fff',mid:true,delta:true},
+];
+function drawTele(st,segs){
+  const [g,W,Hh]=cv('teleC'); const L=150,R=W-16,Wd=R-L; let y=2;
+  const cur=st.lapTrace||[], best=st.bestTrace||[], len=st.trackLen||1, dist=st.me?st.me.lapDist:0;
+  const near=(arr,d)=>{ if(!arr.length) return null; let lo=0,hi=arr.length-1; while(hi-lo>1){const m=(lo+hi)>>1; if(arr[m].d<=d) lo=m; else hi=m;} return arr[lo]; };
+  const cP=cur.length?cur[cur.length-1]:null, bP=near(best,dist);
+  for(const tr of TRACES){
+    const h=(Hh-24)*tr.h, top=y+4, bot=y+h-3;
+    g.fillStyle='#0a0e12'; g.fillRect(L,top,Wd,bot-top);
+    g.strokeStyle='#18202a'; g.lineWidth=1; for(let i=1;i<10;i++){const x=L+Wd*i/10; g.beginPath(); g.moveTo(x,top); g.lineTo(x,bot); g.stroke();}
+    const Y=v=>bot-(Math.max(tr.min,Math.min(tr.max,v))-tr.min)/(tr.max-tr.min)*(bot-top);
+    if(tr.mid){ g.strokeStyle='#33404c'; g.beginPath(); g.moveTo(L,Y(0)); g.lineTo(R,Y(0)); g.stroke(); }
+    // bal oldali numerikus kijelző (ATLAS elv: aktuális érték + referencia)
+    g.textAlign='left'; g.fillStyle='#8592a0'; g.font='600 13px '+FONT; g.fillText(tr.n+(tr.u?' '+tr.u:''),10,top+15);
+    if(cP){ const v=cP[tr.k]; g.fillStyle=tr.delta?(v>0?'#ff4d4d':'#25d366'):tr.col; g.font='bold 26px '+FONT;
+      g.fillText(tr.delta?sgn(v):(tr.k==='str'?Math.round(v*100):Math.round(v)),10,top+44);
+      if(bP && !tr.delta){ g.fillStyle='#6b7480'; g.font='14px '+FONT; g.fillText('ref '+(tr.k==='str'?Math.round(bP[tr.k]*100):Math.round(bP[tr.k])),84,top+44); } }
+    const line=(arr,col,w)=>{ if(arr.length<2) return; g.strokeStyle=col; g.lineWidth=w; g.beginPath(); let py=null;
+      arr.forEach((p,i)=>{const x=L+p.d/len*Wd, yy=Y(p[tr.k]); if(!i) g.moveTo(x,yy); else { if(tr.step) g.lineTo(x,py); g.lineTo(x,yy);} py=yy;}); g.stroke(); };
+    if(tr.delta){ if(cur.length>1){ g.beginPath(); g.moveTo(L+cur[0].d/len*Wd,Y(0)); cur.forEach(p=>g.lineTo(L+p.d/len*Wd,Y(p.dlt))); g.lineTo(L+cur[cur.length-1].d/len*Wd,Y(0)); g.closePath();
+        const last=cur[cur.length-1].dlt; g.fillStyle=last>0?'rgba(255,77,77,.28)':'rgba(37,211,102,.28)'; g.fill(); line(cur,last>0?'#ff4d4d':'#25d366',2); } }
+    else { line(best,'#56606b',2); line(cur,tr.col,2.4); }
+    // referencia-kurzor
+    const x=L+dist/len*Wd; g.strokeStyle='rgba(255,255,255,.6)'; g.lineWidth=1; g.beginPath(); g.moveTo(x,top); g.lineTo(x,bot); g.stroke();
+    y+=h;
+  }
+  // szegmenshatárok és nevek
+  g.font='600 12px '+FONT; g.textAlign='center';
+  for(const s of segs){ const x=L+s.a/len*Wd; if(s.a>0){ g.strokeStyle='rgba(255,255,255,.10)'; g.setLineDash([3,4]); g.beginPath(); g.moveTo(x,2); g.lineTo(x,Hh-22); g.stroke(); g.setLineDash([]); }
+    if((s.b-s.a)/len>0.06){ g.fillStyle='#7b8794'; g.fillText(s.n, L+(s.a+s.b)/2/len*Wd, Hh-6); } }
+  (st.sectors||[]).forEach((d,i)=>{ const x=L+d/len*Wd; g.strokeStyle='rgba(176,92,255,.6)'; g.lineWidth=1.5; g.beginPath(); g.moveTo(x,2); g.lineTo(x,Hh-22); g.stroke(); g.fillStyle='#b05cff'; g.textAlign='left'; g.fillText('S'+(i+2),x+4,14); });
+  g.fillStyle='#6b7785'; g.textAlign='left'; g.fillText(Math.round(len)+' m',10,Hh-6);
+}
+function drawSegTable(segs){
+  const rows=segs.map(s=>{ const d=s.diff; const cls=d==null?'':(d<-0.005?'gain':(d>0.005?'loss':''));
+    const w=d==null?0:Math.min(90,Math.abs(d)*300);
+    return `<tr><td class="l"><b>${s.n}</b></td><td>${s.bestT.toFixed(2)}</td><td>${s.curT!=null?s.curT.toFixed(2):'<span class="small">–</span>'}</td>
+      <td class="${cls}">${d==null?'':sgn(d,2)}</td><td style="width:100px;text-align:left"><span class="dbar" style="width:${w}px;background:${d<0?'var(--green)':'var(--red)'}"></span></td>
+      <td>${s.cMin!=null?`${Math.round(s.cMin)} <span class="small">/ ${Math.round(s.bMin)}</span>`:`<span class="small">– / ${Math.round(s.bMin)}</span>`}</td></tr>`; });
+  const done=segs.filter(s=>s.diff!=null), tot=done.reduce((a,s)=>a+s.diff,0);
+  rows.push(`<tr><td class="l small">ÖSSZESEN</td><td></td><td></td><td class="${tot<0?'gain':'loss'}"><b>${done.length?sgn(tot,2):''}</b></td><td></td><td class="small">km/h most / ref</td></tr>`);
+  document.querySelector('#segT tbody').innerHTML=rows.join('');
+}
+
+// ---------- 3. oldal ----------
+function drawCar(st){
+  const m=st.me; if(!m) return;
+  $('carTitle').innerHTML='Gumik és fékek · <b>#'+m.num+' '+m.carName+'</b>';
+  const names=['BAL ELSŐ','JOBB ELSŐ','BAL HÁTSÓ','JOBB HÁTSÓ'];
+  $('tyresBig').innerHTML=m.tyres.map((t,i)=>{ const lab=i%2===0?['KÜLSŐ','KÖZÉP','BELSŐ']:['BELSŐ','KÖZÉP','KÜLSŐ']; const temps=t.temps;
+    const w=t.wear; return `<div class="tb"><div class="hd"><span>${names[i]}</span><b>${t.compound||''}</b></div>
+    <div class="t3">${temps.map(v=>`<span style="background:${tyreCol(v)}">${Math.round(v)}</span>`).join('')}</div>
+    <div class="t3l">${lab.map(x=>`<span>${x} °C</span>`).join('')}</div>
+    <div class="row"><span>Gumi állapota</span><b style="color:${w<0.4?'var(--red)':w<0.6?'var(--yellow)':'var(--txt)'}">${Math.round(w*100)} %</b></div>
+    <div class="wear"><i style="width:${w*100}%;background:${w<0.4?'var(--red)':w<0.6?'var(--yellow)':'var(--green)'}"></i></div>
+    <div class="row"><span>Nyomás</span><b>${Math.round(t.press)} kPa</b></div>
+    <div class="row"><span>Fék</span><b style="color:${brakeCol(t.brake)}">${Math.round(t.brake)} °C</b></div></div>`; }).join('');
+  const nb=(l,v,c)=>`<div class="nb"><div class="l">${l}</div><div class="v" style="color:${c||'var(--txt)'}">${v}</div></div>`;
+  $('sysGrid').innerHTML = nb('Víz',Math.round(m.water)+' °C',thr(m.water,100,110))+nb('Olaj',Math.round(m.oil)+' °C',thr(m.oil,115,125))
+    + nb('Fokozat / seb.', (m.gear<0?'R':m.gear===0?'N':m.gear)+' · '+Math.round(m.speed))+nb('Delta', sgn(m.delta), m.delta>0?'var(--red)':'var(--green)');
+  const hb=(l,v,txt,col)=>`<div class="hb"><div class="top"><span>${l}</span><b>${txt}</b></div><div class="track"><i style="width:${Math.max(0,Math.min(100,v*100))}%;background:${col}"></i></div></div>`;
+  const fr=m.fuel/Math.max(1,m.fuelCap);
+  $('sysBars').innerHTML = hb('ÜZEMANYAG',fr,m.fuel.toFixed(1)+' / '+m.fuelCap+' L · '+(m.fuelPerLap>0?m.fuelPerLap.toFixed(2)+' L/kör':''),fr<0.1?'var(--red)':fr<0.25?'var(--yellow)':'var(--green)')
+    + (m.ve>=0? hb('VIRTUÁLIS ENERGIA',m.ve,Math.round(m.ve*100)+' %','#2f7df6') : hb('VIRTUÁLIS ENERGIA',0,'nincs ebben az autóban','#2f7df6'))
+    + hb('FORDULATSZÁM',m.rpm/m.maxRpm,Math.round(m.rpm)+' / '+m.maxRpm,'linear-gradient(90deg,#25d366 70%,#f5d000 85%,#ff4d4d)');
+}
+function drawStint(st){
+  const [g,W,Hh]=cv('stintC'); const laps=H.laps.slice(-25); if(laps.length<2){ g.fillStyle='#4a5562'; g.font='16px '+FONT; g.textAlign='center'; g.fillText('Legalább két teljes kör kell…',W/2,Hh/2); return; }
+  const L=70,R=W-60,T=10,B=Hh-30; const ts=laps.map(l=>l.time).filter(t=>t>0); const mn=Math.min(...ts), mx=Math.max(...ts);
+  const lo=Math.floor((mn-0.3)*2)/2, hi=Math.ceil((mx+0.3)*2)/2;
+  const X=i=>L+i/(laps.length-1)*(R-L), Y=v=>B-(v-lo)/(hi-lo)*(B-T), Yw=w=>B-w*(B-T);
+  g.font='12px '+FONT; g.strokeStyle='#1c242d'; g.fillStyle='#6b7785';
+  for(let v=lo;v<=hi+1e-6;v+=(hi-lo)/5){ g.beginPath(); g.moveTo(L,Y(v)); g.lineTo(R,Y(v)); g.stroke(); g.textAlign='right'; g.fillText(fmtLap(v),L-6,Y(v)+4); }
+  g.textAlign='left'; g.fillStyle='#4aa3ff'; [1,.75,.5].forEach(w=>g.fillText(Math.round(w*100)+'%',R+8,Yw(w)+4));
+  laps.forEach((l,i)=>{ if(i%Math.ceil(laps.length/12)===0){ g.fillStyle='#6b7785'; g.textAlign='center'; g.fillText(l.lap,X(i),B+18);} });
+  // kopás (jobb tengely)
+  g.strokeStyle='rgba(74,163,255,.7)'; g.lineWidth=2; g.beginPath(); laps.forEach((l,i)=>{ i?g.lineTo(X(i),Yw(l.wear)):g.moveTo(X(i),Yw(l.wear)); }); g.stroke();
+  // trend (lineáris illesztés) – RaceWatch: gumidegradáció követése
+  const n=laps.length, xs=laps.map((_,i)=>i), ys=laps.map(l=>l.time); const xm=xs.reduce((a,b)=>a+b)/n, ym=ys.reduce((a,b)=>a+b)/n;
+  let num=0,den=0; xs.forEach((x,i)=>{num+=(x-xm)*(ys[i]-ym); den+=(x-xm)**2;}); const slope=den?num/den:0;
+  g.setLineDash([6,5]); g.strokeStyle='#f5d000'; g.lineWidth=1.5; g.beginPath(); g.moveTo(X(0),Y(ym-slope*xm)); g.lineTo(X(n-1),Y(ym+slope*(n-1-xm))); g.stroke(); g.setLineDash([]);
+  g.strokeStyle='#18d6c8'; g.lineWidth=2.4; g.beginPath(); laps.forEach((l,i)=>{ i?g.lineTo(X(i),Y(l.time)):g.moveTo(X(i),Y(l.time)); }); g.stroke();
+  laps.forEach((l,i)=>{ g.beginPath(); g.arc(X(i),Y(l.time),l.best?5:3.5,0,7); g.fillStyle=l.best?'#25d366':'#18d6c8'; g.fill(); });
+  const sd=Math.sqrt(ys.reduce((a,y)=>a+(y-ym)**2,0)/n);
+  $('degTxt').innerHTML=`trend <span style="color:${slope>0?'var(--red)':'var(--green)'}">${sgn(slope,3)} mp/kör</span> · szórás ${sd.toFixed(3)} mp`;
+}
+function drawLapTable(st){
+  const rows=H.laps.slice(-15).reverse(); const best=Math.min(...H.laps.map(l=>l.time).filter(t=>t>0));
+  const bs=k=>Math.min(...H.laps.map(l=>l[k]).filter(t=>t>0));
+  const b1=bs('s1'),b2=bs('s2'),b3=bs('s3');
+  document.querySelector('#lapT tbody').innerHTML=rows.map(l=>`<tr><td class="c">${l.lap}</td><td class="${l.time<=best+1e-4?'ob':''}">${fmtLap(l.time)}</td>
+    <td class="${l.s1<=b1+1e-4?'ob':''}">${fmtSec(l.s1)}</td><td class="${l.s2<=b2+1e-4?'ob':''}">${fmtSec(l.s2)}</td><td class="${l.s3<=b3+1e-4?'ob':''}">${fmtSec(l.s3)}</td>
+    <td class="${l.time-best<0.3?'pb':''}">${sgn(l.time-best,3)}</td><td>${l.fuel>0?l.fuel.toFixed(2)+' L':'–'}</td><td>${l.vmax?Math.round(l.vmax):'–'}</td>
+    <td style="color:${tyreCol(l.tyre)}">${Math.round(l.tyre)}°</td><td>${Math.round(l.wear*100)}%</td></tr>`).join('');
+}
+
+// ---------- lapozás (távirányító D-pad: bal/jobb, vagy 1-2-3) ----------
+let page=0;
+function setPage(p){ page=(p+3)%3; document.querySelectorAll('.page').forEach((el,i)=>el.classList.toggle('on',i===page));
+  document.querySelectorAll('#tabs div').forEach((el,i)=>el.classList.toggle('on',i===page)); try{localStorage.setItem('pwPage',page);}catch(e){} tick(); }
+document.addEventListener('keydown',e=>{ const k=e.key;
+  if(k==='ArrowRight'||k==='MediaFastForward'||k==='PageDown') { setPage(page+1); e.preventDefault(); }
+  else if(k==='ArrowLeft'||k==='MediaRewind'||k==='PageUp') { setPage(page-1); e.preventDefault(); }
+  else if(k==='1'||k==='2'||k==='3') setPage(+k-1); });
+window.pitwallKey = d => setPage(page+d); // az Android alkalmazás is hívhatja
+
+function render(st){
+  process(st);
+  drawHdr(st);
+  if(page===0){ const S=strategy(st); drawTower(st,S&&S.rejoin); drawGap(st); drawStrategy(st,S); drawEvents(st); }
+  else if(page===1){ const segs=segments(st); drawTele(st,segs); const [g,W,Hh]=cv('mapC'); drawTrack(g,W,Hh,st,{segs}); drawSegTable(segs); }
+  else { drawCar(st); drawStint(st); drawLapTable(st); }
+}
+
+// =====================================================================
+// DEMÓ: kitalált adatok (nincs kapcsolat a játékkal)
+// =====================================================================
+const Demo=(()=>{
+  const N=600, pts=[];
+  for(let i=0;i<N;i++){ const t=i/N*Math.PI*2;
+    pts.push([Math.cos(t)*(1+0.28*Math.cos(3*t)+0.10*Math.sin(5*t))*1250, Math.sin(t)*(0.62+0.20*Math.sin(2*t+0.6))*1250]); }
+  pts.push(...pts.splice(0,Math.round(N*0.86))); // rajtvonal egy egyenesen
+  const cum=[0]; for(let i=1;i<=N;i++){const a=pts[i-1],b=pts[i%N]; cum.push(cum[i-1]+Math.hypot(b[0]-a[0],b[1]-a[1]));}
+  const LEN=cum[N];
+  const curv=[]; for(let i=0;i<N;i++){const a=pts[(i-2+N)%N],b=pts[i],c=pts[(i+2)%N];
+    let d=Math.atan2(c[1]-b[1],c[0]-b[0])-Math.atan2(b[1]-a[1],b[0]-a[0]); while(d>Math.PI)d-=2*Math.PI; while(d<-Math.PI)d+=2*Math.PI; curv.push(d);}
+  const vmax=curv.map(k=>Math.min(268,72+5.2/Math.max(0.02,Math.abs(k))));
+  for(let pass=0;pass<3;pass++){ for(let i=N*2;i>0;i--){const j=i%N,k=(i+1)%N; vmax[j]=Math.min(vmax[j],vmax[k]+9);} for(let i=0;i<N*2;i++){const j=i%N,k=(j+1)%N; vmax[k]=Math.min(vmax[k],vmax[j]+4.2);} }
+  const prof=[]; let tAcc=0;
+  for(let i=0;i<N;i++){ const v=vmax[i], vn=vmax[(i+1)%N], ds=cum[i+1]-cum[i]; const acc=vn-v;
+    prof.push({d:cum[i],t:tAcc,spd:v,thr:acc>-0.3?Math.min(100,Math.max(25,55+acc*12+(v>=vn-0.01&&v>200?45:0))):0,brk:acc<-0.3?Math.min(100,25-acc*9):0,
+      str:Math.max(-1,Math.min(1,curv[i]*7)),gear:Math.min(6,2+Math.floor((v-60)/45))}); tAcc+=ds/((v+vn)/2/3.6); }
+  const BASE=tAcc, sec=[LEN*0.33,LEN*0.68];
+  const at=d=>{ d=((d%LEN)+LEN)%LEN; let lo=0,hi=N; while(hi-lo>1){const m=(lo+hi)>>1; if(cum[m]<=d) lo=m; else hi=m;} const f=(d-cum[lo])/(cum[lo+1]-cum[lo]); const a=pts[lo],b=pts[(lo+1)%N]; return [a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,lo]; };
+  const NAMES=['A. Kovács','M. Lindqvist','J. Moreau','T. Novak','R. Bianchi','K. Tanaka','L. Varga','S. Hoffmann','D. Costa','P. Nagy','E. Larsen','F. Duarte','G. Weber','H. Szabó','N. Sipos','C. Martín','V. Ivanov','O. Berg','B. Horváth','I. Rossi'];
+  const NUMS=[7,8,50,51,6,93,22,28,183,37,10,92,27,46,63,60,77,88,33,85];
+  const pace={HY:0.86,P2:0.91,GT3:1.0};
+  const classes=['HY','HY','HY','HY','HY','HY','P2','P2','P2','P2','P2','GT3','GT3','GT3','GT3','GT3','GT3','GT3','GT3','GT3'];
+  const fleet=classes.map((cl,i)=>({id:i,cls:cl,num:NUMS[i],name:NAMES[i],me:i===14,k:pace[cl]*(1+(i%6)*0.0035+Math.sin(i*1.7)*0.002),
+    start:-(i*0.018+(cl==='GT3'?0.08:cl==='P2'?0.04:0))*LEN}));
+  const T0=1180, tStart=performance.now()/1000;
+  let bestTrace=prof.filter((q,i)=>i%2===0).map(q=>({d:q.d,t:q.t,spd:q.spd*1.006,thr:q.thr,brk:q.brk,str:q.str,gear:q.gear})), lapTrace=[], seed=null;
+  const jit=(n,i)=>1+Math.sin(n*12.9898+i*78.233)*0.004+n*0.00018; // enyhe gumikopás
+  function carAt(f,T){ const lapT=BASE*f.k, total=f.start+T/lapT*LEN, laps=Math.max(0,Math.floor(total/LEN)), d=((total%LEN)+LEN)%LEN; return {lapT,total,laps,d}; }
+  function mk(q,d){ const w=Math.sin(d/90)*0.02; return {d,t:q.t,spd:q.spd*(0.985+w*0.4),thr:Math.min(100,q.thr*(1+w)),brk:q.brk*(1-w),str:q.str*(1+w),gear:q.gear,
+      dlt:Math.sin(d/LEN*Math.PI*2.3)*0.32+d/LEN*0.16+Math.sin(d/310)*0.05}; }
+  function state(){
+    const T=T0+performance.now()/1000-tStart;
+    const cars=fleet.map(f=>{ const {lapT,total,laps,d}=carAt(f,T); const [x,z]=at(d); const i=f.id;
+      const lt=n=>lapT*jit(n,i), sp=(n,a,b,s)=>lt(n)*(b-a)/LEN*(1+Math.sin(n*3.1+i+s)*0.006);
+      const hist=n=>Array.from({length:Math.min(n,15)},(_,j)=>n-j).filter(v=>v>0);
+      const best=laps>0?Math.min(...hist(laps).map(lt)):0;
+      return {id:i,cls:f.cls,num:f.num,name:f.name,me:f.me,total,laps,lapDist:d,x,z,last:laps>0?lt(laps):0,best,
+        ls1:d>sec[0]?sp(laps+1,0,sec[0],0):(laps>0?sp(laps,0,sec[0],0):0), ls2:d>sec[1]?sp(laps+1,sec[0],sec[1],1):(laps>0?sp(laps,sec[0],sec[1],1):0), ls3:laps>0?sp(laps,sec[1],LEN,2):0,
+        bs1:laps>0?Math.min(...hist(laps).map(n=>sp(n,0,sec[0],0))):0, bs2:laps>0?Math.min(...hist(laps).map(n=>sp(n,sec[0],sec[1],1))):0, bs3:laps>0?Math.min(...hist(laps).map(n=>sp(n,sec[1],LEN,2))):0,
+        inPit:(i===9&&d<LEN*0.05)||(i===17&&d>LEN*0.97), stintStart:Math.max(0,laps-(4+i*3%17)), lapT}; });
+    const order=[...cars].sort((a,b)=>b.total-a.total), lead=order[0];
+    order.forEach((c,i)=>{ c.pos=i+1; const bh=lead.total-c.total; c.lapsBehind=Math.floor(bh/LEN); c.gap=bh/LEN*c.lapT; if(i){const p=order[i-1]; c.int=(p.total-c.total)/LEN*c.lapT;} });
+    const cp={}; order.forEach(c=>{cp[c.cls]=(cp[c.cls]||0)+1; c.classPos=cp[c.cls];});
+    const me=cars.find(c=>c.me), p=prof[at(me.lapDist)[2]];
+    if(lapTrace.length && me.lapDist<lapTrace[lapTrace.length-1].d-100){ lapTrace=[]; }
+    if(!lapTrace.length) for(const q of prof){ if(q.d>me.lapDist) break; lapTrace.push(mk(q,q.d)); }
+    const m=mk(p,me.lapDist); lapTrace.push(m);
+    if(!seed){ // előzmények a demóhoz (élő módban a program maga gyűjti)
+      seed={gap:{},laps:[],events:[]};
+      for(const f of fleet){ const arr=[]; for(let l=1;l<=me.laps+2;l++){ const tt=T*l/(me.laps+1); const cs=fleet.map(ff=>({f:ff,...carAt(ff,tt)}));
+          const leader=cs.filter(c=>c.f.cls===f.cls).sort((a,b)=>b.total-a.total)[0]; const mine=cs.find(c=>c.f===f);
+          if(mine.laps<1) continue; const noise=Math.sin(l*1.9+f.id*2.3)*1.2+(f.id%4===1 && l>=4?24:0)-(f.id%4===1 && l>=4? Math.min(20,(l-4)*1.5):0); arr.push({lap:mine.laps,g:Math.max(0,(leader.total-mine.total)/LEN*mine.lapT+noise)}); }
+        const ded=[]; arr.forEach(a=>{ if(!ded.length||ded[ded.length-1].lap!==a.lap) ded.push(a); else ded[ded.length-1]=a; }); seed.gap[f.id]=ded; }
+      const mf=fleet[14]; for(let l=Math.max(1,me.laps-11);l<=me.laps;l++){ const t=BASE*mf.k*jit(l,14);
+        seed.laps.push({lap:l,time:t,s1:t*0.33*(1+Math.sin(l*3.1+14)*0.006),s2:t*0.35*(1+Math.sin(l*3.1+15)*0.006),s3:0,fuel:3.38+Math.sin(l)*0.06,vmax:266+Math.sin(l*2)*2,tyre:86+l*0.25,wear:1-l*0.0105,best:false}); }
+      seed.laps.forEach(l=>l.s3=l.time-l.s1-l.s2); const bl=Math.min(...seed.laps.map(l=>l.time)); seed.laps.forEach(l=>l.best=l.time===bl);
+      const ev=(t,k,x,c)=>seed.events.push({t:6*3600-t,kind:k,txt:x,col:c});
+      ev(5*3600+20*60+40,'LILA','#60 C. Martín kategória-legjobb: 2:02.547','#b05cff');
+      ev(5*3600+21*60+5,'BOX','#37 P. Nagy kiállt (P10)','#9aa4ae');
+      ev(5*3600+22*60+30,'ELŐZÉS','Helyezés: P15 → P14','#25d366');
+      ev(5*3600+24*60,'ZÁSZLÓ','Zászló: SÁRGA (2. szektor)','#f5d000');
+      ev(5*3600+24*60+40,'ZÁSZLÓ','Zászló: ZÖLD','#25d366');
+      ev(5*3600+26*60+12,'GUMI','Bal hátsó gumi 104 °C – figyelj rá','#ff9a3c');
+      ev(5*3600+27*60+3,'EGYÉNI','Új egyéni legjobb kör: 2:03.473','#25d366');
+      seed.events.reverse();
+    }
+    const tw=b=>[0,1,2].map(j=>b+Math.sin(T*0.3+j)*3+j*2);
+    return { session:{name:'VERSENY',elapsed:T,timeLeft:6*3600-T,track:'Demó-ring',air:21,trackTemp:34,rain:0,flag:'GREEN'},
+      cars, track:pts.filter((p,i)=>i%3===0), trackLen:LEN, sectors:sec, lapTrace, bestTrace, pitLoss:32, seed,
+      me:{num:me.num,carName:'LMGT3',lap:me.laps+1,lapDist:me.lapDist,gear:m.gear,speed:m.spd,rpm:4800+((m.spd-60)%45)*75,maxRpm:8400,delta:m.dlt,
+        fuel:Math.max(0,32.4-(T-T0)*0.028),fuelCap:100,fuelPerLap:3.42,ve:-1,water:88,oil:104,lastLap:me.last,best:me.best,lastS1:me.ls1,lastS2:me.ls2,
+        tyres:[{temps:tw(86),wear:0.82,press:178.2,brake:520,compound:'MEDIUM'},{temps:tw(84),wear:0.84,press:177.9,brake:505,compound:'MEDIUM'},
+               {temps:tw(93),wear:0.78,press:179.4,brake:410,compound:'MEDIUM'},{temps:tw(89),wear:0.80,press:179.0,brake:400,compound:'MEDIUM'}]} };
+  }
+  return {state};
+})();
+
+// =====================================================================
+// Élő adat a gépről (WebSocket); ha nincs, demó
+// =====================================================================
+let live=null, lastLive=0, ws=null;
+const params=new URLSearchParams(location.search);
+const forceDemo=params.has('demo') || location.protocol==='file:';
+function connect(){
+  if(forceDemo) return;
+  try{ ws=new WebSocket('ws://'+location.host+'/ws'); }catch(e){ return setTimeout(connect,2000); }
+  ws.onmessage=e=>{ try{ const d=JSON.parse(e.data);
+      if(d.cars){ for(const k of ['track','lapTrace','bestTrace']){ if(d[k]===undefined && live && live[k]!==undefined) d[k]=live[k]; } }
+      live=d; lastLive=Date.now(); }catch(_){} };
+  ws.onclose=()=>{ ws=null; setTimeout(connect,2000); };
+  ws.onerror=()=>{ try{ws.close();}catch(_){} };
+}
+function tick(){
+  let st, mode;
+  if(live && Date.now()-lastLive<3000 && live.cars && live.cars.length){ st=live; mode='ÉLŐ'; $('wait').style.display='none'; }
+  else { st=Demo.state(); mode = forceDemo?'DEMÓ':(ws?'NINCS JÁTÉK':'NINCS KAPCSOLAT');
+    if(!forceDemo){ $('wait').style.display='flex'; $('waitSub').textContent = (live&&live.waiting) || (ws?'A gépen fut a program, de még nincs autó a pályán.':'Kapcsolódás a géphez…'); } }
+  if(mode!==lastMode){ H=newH(); lastMode=mode; } // élő és demó adat soha ne keveredjen
+  $('hConn').innerHTML='<span class="dot" style="background:'+(mode==='ÉLŐ'?'var(--green)':mode==='DEMÓ'?'var(--yellow)':'var(--red)')+'"></span>'+mode;
+  try{ render(st); }catch(err){ console.error(err); }
+}
+function fit(){ const sc=Math.min(innerWidth/1920, innerHeight/1080); const b=document.body;
+  b.style.transform='scale('+sc+')'; b.style.left=Math.max(0,(innerWidth-1920*sc)/2)+'px'; b.style.top=Math.max(0,(innerHeight-1080*sc)/2)+'px'; }
+window.addEventListener('resize',fit);
+document.querySelectorAll('#tabs div').forEach((el,i)=>el.addEventListener('click',()=>setPage(i)));
+let tx=null; document.addEventListener('touchstart',e=>{tx=e.touches[0].clientX;},{passive:true});
+document.addEventListener('touchend',e=>{ if(tx==null) return; const dx=e.changedTouches[0].clientX-tx; if(Math.abs(dx)>60) setPage(page+(dx<0?1:-1)); tx=null; },{passive:true});
+window.addEventListener('load',()=>{
+  fit();
+  let p=+(params.get('page')||0); if(!params.has('page')){ try{ p=+(localStorage.getItem('pwPage')||0); }catch(e){} }
+  connect(); setPage(p); setInterval(tick,150);
+});
+</script>
+</body>
+</html>

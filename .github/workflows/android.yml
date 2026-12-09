@@ -1,0 +1,66 @@
+name: RaceDesk Engineer Android (tévé + telefon)
+
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pw-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      # Az aláíró kulcs a GitHub gyorsítótárában marad meg (nem kerül a nyilvános tárolóba),
+      # így az új változat mindig a régire települ.
+      - name: Aláíró kulcs visszatöltése
+        id: keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.pw-keystore
+          key: pitwall-android-keystore-v1
+      - name: Aláíró kulcs létrehozása (csak első alkalommal)
+        if: steps.keystore.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.pw-keystore
+          openssl rand -hex 16 > ~/.pw-keystore/password
+          keytool -genkeypair -keystore ~/.pw-keystore/pitwall.jks -alias pitwall -keyalg RSA -keysize 2048 \
+            -validity 20000 -storepass "$(cat ~/.pw-keystore/password)" -keypass "$(cat ~/.pw-keystore/password)" \
+            -dname "CN=Pit Wall"
+
+      - name: APK fordítása
+        run: |
+          export PW_KEYSTORE=~/.pw-keystore/pitwall.jks
+          export PW_KEYSTORE_PASSWORD="$(cat ~/.pw-keystore/password)"
+          gradle -p android assembleRelease --no-daemon --stacktrace
+          cp android/app/build/outputs/apk/release/app-release.apk RaceDesk-Engineer.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RaceDesk-Engineer-Android
+          path: RaceDesk-Engineer.apk
+
+      # Állandó letöltési cím (Downloader-kódhoz):
+      # https://github.com/<felhasználó>/RaceDesk-Engineer/releases/download/app/RaceDesk-Engineer.apk
+      - name: Közzététel állandó címen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view app >/dev/null 2>&1 || gh release create app --title "RaceDesk Engineer" --notes "A legfrissebb változatok: PC (RaceDesk-Engineer.exe), Android/tévé (RaceDesk-Engineer.apk), iPhone (RaceDesk-Engineer.ipa)." --latest || true
+          gh release upload app RaceDesk-Engineer.apk --clobber

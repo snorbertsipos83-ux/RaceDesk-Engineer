@@ -1,0 +1,290 @@
+package hu.racedesk.engineer;
+
+import android.app.Activity;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * RaceDesk Engineer – tévére és telefonra.
+ * Megkeresi a helyi hálózaton a gépen futó RaceDesk-Engineer programot (http://IP:8765/ping),
+ * majd teljes képernyőn megnyitja a Pit Wall képernyőt.
+ */
+public class MainActivity extends Activity {
+    static final int PORT = 8765;
+    static final int TEAL = Color.rgb(24, 214, 200);
+
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private FrameLayout root;
+    private WebView web;
+    private LinearLayout panel;
+    private TextView status;
+    private EditText ipField;
+    private volatile boolean searching = false;
+    private String currentHost = null;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.rgb(6, 8, 11));
+
+        web = new WebView(this);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(true);
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        web.setBackgroundColor(Color.rgb(6, 8, 11));
+        web.setFocusable(true);
+        web.setFocusableInTouchMode(true);
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest req, WebResourceError err) {
+                if (req.isForMainFrame()) {
+                    ui.postDelayed(() -> showSearch("A kapcsolat megszakadt a géppel. Újrakeresés…", true), 1500);
+                }
+            }
+        });
+        web.setVisibility(View.GONE);
+        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        panel = buildPanel();
+        root.addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+        hideSystemUi();
+        showSearch("A gép keresése a hálózaton…", true);
+    }
+
+    private LinearLayout buildPanel() {
+        LinearLayout p = new LinearLayout(this);
+        p.setOrientation(LinearLayout.VERTICAL);
+        p.setGravity(Gravity.CENTER);
+        p.setPadding(48, 48, 48, 48);
+
+        TextView title = new TextView(this);
+        title.setText("RACEDESK ENGINEER");
+        title.setTextColor(TEAL);
+        title.setTextSize(40);
+        title.setLetterSpacing(0.15f);
+        title.setGravity(Gravity.CENTER);
+        p.addView(title);
+
+        status = new TextView(this);
+        status.setTextColor(Color.rgb(217, 225, 234));
+        status.setTextSize(20);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(0, 24, 0, 24);
+        p.addView(status);
+
+        TextView hint = new TextView(this);
+        hint.setText("Indítsd el a gépen a RaceDesk-Engineer programot. Ugyanazon a Wi-Fin / hálózaton kell lennie.\nHa nem találja, írd be a gép IP-címét (a RaceDesk-Engineer ablakában látod):");
+        hint.setTextColor(Color.rgb(123, 135, 148));
+        hint.setTextSize(15);
+        hint.setGravity(Gravity.CENTER);
+        p.addView(hint);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        row.setPadding(0, 20, 0, 0);
+        ipField = new EditText(this);
+        ipField.setHint("pl. 192.168.1.20");
+        ipField.setTextColor(Color.WHITE);
+        ipField.setHintTextColor(Color.rgb(74, 85, 98));
+        ipField.setInputType(InputType.TYPE_CLASS_TEXT);
+        ipField.setSingleLine(true);
+        ipField.setMinWidth(420);
+        row.addView(ipField);
+        Button go = new Button(this);
+        go.setText("Kapcsolódás");
+        go.setOnClickListener(v -> {
+            String ip = ipField.getText().toString().trim();
+            if (!ip.isEmpty()) tryManual(ip);
+        });
+        row.addView(go);
+        Button again = new Button(this);
+        again.setText("Keresés újra");
+        again.setOnClickListener(v -> showSearch("A gép keresése a hálózaton…", true));
+        row.addView(again);
+        p.addView(row);
+        return p;
+    }
+
+    private void hideSystemUi() {
+        root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    }
+
+    private SharedPreferences prefs() {
+        return getSharedPreferences("racedesk", MODE_PRIVATE);
+    }
+
+    private void showSearch(String msg, boolean start) {
+        web.setVisibility(View.GONE);
+        web.loadUrl("about:blank");
+        currentHost = null;
+        panel.setVisibility(View.VISIBLE);
+        status.setText(msg);
+        String last = prefs().getString("host", "");
+        if (ipField.getText().length() == 0 && !last.isEmpty()) ipField.setText(last);
+        if (start) startSearch();
+    }
+
+    private void open(String host) {
+        currentHost = host;
+        prefs().edit().putString("host", host).apply();
+        panel.setVisibility(View.GONE);
+        web.setVisibility(View.VISIBLE);
+        web.loadUrl("http://" + host + ":" + PORT + "/");
+        web.requestFocus();
+        hideSystemUi();
+    }
+
+    private void tryManual(String ip) {
+        status.setText("Kapcsolódás: " + ip + " …");
+        new Thread(() -> {
+            boolean ok = ping(ip, 1500);
+            ui.post(() -> {
+                if (ok) open(ip);
+                else status.setText("Nem válaszol: " + ip + "\nFut a gépen a RaceDesk-Engineer? Engedélyezted a tűzfalon?");
+            });
+        }).start();
+    }
+
+    private void startSearch() {
+        if (searching) return;
+        searching = true;
+        new Thread(() -> {
+            String found = null;
+            String last = prefs().getString("host", "");
+            if (!last.isEmpty() && ping(last, 800)) found = last;
+            if (found == null) found = scan();
+            final String f = found;
+            searching = false;
+            ui.post(() -> {
+                if (f != null) open(f);
+                else {
+                    status.setText("Nem találom a gépet. 5 másodperc múlva újra keresem…");
+                    ui.postDelayed(() -> {
+                        if (currentHost == null && panel.getVisibility() == View.VISIBLE) startSearch();
+                    }, 5000);
+                }
+            });
+        }).start();
+    }
+
+    /** A saját hálózat(ok) összes címét végigkérdezi párhuzamosan. */
+    private String scan() {
+        List<String> prefixes = new ArrayList<>();
+        try {
+            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                for (InetAddress a : Collections.list(ni.getInetAddresses())) {
+                    if (a instanceof Inet4Address && a.isSiteLocalAddress()) {
+                        String ip = a.getHostAddress();
+                        String pre = ip.substring(0, ip.lastIndexOf('.') + 1);
+                        if (!prefixes.contains(pre)) prefixes.add(pre);
+                    }
+                }
+            }
+        } catch (Exception ignored) { }
+        if (prefixes.isEmpty()) return null;
+        AtomicReference<String> hit = new AtomicReference<>(null);
+        ExecutorService pool = Executors.newFixedThreadPool(48);
+        for (String pre : prefixes) {
+            for (int i = 1; i < 255; i++) {
+                final String ip = pre + i;
+                pool.execute(() -> {
+                    if (hit.get() == null && ping(ip, 700)) hit.compareAndSet(null, ip);
+                });
+            }
+        }
+        pool.shutdown();
+        try { pool.awaitTermination(20, TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
+        pool.shutdownNow();
+        return hit.get();
+    }
+
+    static boolean ping(String ip, int timeoutMs) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL("http://" + ip + ":" + PORT + "/ping").openConnection();
+            c.setConnectTimeout(timeoutMs);
+            c.setReadTimeout(timeoutMs);
+            if (c.getResponseCode() != 200) return false;
+            byte[] buf = new byte[16];
+            InputStream in = c.getInputStream();
+            int n = in.read(buf);
+            return n >= 7 && new String(buf, 0, n, "UTF-8").startsWith("PITWALL");
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (web.getVisibility() == View.VISIBLE && e.getAction() == KeyEvent.ACTION_DOWN) {
+            switch (e.getKeyCode()) {
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
+                case KeyEvent.KEYCODE_CHANNEL_UP:
+                    web.evaluateJavascript("window.pitwallKey && pitwallKey(1)", null);
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                case KeyEvent.KEYCODE_MEDIA_REWIND:
+                case KeyEvent.KEYCODE_CHANNEL_DOWN:
+                    web.evaluateJavascript("window.pitwallKey && pitwallKey(-1)", null);
+                    return true;
+                case KeyEvent.KEYCODE_MENU:
+                    showSearch("Másik gép keresése…", true);
+                    return true;
+                default:
+                    break;
+            }
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideSystemUi();
+    }
+}

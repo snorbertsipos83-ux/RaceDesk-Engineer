@@ -1,0 +1,737 @@
+# -*- coding: utf-8 -*-
+"""
+RACEDESK ENGINEER – PC-s adatküldő a Le Mans Ultimate-hez
+==========================================================
+
+A játék adatait ugyanonnan olvassa, mint az LMU Adatolvasó 1.0:
+  * rF2 Shared Memory plugin (telemetria + futamállás),
+  * az LMU helyi REST API-ja (virtuális energia, ha elérhető).
+
+Az adatokat a helyi hálózaton küldi tovább:
+  * http://<gép-ip>:8765/      – a Pit Wall képernyő (böngészőből is megnyitható)
+  * ws://<gép-ip>:8765/ws      – élő adatfolyam a tévés / telefonos appnak
+  * http://<gép-ip>:8765/ping  – az appok ezzel keresik meg a gépet
+
+Indítás:  RaceDesk-Engineer.exe            (vagy: python pitwall.py)
+          RaceDesk-Engineer.exe --demo     – kitalált adatokkal, játék nélkül (kipróbáláshoz)
+Csak olvas, a játékba semmit nem ír.
+"""
+import argparse
+import base64
+import ctypes
+import hashlib
+import json
+import math
+import os
+import re
+import socket
+import struct
+import sys
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from rf2_structs import rF2MappedBufferVersionBlock, rF2Scoring, rF2Telemetry
+
+VERZIO = "1.0"
+ALAP_PORT = 8765
+REST_ALAP = "http://localhost:6397"
+
+# ---------------------------------------------------------------------------
+# Fájlhelyek (PyInstaller-rel csomagolva is működjön)
+# ---------------------------------------------------------------------------
+def eroforras(ut):
+    alap = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(alap, ut)
+
+
+def adatmappa():
+    alap = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
+    m = os.path.join(alap, "RaceDesk_adatok")
+    os.makedirs(m, exist_ok=True)
+    return m
+
+
+def beallitasok():
+    ut = os.path.join(adatmappa(), "beallitasok.json")
+    alap = {"port": ALAP_PORT, "boxveszteseg_mp": 32, "frissites_hz": 10}
+    try:
+        with open(ut, encoding="utf-8") as f:
+            alap.update(json.load(f))
+    except (OSError, ValueError):
+        with open(ut, "w", encoding="utf-8") as f:
+            json.dump(alap, f, indent=2, ensure_ascii=False)
+    return alap
+
+
+# ---------------------------------------------------------------------------
+# Megosztott memória (Windows) – az LMU Adatolvasó MegosztottMemoria osztálya alapján
+# ---------------------------------------------------------------------------
+VB = ctypes.sizeof(rF2MappedBufferVersionBlock)
+PUFFEREK = {"telemetria": ("$rFactor2SMMP_Telemetry$", rF2Telemetry),
+            "allas": ("$rFactor2SMMP_Scoring$", rF2Scoring)}
+
+
+class MegosztottMemoria:
+    FILE_MAP_READ = 0x0004
+
+    def __init__(self):
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.Open = k32.OpenFileMappingW
+        self.Open.argtypes = [ctypes.c_uint32, ctypes.c_bool, ctypes.c_wchar_p]
+        self.Open.restype = ctypes.c_void_p
+        self.Map = k32.MapViewOfFile
+        self.Map.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_size_t]
+        self.Map.restype = ctypes.c_void_p
+        self.nezetek = {}
+
+    def csatlakozas(self):
+        for nev, (fajl, tipus) in PUFFEREK.items():
+            if nev in self.nezetek:
+                continue
+            h = self.Open(self.FILE_MAP_READ, False, fajl)
+            if not h:
+                continue
+            cim = self.Map(h, self.FILE_MAP_READ, 0, 0, VB + ctypes.sizeof(tipus))
+            if cim:
+                self.nezetek[nev] = (cim, tipus)
+        return len(self.nezetek) == len(PUFFEREK)
+
+    def olvas(self, nev):
+        if nev not in self.nezetek:
+            return None
+        cim, tipus = self.nezetek[nev]
+        vb = rF2MappedBufferVersionBlock.from_address(cim)
+        meret = ctypes.sizeof(tipus)
+        adat = None
+        for _ in range(20):
+            eleje = vb.mVersionUpdateBegin
+            if eleje != vb.mVersionUpdateEnd:
+                time.sleep(0.0005)
+                continue
+            adat = tipus.from_buffer_copy(ctypes.string_at(cim + VB, meret))
+            if vb.mVersionUpdateBegin == eleje and vb.mVersionUpdateEnd == eleje:
+                return adat
+        return adat or tipus.from_buffer_copy(ctypes.string_at(cim + VB, meret))
+
+
+# ---------------------------------------------------------------------------
+# Demó / teszt "memória": ugyanazokat a szerkezeteket tölti ki, mint a játék,
+# így a teljes feldolgozás kipróbálható játék nélkül is.
+# ---------------------------------------------------------------------------
+class DemoMemoria:
+    NEVEK = ["A. Kovács", "M. Lindqvist", "J. Moreau", "T. Novak", "R. Bianchi", "K. Tanaka", "L. Varga",
+             "S. Hoffmann", "D. Costa", "P. Nagy", "E. Larsen", "F. Duarte", "G. Weber", "H. Szabó",
+             "N. Sipos", "C. Martín", "V. Ivanov", "O. Berg", "B. Horváth", "I. Rossi"]
+    SZAMOK = [7, 8, 50, 51, 6, 93, 22, 28, 183, 37, 10, 92, 27, 46, 63, 60, 77, 88, 33, 85]
+    OSZT = ["Hyper"] * 6 + ["LMP2"] * 5 + ["LMGT3"] * 9
+    TEMPO = {"Hyper": 0.86, "LMP2": 0.91, "LMGT3": 1.0}
+
+    def __init__(self, gyorsitas=1.0):
+        self.t0 = time.time()
+        self.gy = gyorsitas
+        self.R = 1150.0                      # pálya "sugara"
+        self.HOSSZ = self._hossz()
+        self.ALAPKOR = 123.0                 # GT3 köridő (s)
+        self.uzemanyag = 62.0
+
+    def csatlakozas(self):
+        return True
+
+    def _pont(self, f):                      # f: 0..1 a körön -> (x, z)
+        t = f * 2 * math.pi
+        r = self.R * (1 + 0.22 * math.cos(3 * t) + 0.08 * math.sin(5 * t))
+        return r * math.cos(t), r * 0.62 * math.sin(t)
+
+    def _hossz(self):
+        h, p = 0.0, self._pont(0)
+        for i in range(1, 2001):
+            q = self._pont(i / 2000)
+            h += math.dist(p, q)
+            p = q
+        return h
+
+    def _seb(self, f):                       # sebesség-profil (km/h) a kör mentén
+        v = 265.0
+        for c, m in ((0.10, 95), (0.30, 140), (0.47, 105), (0.55, 130), (0.66, 92), (0.86, 160)):
+            d = min(abs(f - c), 1 - abs(f - c))
+            v = min(v, m + d * 2400)
+        return v
+
+    def olvas(self, nev):
+        T = (time.time() - self.t0) * self.gy + 1200
+        if nev == "allas":
+            sc = rF2Scoring()
+            si = sc.mScoringInfo
+            si.mTrackName = b"Demo-ring"
+            si.mSession = 10
+            si.mCurrentET = T
+            si.mEndET = 6 * 3600
+            si.mLapDist = self.HOSSZ
+            si.mNumVehicles = 20
+            si.mGamePhase = 5
+            si.mAmbientTemp = 21.0
+            si.mTrackTemp = 34.0
+            autok = []
+            for i in range(20):
+                kor = self.ALAPKOR * self.TEMPO[self.OSZT[i]] * (1 + (i % 6) * 0.0035)
+                ossz = (T / kor) - i * 0.018 - (0.08 if self.OSZT[i] == "LMGT3" else 0.04 if self.OSZT[i] == "LMP2" else 0)
+                autok.append((ossz, i, kor))
+            sorrend = sorted(autok, reverse=True)
+            vezeto = sorrend[0][0]
+            for hely, (ossz, i, kor) in enumerate(sorrend, 1):
+                v = sc.mVehicles[i]
+                f = ossz % 1.0
+                korok = int(ossz)
+                v.mID = i
+                v.mDriverName = self.NEVEK[i].encode("cp1252")
+                v.mVehicleName = f"#{self.SZAMOK[i]} Demo {self.OSZT[i]}".encode()
+                v.mVehicleClass = self.OSZT[i].encode()
+                v.mTotalLaps = korok
+                v.mLapDist = f * self.HOSSZ
+                v.mPlace = hely
+                v.mIsPlayer = (i == 14)
+                v.mInPits = (i == 9 and f < 0.04)
+                v.mNumPitstops = int(T // 2400)
+                v.mSector = 1 if f < 0.33 else (2 if f < 0.68 else 0)
+                jit = lambda n: kor * (1 + math.sin(n * 12.99 + i * 78.2) * 0.004)
+                if korok > 0:
+                    v.mLastLapTime = jit(korok)
+                    v.mBestLapTime = min(jit(n) for n in range(max(1, korok - 12), korok + 1))
+                    v.mLastSector1 = v.mLastLapTime * 0.33
+                    v.mLastSector2 = v.mLastLapTime * 0.68
+                    v.mBestSector1 = v.mBestLapTime * 0.33
+                    v.mBestSector2 = v.mBestLapTime * 0.68
+                if f > 0.33:
+                    v.mCurSector1 = jit(korok + 1) * 0.33
+                if f > 0.68:
+                    v.mCurSector2 = jit(korok + 1) * 0.68
+                hatr = vezeto - ossz
+                v.mLapsBehindLeader = int(hatr)
+                v.mTimeBehindLeader = hatr * kor
+                if hely > 1:
+                    elotte = sorrend[hely - 2][0]
+                    v.mTimeBehindNext = (elotte - ossz) * kor
+                x, z = self._pont(f)
+                v.mPos.x, v.mPos.z = x, z
+            return sc
+        if nev == "telemetria":
+            tel = rF2Telemetry()
+            tel.mNumVehicles = 1
+            v = tel.mVehicles[0]
+            kor = self.ALAPKOR * (1 + 2 * 0.0035)
+            ossz = (T / kor) - 14 * 0.018 - 0.08
+            f = ossz % 1.0
+            v.mID = 14
+            v.mLapNumber = int(ossz)
+            v.mElapsedTime = T
+            v.mLapStartET = T - f * kor
+            sp = self._seb(f) * (1 + math.sin(ossz * 2 * math.pi * 7) * 0.01)
+            elore = self._seb((f + 0.004) % 1)
+            v.mLocalVel.z = -sp / 3.6
+            v.mGear = max(1, min(6, 2 + int((sp - 60) // 45)))
+            v.mEngineRPM = 4800 + ((sp - 60) % 45) * 75
+            v.mEngineMaxRPM = 8400
+            v.mEngineWaterTemp = 88
+            v.mEngineOilTemp = 104
+            v.mFuel = max(0.0, self.uzemanyag - (T - 1200) / kor * 3.42)
+            v.mFuelCapacity = 100
+            gyorsul = elore - sp
+            v.mUnfilteredThrottle = 1.0 if gyorsul >= -1 else 0.0
+            v.mUnfilteredBrake = min(1.0, -gyorsul / 25) if gyorsul < -1 else 0.0
+            x1, z1 = self._pont(f)
+            x2, z2 = self._pont((f + 0.003) % 1)
+            x0, z0 = self._pont((f - 0.003) % 1)
+            a1 = math.atan2(z1 - z0, x1 - x0)
+            a2 = math.atan2(z2 - z1, x2 - x1)
+            d = (a2 - a1 + math.pi) % (2 * math.pi) - math.pi
+            v.mUnfilteredSteering = max(-1, min(1, d * 12))
+            v.mPos.x, v.mPos.z = x1, z1
+            v.mVehicleName = b"#63 Demo LMGT3"
+            v.mFrontTireCompoundName = b"Medium"
+            v.mRearTireCompoundName = b"Medium"
+            for k in range(4):
+                w = v.mWheels[k]
+                for j in range(3):
+                    w.mTemperature[j] = 273.15 + 85 + k * 2 + j * 2 + math.sin(T * 0.3 + j) * 3
+                w.mWear = 0.84 - k * 0.02
+                w.mPressure = 178 + k * 0.4
+                w.mBrakeTemp = 520 - k * 40
+            return tel
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Feldolgozás: nyers adat -> a Pit Wall képernyő formátuma
+# ---------------------------------------------------------------------------
+def szoveg(b):
+    return bytes(b).split(b"\0", 1)[0].decode("cp1252", errors="replace").strip()
+
+
+def osztaly(nev):
+    n = nev.lower()
+    if "hyper" in n:
+        return "HY"
+    if "lmp2" in n:
+        return "P2"
+    if "lmp3" in n:
+        return "P3"
+    if "gte" in n:
+        return "GTE"
+    if "gt3" in n:
+        return "GT3"
+    return nev[:6] or "?"
+
+
+def futam_nev(s):
+    if s == 0:
+        return "TESZTNAP"
+    if 1 <= s <= 4:
+        return "SZABADEDZÉS"
+    if 5 <= s <= 8:
+        return "IDŐMÉRŐ"
+    if s == 9:
+        return "BEMELEGÍTÉS"
+    return "VERSENY"
+
+
+def zaszlo(si):
+    if si.mGamePhase == 7:
+        return "RED"
+    if si.mGamePhase == 8:
+        return "CHK"
+    if si.mGamePhase == 6:
+        return "FCY"
+    if any(si.mSectorFlag[i] == 1 for i in range(3)):
+        return "YELLOW"
+    if si.mGamePhase == 5:
+        return "GREEN"
+    return "NONE"
+
+
+def ritkit(pontok, n):
+    if len(pontok) <= n:
+        return pontok
+    lep = len(pontok) / n
+    return [pontok[int(i * lep)] for i in range(n)]
+
+
+class Feldolgozo:
+    def __init__(self, beall):
+        self.beall = beall
+        self.kor_minta = []          # aktuális kör mintái
+        self.legjobb = None          # {"ido":..., "minta":[...]} pályánként/autónként mentve
+        self.palya = None            # pályarajz [[x,z],...]
+        self.palya_gyujt = []
+        self.kulcs = None
+        self.akt_kor = None
+        self.box_volt = False
+        self.uzema_kor_eleje = None
+        self.fogyasztasok = []
+        self.szektorhatar = [None, None]
+        self.elozo_szektor = None
+        self.stint = {}
+        self.inpit = {}
+        self.ve = -1.0
+
+    # -- mentés / betöltés pályánként és autónként --
+    def _fajl(self):
+        return os.path.join(adatmappa(), re.sub(r"[^\w\-]+", "_", self.kulcs) + ".json")
+
+    def _betolt(self):
+        try:
+            with open(self._fajl(), encoding="utf-8") as f:
+                d = json.load(f)
+            self.legjobb = d.get("legjobb")
+            self.palya = d.get("palya")
+            self.szektorhatar = d.get("szektorhatar", [None, None])
+        except (OSError, ValueError):
+            self.legjobb, self.palya, self.szektorhatar = None, None, [None, None]
+
+    def _ment(self):
+        try:
+            with open(self._fajl(), "w", encoding="utf-8") as f:
+                json.dump({"legjobb": self.legjobb, "palya": self.palya, "szektorhatar": self.szektorhatar}, f)
+        except OSError:
+            pass
+
+    def feldolgoz(self, sc, tel, kuld_nyomvonal):
+        si = sc.mScoringInfo
+        n = max(0, min(si.mNumVehicles, 128))
+        if n == 0:
+            return {"waiting": "A játék fut, de még nincs autó a pályán. Menj ki a pályára."}
+        hossz = si.mLapDist or 1.0
+        jv = next((sc.mVehicles[i] for i in range(n) if sc.mVehicles[i].mIsPlayer), None)
+        if jv is None:
+            return {"waiting": "Nem találom a saját autódat (nézőként vagy?)."}
+        kulcs = f"{szoveg(si.mTrackName)}__{szoveg(jv.mVehicleName)}"
+        if kulcs != self.kulcs:
+            self.kulcs = kulcs
+            self._betolt()
+            self.kor_minta, self.palya_gyujt, self.akt_kor = [], [], None
+            self.fogyasztasok, self.uzema_kor_eleje = [], None
+
+        autok = []
+        for i in range(n):
+            v = sc.mVehicles[i]
+            vid = v.mID
+            bent = bool(v.mInPits)
+            if self.inpit.get(vid) and not bent:
+                self.stint[vid] = v.mTotalLaps
+            self.inpit[vid] = bent
+            cls = osztaly(szoveg(v.mVehicleClass))
+            m = re.search(r"#\s*(\d+)", szoveg(v.mVehicleName))
+            ls1 = v.mCurSector1 if v.mSector in (2, 0) and v.mCurSector1 > 0 else v.mLastSector1
+            ls2 = (v.mCurSector2 - v.mCurSector1) if v.mSector == 0 and v.mCurSector2 > 0 and v.mCurSector1 > 0 \
+                else (v.mLastSector2 - v.mLastSector1 if v.mLastSector2 > 0 and v.mLastSector1 > 0 else 0)
+            ls3 = v.mLastLapTime - v.mLastSector2 if v.mLastLapTime > 0 and v.mLastSector2 > 0 else 0
+            autok.append({
+                "id": vid, "cls": cls, "num": m.group(1) if m else str(vid), "name": szoveg(v.mDriverName),
+                "me": bool(v.mIsPlayer), "pos": v.mPlace, "laps": v.mTotalLaps, "lapDist": v.mLapDist,
+                "total": v.mTotalLaps * hossz + v.mLapDist, "x": v.mPos.x, "z": v.mPos.z,
+                "last": v.mLastLapTime if v.mLastLapTime > 0 else 0, "best": v.mBestLapTime if v.mBestLapTime > 0 else 0,
+                "ls1": ls1 if ls1 > 0 else 0, "ls2": ls2 if ls2 > 0 else 0, "ls3": ls3 if ls3 > 0 else 0,
+                "bs1": v.mBestSector1 if v.mBestSector1 > 0 else 0,
+                "bs2": v.mBestSector2 - v.mBestSector1 if v.mBestSector2 > 0 and v.mBestSector1 > 0 else 0,
+                "bs3": v.mBestLapTime - v.mBestSector2 if v.mBestLapTime > 0 and v.mBestSector2 > 0 else 0,
+                "gap": v.mTimeBehindLeader, "lapsBehind": v.mLapsBehindLeader,
+                "int": v.mTimeBehindNext if v.mLapsBehindNext == 0 else 0,
+                "inPit": bent, "pits": v.mNumPitstops, "stintStart": self.stint.get(vid, 0),
+            })
+        autok.sort(key=lambda a: a["pos"] or 999)
+        kat = {}
+        for a in autok:
+            kat[a["cls"]] = kat.get(a["cls"], 0) + 1
+            a["classPos"] = kat[a["cls"]]
+
+        en = {}
+        t = None
+        if tel is not None:
+            t = next((tel.mVehicles[i] for i in range(max(0, min(tel.mNumVehicles, 128)))
+                      if tel.mVehicles[i].mID == jv.mID), None)
+        delta = 0.0
+        if t is not None:
+            sp = math.sqrt(t.mLocalVel.x ** 2 + t.mLocalVel.y ** 2 + t.mLocalVel.z ** 2) * 3.6
+            d = jv.mLapDist
+            kor_ido = t.mElapsedTime - t.mLapStartET
+            # kör váltás
+            if self.akt_kor is None:
+                self.akt_kor = t.mLapNumber
+                self.uzema_kor_eleje = t.mFuel
+            if t.mLapNumber != self.akt_kor:
+                self._kor_vege(jv, t, hossz)
+                self.akt_kor = t.mLapNumber
+            if jv.mInPits:
+                self.box_volt = True
+            # szektorhatárok tanulása
+            if self.elozo_szektor == 1 and jv.mSector == 2:
+                self.szektorhatar[0] = d
+            if self.elozo_szektor == 2 and jv.mSector == 0:
+                self.szektorhatar[1] = d
+            self.elozo_szektor = jv.mSector
+            minta = {"d": round(d, 1), "t": round(kor_ido, 3), "spd": round(sp, 1),
+                     "thr": round(t.mUnfilteredThrottle * 100, 1), "brk": round(t.mUnfilteredBrake * 100, 1),
+                     "str": round(t.mUnfilteredSteering, 3), "gear": t.mGear}
+            if not self.kor_minta or d > self.kor_minta[-1]["d"]:
+                if self.legjobb:
+                    delta = kor_ido - self._ido_tavnal(self.legjobb["minta"], d)
+                minta["dlt"] = round(delta, 3)
+                self.kor_minta.append(minta)
+            elif self.kor_minta:
+                delta = self.kor_minta[-1].get("dlt", 0.0)
+            if not self.palya:
+                if not self.palya_gyujt or math.dist(self.palya_gyujt[-1][:2], (t.mPos.x, t.mPos.z)) > 8:
+                    self.palya_gyujt.append([round(t.mPos.x, 1), round(t.mPos.z, 1), d])
+            kerekek = []
+            for k in range(4):
+                w = t.mWheels[k]
+                kerekek.append({"temps": [round(w.mTemperature[j] - 273.15, 1) for j in range(3)],
+                                "wear": round(w.mWear, 4), "press": round(w.mPressure, 1),
+                                "brake": round(w.mBrakeTemp, 0),
+                                "compound": szoveg(t.mFrontTireCompoundName if k < 2 else t.mRearTireCompoundName).upper()})
+            fpk = sum(self.fogyasztasok[-3:]) / len(self.fogyasztasok[-3:]) if self.fogyasztasok else 0
+            en = {"num": next((a["num"] for a in autok if a["me"]), ""), "carName": szoveg(t.mVehicleName)[:30],
+                  "lap": jv.mTotalLaps + 1, "lapDist": d, "gear": t.mGear, "speed": sp, "rpm": t.mEngineRPM,
+                  "maxRpm": t.mEngineMaxRPM or 9000, "delta": delta, "fuel": t.mFuel, "fuelCap": t.mFuelCapacity or 100,
+                  "fuelPerLap": fpk, "ve": self.ve, "water": t.mEngineWaterTemp, "oil": t.mEngineOilTemp,
+                  "lastLap": jv.mLastLapTime if jv.mLastLapTime > 0 else 0,
+                  "best": jv.mBestLapTime if jv.mBestLapTime > 0 else 0,
+                  "lastS1": jv.mLastSector1 if jv.mLastSector1 > 0 else 0,
+                  "lastS2": jv.mLastSector2 - jv.mLastSector1 if jv.mLastSector2 > 0 and jv.mLastSector1 > 0 else 0,
+                  "tyres": kerekek}
+
+        ki = {
+            "session": {"name": futam_nev(si.mSession), "elapsed": si.mCurrentET,
+                        "timeLeft": max(0.0, si.mEndET - si.mCurrentET) if si.mEndET > 0 else -1,
+                        "track": szoveg(si.mTrackName), "air": si.mAmbientTemp, "trackTemp": si.mTrackTemp,
+                        "rain": si.mRaining, "flag": zaszlo(si)},
+            "cars": autok, "trackLen": hossz, "pitLoss": float(self.beall.get("boxveszteseg_mp", 32)),
+            "sectors": [s for s in self.szektorhatar if s],
+            "me": en or None,
+        }
+        if kuld_nyomvonal:
+            ki["track"] = self.palya or ([p[:2] for p in ritkit(self.palya_gyujt, 400)] if len(self.palya_gyujt) > 20 else None)
+            ki["lapTrace"] = ritkit(self.kor_minta, 600)
+            ki["bestTrace"] = ritkit(self.legjobb["minta"], 600) if self.legjobb else []
+        return ki
+
+    @staticmethod
+    def _ido_tavnal(minta, d):
+        lo, hi = 0, len(minta) - 1
+        if hi < 1:
+            return 0.0
+        if d <= minta[0]["d"]:
+            return minta[0]["t"]
+        if d >= minta[hi]["d"]:
+            return minta[hi]["t"]
+        while hi - lo > 1:
+            m = (lo + hi) // 2
+            if minta[m]["d"] <= d:
+                lo = m
+            else:
+                hi = m
+        a, b = minta[lo], minta[hi]
+        f = (d - a["d"]) / max(1e-6, b["d"] - a["d"])
+        return a["t"] + (b["t"] - a["t"]) * f
+
+    def _kor_vege(self, jv, t, hossz):
+        minta = self.kor_minta
+        teljes = len(minta) > 50 and minta[0]["d"] < hossz * 0.05 and minta[-1]["d"] > hossz * 0.95
+        korido = jv.mLastLapTime
+        if teljes and not self.box_volt and korido > 0:
+            if self.uzema_kor_eleje is not None:
+                fogy = self.uzema_kor_eleje - t.mFuel
+                if 0 < fogy < 30:
+                    self.fogyasztasok.append(fogy)
+            if not self.legjobb or korido < self.legjobb["ido"]:
+                self.legjobb = {"ido": korido, "minta": [{k: v for k, v in m.items() if k != "dlt"} for m in minta]}
+                self._ment()
+        if teljes and not self.palya and len(self.palya_gyujt) > 50:
+            self.palya = [p[:2] for p in ritkit(self.palya_gyujt, 400)]
+            self._ment()
+        self.palya_gyujt = []
+        self.kor_minta = []
+        self.box_volt = bool(jv.mInPits)
+        self.uzema_kor_eleje = t.mFuel
+
+
+# ---------------------------------------------------------------------------
+# Virtuális energia az LMU REST API-ból (ha elérhető). Legjobb igyekezet:
+# a válaszban "virtual" + "energy" nevű 0..1 vagy 0..100 közti számot keres.
+# ---------------------------------------------------------------------------
+def ve_kereso(adat):
+    talalt = []
+
+    def jar(x, ut=""):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                jar(v, ut + "." + str(k))
+        elif isinstance(x, list):
+            for v in x[:50]:
+                jar(v, ut)
+        elif isinstance(x, (int, float)) and not isinstance(x, bool):
+            u = ut.lower()
+            if "virtual" in u and "energy" in u and "max" not in u:
+                talalt.append(float(x))
+    jar(adat)
+    for v in talalt:
+        if 0 <= v <= 1:
+            return v
+        if 1 < v <= 100:
+            return v / 100
+    return None
+
+
+def rest_szal(fd):
+    while True:
+        try:
+            with urllib.request.urlopen(REST_ALAP + "/rest/strategy/usage", timeout=1.0) as r:
+                v = ve_kereso(json.loads(r.read().decode("utf-8", errors="replace")))
+                fd.ve = v if v is not None else -1.0
+        except Exception:
+            fd.ve = -1.0
+        time.sleep(1.0)
+
+
+# ---------------------------------------------------------------------------
+# Web + WebSocket szerver (csak a Python saját könyvtáraival)
+# ---------------------------------------------------------------------------
+class Allapot:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.uzenet = json.dumps({"waiting": "Indulás…"})
+        self.teljes = self.uzenet
+        self.sorszam = 0
+
+
+ALLAPOT = Allapot()
+
+
+def ws_keret(adat: bytes) -> bytes:
+    n = len(adat)
+    if n < 126:
+        fej = struct.pack("!BB", 0x81, n)
+    elif n < 65536:
+        fej = struct.pack("!BBH", 0x81, 126, n)
+    else:
+        fej = struct.pack("!BBQ", 0x81, 127, n)
+    return fej + adat
+
+
+class Kezelo(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    def _kuld(self, kod, tipus, adat):
+        self.send_response(kod)
+        self.send_header("Content-Type", tipus)
+        self.send_header("Content-Length", str(len(adat)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(adat)
+
+    def do_GET(self):
+        ut = self.path.split("?", 1)[0]
+        if ut == "/ws" and self.headers.get("Upgrade", "").lower() == "websocket":
+            return self._websocket()
+        if ut == "/ping":
+            return self._kuld(200, "text/plain; charset=utf-8", f"PITWALL {VERZIO} {socket.gethostname()}".encode())
+        if ut == "/allapot.json":
+            with ALLAPOT.lock:
+                adat = ALLAPOT.teljes.encode()
+            return self._kuld(200, "application/json; charset=utf-8", adat)
+        if ut in ("/", "/index.html"):
+            with open(eroforras(os.path.join("web", "index.html")), "rb") as f:
+                return self._kuld(200, "text/html; charset=utf-8", f.read())
+        if ut == "/favicon.ico":
+            return self._kuld(204, "image/x-icon", b"")
+        self._kuld(404, "text/plain", b"nincs ilyen")
+
+    def _websocket(self):
+        kulcs = self.headers.get("Sec-WebSocket-Key", "")
+        valasz = base64.b64encode(hashlib.sha1((kulcs + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+        self.send_response(101, "Switching Protocols")
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", valasz)
+        self.end_headers()
+        self.wfile.flush()
+        self.connection.settimeout(10)
+        utolso = -1
+        elso = True
+        try:
+            while True:
+                with ALLAPOT.lock:
+                    sz = ALLAPOT.sorszam
+                    adat = (ALLAPOT.teljes if elso else ALLAPOT.uzenet).encode()
+                if sz != utolso:
+                    self.wfile.write(ws_keret(adat))
+                    self.wfile.flush()
+                    utolso, elso = sz, False
+                time.sleep(0.03)
+        except (OSError, ValueError):
+            pass
+        self.close_connection = True
+
+
+def helyi_ipk():
+    ipk = set()
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("192.168.0.1", 9))
+        ipk.add(s.getsockname()[0])
+        s.close()
+    except OSError:
+        pass
+    try:
+        for i in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ipk.add(i[4][0])
+    except OSError:
+        pass
+    return sorted(ip for ip in ipk if not ip.startswith("127."))
+
+
+# ---------------------------------------------------------------------------
+# Fő ciklus
+# ---------------------------------------------------------------------------
+def fo_ciklus(mem, fd, hz):
+    lepes = 1.0 / hz
+    i = 0
+    nincs_jatek_ota = 0
+    while True:
+        t0 = time.time()
+        uzenet = None
+        if not mem.csatlakozas():
+            nincs_jatek_ota += 1
+            uzenet = {"waiting": "Nem fut a Le Mans Ultimate, vagy nincs bekapcsolva az rF2 Shared Memory plugin."}
+            time.sleep(1.0)
+        else:
+            sc = mem.olvas("allas")
+            tel = mem.olvas("telemetria")
+            try:
+                kuld = (i % max(1, hz // 2) == 0)
+                uzenet = fd.feldolgoz(sc, tel, kuld) if sc is not None else {"waiting": "Nincs futamadat."}
+                if "waiting" not in uzenet and kuld:
+                    teljes = json.dumps(uzenet, separators=(",", ":"))
+                    with ALLAPOT.lock:
+                        ALLAPOT.teljes = teljes
+            except Exception as e:  # sose álljon le a küldés
+                uzenet = {"waiting": f"Feldolgozási hiba: {e}"}
+        szoveg_ = json.dumps(uzenet, separators=(",", ":"))
+        with ALLAPOT.lock:
+            ALLAPOT.uzenet = szoveg_
+            if "waiting" in uzenet:
+                ALLAPOT.teljes = szoveg_
+            ALLAPOT.sorszam += 1
+        i += 1
+        time.sleep(max(0.0, lepes - (time.time() - t0)))
+
+
+def main():
+    for f in (sys.stdout, sys.stderr):  # magyar ékezetek bármilyen konzolon
+        try:
+            f.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    ap = argparse.ArgumentParser(description="RaceDesk Engineer adatküldő a Le Mans Ultimate-hez")
+    ap.add_argument("--demo", action="store_true", help="kitalált adatokkal, játék nélkül")
+    ap.add_argument("--gyorsitas", type=float, default=1.0, help="demó: az idő gyorsítása (teszthez)")
+    ap.add_argument("--port", type=int)
+    args = ap.parse_args()
+    beall = beallitasok()
+    port = args.port or int(beall.get("port", ALAP_PORT))
+    if args.demo:
+        mem = DemoMemoria(args.gyorsitas)
+    elif os.name == "nt":
+        mem = MegosztottMemoria()
+    else:
+        raise SystemExit("A játék adatai csak Windowson érhetők el. Kipróbáláshoz: --demo")
+    fd = Feldolgozo(beall)
+    if not args.demo:
+        threading.Thread(target=rest_szal, args=(fd,), daemon=True).start()
+    threading.Thread(target=fo_ciklus, args=(mem, fd, int(beall.get("frissites_hz", 10))), daemon=True).start()
+    srv = ThreadingHTTPServer(("0.0.0.0", port), Kezelo)
+    srv.daemon_threads = True
+    print("=" * 56)
+    print(f"  RACEDESK ENGINEER {VERZIO}  –  {'DEMÓ mód' if args.demo else 'Le Mans Ultimate'}")
+    print("=" * 56)
+    print("  A tévés / telefonos app magától megtalálja ezt a gépet.")
+    print("  Böngészőből is megnyitható:")
+    for ip in helyi_ipk() or ["127.0.0.1"]:
+        print(f"     http://{ip}:{port}/")
+    print(f"  Beállítások: {os.path.join(adatmappa(), 'beallitasok.json')}")
+    print("  Ha a Windows tűzfal rákérdez, engedélyezd (Magánhálózat).")
+    print("  Kilépés: zárd be ezt az ablakot.")
+    print("=" * 56)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

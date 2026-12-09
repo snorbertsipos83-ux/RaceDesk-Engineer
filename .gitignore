@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+pc/RaceDesk_adatok/
+pc/build/
+pc/dist/
+*.spec
+android/.gradle/
+android/app/build/
+android/build/
+ios/build/
+ios/*.xcodeproj
