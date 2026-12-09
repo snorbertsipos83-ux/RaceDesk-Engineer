@@ -17,9 +17,9 @@
 	<key>UIViewControllerBasedStatusBarAppearance</key><false/>
 	<key>UIRequiresFullScreen</key><true/>
 	<key>UISupportedInterfaceOrientations</key>
-	<array><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+	<array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
 	<key>UISupportedInterfaceOrientations~ipad</key>
-	<array><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+	<array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
 	<key>NSLocalNetworkUsageDescription</key><string>A RaceDesk Engineer a helyi hálózaton keresi meg a gépen futó RaceDesk-Engineer programot, hogy megjelenítse a Le Mans Ultimate adatait.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict><key>NSAllowsArbitraryLoads</key><true/><key>NSAllowsLocalNetworking</key><true/></dict>

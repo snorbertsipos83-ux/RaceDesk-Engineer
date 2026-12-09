@@ -34,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from rf2_structs import rF2MappedBufferVersionBlock, rF2Scoring, rF2Telemetry
 
-VERZIO = "1.0"
+VERZIO = "1.1"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -376,7 +376,7 @@ class Feldolgozo:
             self._betolt()
             self.kor_minta, self.palya_gyujt, self.akt_kor = [], [], None
             self.racs = {}
-            self.fogyasztasok, self.uzema_kor_eleje = [], None
+            self.fogyasztasok, self.uzema_kor_eleje, self.uzema_ref_d = [], None, 0.0
 
         autok = []
         rac = 10.0
@@ -412,6 +412,15 @@ class Feldolgozo:
                 "inPit": bent, "pits": v.mNumPitstops, "stintStart": self.stint.get(vid, 0),
             })
         autok.sort(key=lambda a: a["pos"] or 999)
+        if si.mSession < 10:   # edzés / időmérő: a valódi időmérő képernyők a legjobb körök különbségét mutatják
+            elso = next((a["best"] for a in autok if a["best"] > 0), 0)
+            elozo = None
+            for a in autok:
+                a["lapsBehind"] = 0
+                a["gap"] = a["best"] - elso if a["best"] > 0 and elso > 0 else 0
+                a["int"] = a["best"] - elozo if a["best"] > 0 and elozo else 0
+                if a["best"] > 0:
+                    elozo = a["best"]
         kat = {}
         for a in autok:
             kat[a["cls"]] = kat.get(a["cls"], 0) + 1
@@ -431,6 +440,7 @@ class Feldolgozo:
             if self.akt_kor is None:
                 self.akt_kor = t.mLapNumber
                 self.uzema_kor_eleje = t.mFuel
+                self.uzema_ref_d = d          # innen mérjük a fogyasztást (lehet kör közben is)
             if t.mLapNumber != self.akt_kor:
                 self._kor_vege(jv, t, hossz)
                 self.akt_kor = t.mLapNumber
@@ -460,7 +470,12 @@ class Feldolgozo:
                                 "brake": round(w.mBrakeTemp, 0),
                                 "compound": szoveg(t.mFrontTireCompoundName if k < 2 else t.mRearTireCompoundName).upper()})
             fpk = sum(self.fogyasztasok[-3:]) / len(self.fogyasztasok[-3:]) if self.fogyasztasok else 0
-            en = {"num": next((a["num"] for a in autok if a["me"]), ""), "carName": szoveg(t.mVehicleName)[:30],
+            megtett = d - getattr(self, "uzema_ref_d", 0.0)
+            if not fpk and self.uzema_kor_eleje is not None and megtett > hossz * 0.3 and not jv.mInPits:
+                elhasznalt = self.uzema_kor_eleje - t.mFuel     # még nincs teljes kör: becslés a megtett távból
+                if elhasznalt > 0:
+                    fpk = elhasznalt / (megtett / hossz)
+            en = {"num": next((a["num"] for a in autok if a["me"]), ""), "carName": re.sub(r"^#\s*\d+\s*", "", szoveg(t.mVehicleName))[:30],
                   "lap": jv.mTotalLaps + 1, "lapDist": d, "gear": t.mGear, "speed": sp, "rpm": t.mEngineRPM,
                   "maxRpm": t.mEngineMaxRPM or 9000, "delta": delta, "fuel": t.mFuel, "fuelCap": t.mFuelCapacity or 100,
                   "fuelPerLap": fpk, "ve": self.ve, "water": t.mEngineWaterTemp, "oil": t.mEngineOilTemp,
@@ -541,6 +556,7 @@ class Feldolgozo:
         self.kor_minta = []
         self.box_volt = bool(jv.mInPits)
         self.uzema_kor_eleje = t.mFuel
+        self.uzema_ref_d = 0.0
 
 
 # ---------------------------------------------------------------------------

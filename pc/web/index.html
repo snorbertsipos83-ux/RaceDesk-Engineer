@@ -107,6 +107,26 @@ tr.ghost td{background:rgba(255,255,255,.06);color:var(--me);font-style:italic;f
 #wait{position:fixed;inset:0;background:rgba(6,8,11,.88);display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;font-size:30px;z-index:9}
 #wait small{font-size:18px;color:var(--dim)}
 #help{position:fixed;right:16px;bottom:10px;font-size:13px;color:var(--faint)}
+/* ÁLLÓ (portré) elrendezés: 1080 x 1920 virtuális felület, a panelek egymás alatt */
+body.portrait{width:1080px;height:1920px}
+body.portrait #app{height:1920px;grid-template-rows:auto 1fr}
+body.portrait #hdr{flex-wrap:wrap;row-gap:8px}
+body.portrait #hdr .blk{height:62px}
+body.portrait #hdr .grow{display:none}
+body.portrait #hdr .brand{min-width:0}
+body.portrait #tabs{order:20;flex:1 1 auto;height:62px}
+body.portrait #hdr > .blk:last-child{order:21}
+body.portrait #tabs div{flex:1;justify-content:center}
+body.portrait #p1{grid-template-columns:1fr;grid-template-rows:940px 1fr}
+body.portrait #p1r{grid-template-rows:280px 290px 1fr}
+body.portrait #p2{grid-template-columns:1fr;grid-template-rows:900px 1fr}
+body.portrait #p2r{grid-template-rows:440px 1fr}
+body.portrait #p3{grid-template-columns:1fr;grid-template-rows:820px 1fr}
+body.portrait #p3l{grid-template-rows:560px 1fr}
+body.portrait #p3r{grid-template-rows:330px 1fr}
+body.portrait #tyresBig{gap:8px 20px}
+body.portrait .tb .t3 span{font-size:26px;padding:3px 0}
+body.portrait #help{display:none}
 </style>
 </head>
 <body>
@@ -663,9 +683,10 @@ function tick(){
   $('hConn').innerHTML='<span class="dot" style="background:'+(mode==='ÉLŐ'?'var(--green)':mode==='DEMÓ'?'var(--yellow)':'var(--red)')+'"></span>'+mode;
   try{ render(st); }catch(err){ console.error(err); }
 }
-function fit(){ const sc=Math.min(innerWidth/1920, innerHeight/1080); const b=document.body;
-  b.style.transform='scale('+sc+')'; b.style.left=Math.max(0,(innerWidth-1920*sc)/2)+'px'; b.style.top=Math.max(0,(innerHeight-1080*sc)/2)+'px'; }
-window.addEventListener('resize',fit);
+function fit(){ const b=document.body; const por=innerHeight>innerWidth*1.05; b.classList.toggle('portrait',por);
+  const W=por?1080:1920, Hh=por?1920:1080; const sc=Math.min(innerWidth/W, innerHeight/Hh);
+  b.style.transform='scale('+sc+')'; b.style.left=Math.max(0,(innerWidth-W*sc)/2)+'px'; b.style.top=Math.max(0,(innerHeight-Hh*sc)/2)+'px'; if(typeof tick==='function') tick(); }
+window.addEventListener('resize',fit); window.addEventListener('orientationchange',()=>setTimeout(fit,250));
 document.querySelectorAll('#tabs div').forEach((el,i)=>el.addEventListener('click',()=>setPage(i)));
 let tx=null; document.addEventListener('touchstart',e=>{tx=e.touches[0].clientX;},{passive:true});
 document.addEventListener('touchend',e=>{ if(tx==null) return; const dx=e.changedTouches[0].clientX-tx; if(Math.abs(dx)>60) setPage(page+(dx<0?1:-1)); tx=null; },{passive:true});
