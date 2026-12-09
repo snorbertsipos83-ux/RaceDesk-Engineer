@@ -123,7 +123,7 @@ class MegosztottMemoria:
 class DemoMemoria:
     NEVEK = ["A. Kovács", "M. Lindqvist", "J. Moreau", "T. Novak", "R. Bianchi", "K. Tanaka", "L. Varga",
              "S. Hoffmann", "D. Costa", "P. Nagy", "E. Larsen", "F. Duarte", "G. Weber", "H. Szabó",
-             "N. Sipos", "C. Martín", "V. Ivanov", "O. Berg", "B. Horváth", "I. Rossi"]
+             "N. Sipos", "Sébastien Baud", "V. Ivanov", "O. Berg", "B. Horváth", "I. Rossi"]
     SZAMOK = [7, 8, 50, 51, 6, 93, 22, 28, 183, 37, 10, 92, 27, 46, 63, 60, 77, 88, 33, 85]
     OSZT = ["Hyper"] * 6 + ["LMP2"] * 5 + ["LMGT3"] * 9
     TEMPO = {"Hyper": 0.86, "LMP2": 0.91, "LMGT3": 1.0}
@@ -185,7 +185,7 @@ class DemoMemoria:
                 f = ossz % 1.0
                 korok = int(ossz)
                 v.mID = i
-                v.mDriverName = self.NEVEK[i].encode("cp1252")
+                v.mDriverName = self.NEVEK[i].encode("utf-8")  # az LMU is UTF-8-at ad
                 v.mVehicleName = f"#{self.SZAMOK[i]} Demo {self.OSZT[i]}".encode()
                 v.mVehicleClass = self.OSZT[i].encode()
                 v.mTotalLaps = korok
@@ -266,7 +266,11 @@ class DemoMemoria:
 # Feldolgozás: nyers adat -> a Pit Wall képernyő formátuma
 # ---------------------------------------------------------------------------
 def szoveg(b):
-    return bytes(b).split(b"\0", 1)[0].decode("cp1252", errors="replace").strip()
+    nyers = bytes(b).split(b"\0", 1)[0]
+    try:
+        return nyers.decode("utf-8").strip()      # az LMU UTF-8-at ad (pl. Sébastien)
+    except UnicodeDecodeError:
+        return nyers.decode("cp1252", errors="replace").strip()
 
 
 def osztaly(nev):
@@ -322,8 +326,9 @@ class Feldolgozo:
         self.beall = beall
         self.kor_minta = []          # aktuális kör mintái
         self.legjobb = None          # {"ido":..., "minta":[...]} pályánként/autónként mentve
-        self.palya = None            # pályarajz [[x,z],...]
-        self.palya_gyujt = []
+        self.palya = None            # kész pályarajz [[x,z,d],...] (mentve)
+        self.palya_gyujt = []        # (régi, a saját körből; már nem használjuk)
+        self.racs = {}               # 10 méteres szakaszonként egy pont az összes autóból
         self.kulcs = None
         self.akt_kor = None
         self.box_volt = False
@@ -370,13 +375,20 @@ class Feldolgozo:
             self.kulcs = kulcs
             self._betolt()
             self.kor_minta, self.palya_gyujt, self.akt_kor = [], [], None
+            self.racs = {}
             self.fogyasztasok, self.uzema_kor_eleje = [], None
 
         autok = []
+        rac = 10.0
+        nracs = max(1, int(hossz // rac))
         for i in range(n):
             v = sc.mVehicles[i]
             vid = v.mID
             bent = bool(v.mInPits)
+            if not self.palya and not bent and 0 <= v.mLapDist < hossz and (v.mPos.x or v.mPos.z):
+                k = int(v.mLapDist // rac)
+                if k not in self.racs:
+                    self.racs[k] = [round(v.mPos.x, 1), round(v.mPos.z, 1), round(v.mLapDist, 1)]
             if self.inpit.get(vid) and not bent:
                 self.stint[vid] = v.mTotalLaps
             self.inpit[vid] = bent
@@ -440,9 +452,6 @@ class Feldolgozo:
                 self.kor_minta.append(minta)
             elif self.kor_minta:
                 delta = self.kor_minta[-1].get("dlt", 0.0)
-            if not self.palya:
-                if not self.palya_gyujt or math.dist(self.palya_gyujt[-1][:2], (t.mPos.x, t.mPos.z)) > 8:
-                    self.palya_gyujt.append([round(t.mPos.x, 1), round(t.mPos.z, 1), d])
             kerekek = []
             for k in range(4):
                 w = t.mWheels[k]
@@ -470,8 +479,29 @@ class Feldolgozo:
             "sectors": [s for s in self.szektorhatar if s],
             "me": en or None,
         }
+        kesz = False
+        if not self.palya and len(self.racs) >= 0.6 * nracs:
+            ks = sorted(self.racs)
+            maxres = max([b - a for a, b in zip(ks, ks[1:])] + [ks[0] + nracs - ks[-1]])
+            kesz = len(self.racs) >= 0.97 * nracs or maxres <= 3
+        if kesz:   # (majdnem) teljes -> kész, mentjük
+            self.palya = [self.racs[k] for k in sorted(self.racs)]
+            self._ment()
         if kuld_nyomvonal:
-            ki["track"] = self.palya or ([p[:2] for p in ritkit(self.palya_gyujt, 400)] if len(self.palya_gyujt) > 20 else None)
+            if self.palya:
+                ki["track"] = self.palya
+            elif len(self.racs) > 5:
+                # részleges rajz: ahol hiányzik egy szakasz, ott null -> a képernyő ott megszakítja a vonalat
+                pts, elozo = [], None
+                for k in sorted(self.racs):
+                    if elozo is not None and k - elozo > 15:
+                        pts.append(None)
+                    pts.append(self.racs[k])
+                    elozo = k
+                ki["track"] = pts
+                ki["trackPartial"] = True
+            else:
+                ki["track"] = None
             ki["lapTrace"] = ritkit(self.kor_minta, 600)
             ki["bestTrace"] = ritkit(self.legjobb["minta"], 600) if self.legjobb else []
         return ki
@@ -507,9 +537,6 @@ class Feldolgozo:
             if not self.legjobb or korido < self.legjobb["ido"]:
                 self.legjobb = {"ido": korido, "minta": [{k: v for k, v in m.items() if k != "dlt"} for m in minta]}
                 self._ment()
-        if teljes and not self.palya and len(self.palya_gyujt) > 50:
-            self.palya = [p[:2] for p in ritkit(self.palya_gyujt, 400)]
-            self._ment()
         self.palya_gyujt = []
         self.kor_minta = []
         self.box_volt = bool(jv.mInPits)

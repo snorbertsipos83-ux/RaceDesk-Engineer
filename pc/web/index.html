@@ -408,14 +408,18 @@ function drawEvents(st){
 
 // ---------- pálya (közös) ----------
 function drawTrack(g,W,Hh,st,opt={}){
-  const pts=st.track&&st.track.length>10?st.track:null;
-  if(!pts){ g.fillStyle='#4a5562'; g.font='16px '+FONT; g.textAlign='center'; g.fillText('A pályarajz az első körben készül el…',W/2,Hh/2); return; }
+  const raw=st.track||[]; const pts=raw.filter(Boolean);
+  if(pts.length<6){ g.fillStyle='#4a5562'; g.font='16px '+FONT; g.textAlign='center'; g.fillText('A pályarajz pár másodperc alatt elkészül, amint autók mennek a pályán…',W/2,Hh/2); return; }
+  const partial=raw.length!==pts.length || st.trackPartial, hasD=pts[0].length>2;
   let minX=1e9,maxX=-1e9,minZ=1e9,maxZ=-1e9; for(const p of pts){minX=Math.min(minX,p[0]);maxX=Math.max(maxX,p[0]);minZ=Math.min(minZ,p[1]);maxZ=Math.max(maxZ,p[1]);}
   const pad=opt.small?14:30, sc=Math.min((W-2*pad)/(maxX-minX),(Hh-2*pad)/(maxZ-minZ));
   const ox=(W-(maxX-minX)*sc)/2, oz=(Hh-(maxZ-minZ)*sc)/2; const P=(x,z)=>[ox+(x-minX)*sc, oz+(maxZ-z)*sc];
-  const atD=d=>{ const i=Math.floor(((d%st.trackLen)+st.trackLen)%st.trackLen/st.trackLen*pts.length)%pts.length; return pts[i]; };
+  const atD=d=>{ d=((d%st.trackLen)+st.trackLen)%st.trackLen;
+    if(!hasD){ const i=Math.floor(d/st.trackLen*pts.length)%pts.length; return pts[i]; }
+    let lo=0,hi=pts.length-1; if(d<=pts[0][2]||d>=pts[hi][2]) return Math.abs(d-pts[0][2])<Math.abs(d-pts[hi][2])?pts[0]:pts[hi];
+    while(hi-lo>1){const m=(lo+hi)>>1; if(pts[m][2]<=d) lo=m; else hi=m;} return (d-pts[lo][2]<pts[hi][2]-d)?pts[lo]:pts[hi]; };
   g.lineJoin='round'; g.lineCap='round';
-  g.beginPath(); pts.forEach((p,i)=>{const q=P(p[0],p[1]); i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]);}); g.closePath();
+  g.beginPath(); let pen=false; for(const p of raw){ if(!p){ pen=false; continue; } const q=P(p[0],p[1]); pen?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]); pen=true; } if(!partial) g.closePath();
   g.strokeStyle='#222b35'; g.lineWidth=opt.small?8:14; g.stroke();
   if(opt.segs){ // szegmensenkénti nyereség/veszteség színezés
     for(const s of opt.segs){ if(s.diff==null) continue; const col=s.diff<-0.02?'#25d366':(s.diff>0.02?'#ff4d4d':'#8a96a3');
@@ -424,8 +428,8 @@ function drawTrack(g,W,Hh,st,opt={}){
     g.font='bold 13px '+FONT; g.textAlign='center';
     for(const s of opt.segs){ if(s.n.includes(' ')) continue; const p=atD((s.a+s.b)/2), q=P(p[0],p[1]); g.fillStyle='#0d1116'; g.fillRect(q[0]-12,q[1]-22,24,16); g.fillStyle='#cfd8e2'; g.fillText(s.n,q[0],q[1]-9); }
   } else { g.strokeStyle='#3b4652'; g.lineWidth=2.5; g.stroke(); }
-  const a=P(pts[0][0],pts[0][1]), b=P(pts[3][0],pts[3][1]), an=Math.atan2(b[1]-a[1],b[0]-a[0])+Math.PI/2;
-  g.strokeStyle='#fff'; g.lineWidth=3; g.beginPath(); g.moveTo(a[0]-Math.cos(an)*9,a[1]-Math.sin(an)*9); g.lineTo(a[0]+Math.cos(an)*9,a[1]+Math.sin(an)*9); g.stroke();
+  if(!hasD || pts[0][2]<40){ const a=P(pts[0][0],pts[0][1]), b=P(pts[3][0],pts[3][1]), an=Math.atan2(b[1]-a[1],b[0]-a[0])+Math.PI/2;
+  g.strokeStyle='#fff'; g.lineWidth=3; g.beginPath(); g.moveTo(a[0]-Math.cos(an)*9,a[1]-Math.sin(an)*9); g.lineTo(a[0]+Math.cos(an)*9,a[1]+Math.sin(an)*9); g.stroke(); }
   const cars=[...st.cars].sort((x,y)=>(x.me?1:0)-(y.me?1:0));
   if(opt.ghost!=null){ const p=atD(opt.ghost), q=P(p[0],p[1]); g.setLineDash([3,3]); g.strokeStyle='#18d6c8'; g.lineWidth=2; g.beginPath(); g.arc(q[0],q[1],9,0,7); g.stroke(); g.setLineDash([]);
     g.fillStyle='#18d6c8'; g.font='bold 12px '+FONT; g.textAlign='center'; g.fillText('BOX UTÁN',q[0],q[1]-13); }
