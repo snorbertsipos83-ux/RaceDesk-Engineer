@@ -34,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from rf2_structs import rF2MappedBufferVersionBlock, rF2Scoring, rF2Telemetry
 
-VERZIO = "1.1"
+VERZIO = "1.2"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -171,8 +171,14 @@ class DemoMemoria:
             si.mLapDist = self.HOSSZ
             si.mNumVehicles = 20
             si.mGamePhase = 5
-            si.mAmbientTemp = 21.0
-            si.mTrackTemp = 34.0
+            si.mAmbientTemp = 21.0 + math.sin(T / 1800) * 1.5
+            si.mTrackTemp = 34.0 + math.sin(T / 1500) * 3
+            si.mDarkCloud = 0.35 + 0.25 * math.sin(T / 900)
+            si.mRaining = max(0.0, math.sin(T / 700) * 0.4 - 0.1)
+            si.mAvgPathWetness = si.mRaining * 0.6
+            si.mMinPathWetness = si.mAvgPathWetness * 0.5
+            si.mMaxPathWetness = min(1.0, si.mAvgPathWetness * 1.6)
+            si.mWind.x, si.mWind.z = 2.1, 3.4
             autok = []
             for i in range(20):
                 kor = self.ALAPKOR * self.TEMPO[self.OSZT[i]] * (1 + (i % 6) * 0.0035)
@@ -258,6 +264,16 @@ class DemoMemoria:
                 w.mWear = 0.84 - k * 0.02
                 w.mPressure = 178 + k * 0.4
                 w.mBrakeTemp = 520 - k * 40
+                w.mTireCarcassTemperature = 273.15 + 78 + k * 1.5
+                w.mCamber = math.radians(-3.1 if k < 2 else -2.2)
+                w.mToe = math.radians(-0.12 if k < 2 else 0.18)
+                w.mRideHeight = 0.052 if k < 2 else 0.071
+                w.mTireLoad = 3800 + k * 150
+                w.mGripFract = 0.04
+            v.mRearBrakeBias = 0.452
+            v.mFrontRideHeight, v.mRearRideHeight = 0.052, 0.071
+            v.mFrontDownforce, v.mRearDownforce, v.mDrag = 4200, 5900, 2100
+            v.mMaxGears = 6
             return tel
         return None
 
@@ -339,6 +355,9 @@ class Feldolgozo:
         self.stint = {}
         self.inpit = {}
         self.ve = -1.0
+        self.idojaras = []
+        self.garazs_rest = None      # az LMU REST API garázs-adatai (ha elérhető)
+        self.idojaras_rest = None    # az LMU REST API időjárás-terve (ha elérhető)
 
     # -- mentés / betöltés pályánként és autónként --
     def _fajl(self):
@@ -350,6 +369,8 @@ class Feldolgozo:
                 d = json.load(f)
             self.legjobb = d.get("legjobb")
             self.palya = d.get("palya")
+            if self.palya and len(self.palya[0]) < 3:   # régi (1.0) formátum távolság nélkül -> újraépítjük
+                self.palya = None
             self.szektorhatar = d.get("szektorhatar", [None, None])
         except (OSError, ValueError):
             self.legjobb, self.palya, self.szektorhatar = None, None, [None, None]
@@ -466,6 +487,8 @@ class Feldolgozo:
             for k in range(4):
                 w = t.mWheels[k]
                 kerekek.append({"temps": [round(w.mTemperature[j] - 273.15, 1) for j in range(3)],
+                                "carcass": round(w.mTireCarcassTemperature - 273.15, 1) if w.mTireCarcassTemperature > 0 else None,
+                                "inner": [round(w.mTireInnerLayerTemperature[j] - 273.15, 1) for j in range(3)] if w.mTireInnerLayerTemperature[1] > 0 else None,
                                 "wear": round(w.mWear, 4), "press": round(w.mPressure, 1),
                                 "brake": round(w.mBrakeTemp, 0),
                                 "compound": szoveg(t.mFrontTireCompoundName if k < 2 else t.mRearTireCompoundName).upper()})
@@ -483,13 +506,28 @@ class Feldolgozo:
                   "best": jv.mBestLapTime if jv.mBestLapTime > 0 else 0,
                   "lastS1": jv.mLastSector1 if jv.mLastSector1 > 0 else 0,
                   "lastS2": jv.mLastSector2 - jv.mLastSector1 if jv.mLastSector2 > 0 and jv.mLastSector1 > 0 else 0,
-                  "tyres": kerekek}
+                  "tyres": kerekek,
+                  "mech": {"brakeBiasF": round((1 - t.mRearBrakeBias) * 100, 1) if t.mRearBrakeBias > 0 else None,
+                           "rideF": round(t.mFrontRideHeight * 1000, 1), "rideR": round(t.mRearRideHeight * 1000, 1),
+                           "dfF": round(t.mFrontDownforce), "dfR": round(t.mRearDownforce), "drag": round(t.mDrag),
+                           "wing": round(t.mFrontWingHeight * 1000, 1), "boost": round(t.mTurboBoostPressure, 2),
+                           "battery": round(t.mBatteryChargeFraction * 100, 1) if t.mBatteryChargeFraction > 0 else None,
+                           "gears": t.mMaxGears,
+                           "wheels": [{"camber": round(math.degrees(t.mWheels[k].mCamber), 2),
+                                       "toe": round(math.degrees(t.mWheels[k].mToe), 2),
+                                       "ride": round(t.mWheels[k].mRideHeight * 1000, 1),
+                                       "load": round(t.mWheels[k].mTireLoad),
+                                       "slide": round(t.mWheels[k].mGripFract * 100, 1),
+                                       "susp": round(t.mWheels[k].mSuspensionDeflection * 1000, 1)} for k in range(4)]}}
 
         ki = {
             "session": {"name": futam_nev(si.mSession), "elapsed": si.mCurrentET,
                         "timeLeft": max(0.0, si.mEndET - si.mCurrentET) if si.mEndET > 0 else -1,
                         "track": szoveg(si.mTrackName), "air": si.mAmbientTemp, "trackTemp": si.mTrackTemp,
-                        "rain": si.mRaining, "flag": zaszlo(si)},
+                        "rain": si.mRaining, "flag": zaszlo(si), "cloud": si.mDarkCloud,
+                        "wetMin": si.mMinPathWetness, "wetAvg": si.mAvgPathWetness, "wetMax": si.mMaxPathWetness,
+                        "windSpeed": round(math.sqrt(si.mWind.x ** 2 + si.mWind.y ** 2 + si.mWind.z ** 2), 1),
+                        "windDir": round(math.degrees(math.atan2(si.mWind.x, si.mWind.z)) % 360) if (si.mWind.x or si.mWind.z) else None},
             "cars": autok, "trackLen": hossz, "pitLoss": float(self.beall.get("boxveszteseg_mp", 32)),
             "sectors": [s for s in self.szektorhatar if s],
             "me": en or None,
@@ -502,7 +540,18 @@ class Feldolgozo:
         if kesz:   # (majdnem) teljes -> kész, mentjük
             self.palya = [self.racs[k] for k in sorted(self.racs)]
             self._ment()
+        szakasz = (szoveg(si.mTrackName), si.mSession)
+        if szakasz != getattr(self, "szakasz", None):
+            self.szakasz, self.idojaras = szakasz, []
+        if not self.idojaras or si.mCurrentET - self.idojaras[-1]["t"] >= 15:
+            self.idojaras.append({"t": round(si.mCurrentET), "air": round(si.mAmbientTemp, 1), "track": round(si.mTrackTemp, 1),
+                                  "rain": round(si.mRaining, 3), "cloud": round(si.mDarkCloud, 3), "wet": round(si.mAvgPathWetness, 3)})
+            self.idojaras = self.idojaras[-1500:]
         if kuld_nyomvonal:
+            ki["weatherHist"] = self.idojaras
+            ki["garageRest"] = self.garazs_rest
+            ki["weatherRest"] = self.idojaras_rest
+            ki["trackPartial"] = False
             if self.palya:
                 ki["track"] = self.palya
             elif len(self.racs) > 5:
@@ -586,8 +635,24 @@ def ve_kereso(adat):
     return None
 
 
+def rest_json(ut, idokorlat=1.5):
+    with urllib.request.urlopen(REST_ALAP + ut, timeout=idokorlat) as r:
+        nyers = r.read()
+    if len(nyers) > 400_000:
+        return None
+    return json.loads(nyers.decode("utf-8", errors="replace"))
+
+
 def rest_szal(fd):
+    szamlalo = 0
     while True:
+        if szamlalo % 5 == 0:
+            for ut, attr in (("/rest/garage/setup", "garazs_rest"), ("/rest/sessions/weather", "idojaras_rest")):
+                try:
+                    setattr(fd, attr, rest_json(ut))
+                except Exception:
+                    setattr(fd, attr, None)
+        szamlalo += 1
         try:
             with urllib.request.urlopen(REST_ALAP + "/rest/strategy/usage", timeout=1.0) as r:
                 v = ve_kereso(json.loads(r.read().decode("utf-8", errors="replace")))

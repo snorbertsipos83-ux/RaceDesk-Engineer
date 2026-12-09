@@ -272,6 +272,12 @@ public class MainActivity extends Activity {
                 case KeyEvent.KEYCODE_CHANNEL_DOWN:
                     web.evaluateJavascript("window.pitwallKey && pitwallKey(-1)", null);
                     return true;
+                case KeyEvent.KEYCODE_DPAD_UP:
+                    web.evaluateJavascript("window.pitwallSel && pitwallSel(-1)", null);
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                    web.evaluateJavascript("window.pitwallSel && pitwallSel(1)", null);
+                    return true;
                 case KeyEvent.KEYCODE_MENU:
                     showSearch("Másik gép keresése…", true);
                     return true;

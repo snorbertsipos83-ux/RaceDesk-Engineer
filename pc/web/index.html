@@ -20,14 +20,15 @@ html{background:var(--bg)} body{width:1920px;height:1080px;background:var(--bg);
 .pc{position:absolute;left:0;top:30px}
 /* fejléc */
 #hdr{display:flex;align-items:stretch;gap:8px}
-#hdr .blk{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:6px 14px;display:flex;flex-direction:column;justify-content:center;min-width:110px}
+#hdr .blk{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:6px 12px;display:flex;flex-direction:column;justify-content:center;min-width:96px;overflow:hidden}
+#hdr .blk.trk{max-width:360px} #hdr .blk.trk .val{overflow:hidden;text-overflow:ellipsis}
 #hdr .lbl{font-size:11px;letter-spacing:2px;color:var(--dim);text-transform:uppercase;white-space:nowrap}
 #hdr .val{font-size:24px;font-weight:700;line-height:1.1;white-space:nowrap}
 #hdr .brand{font-size:26px;font-weight:800;letter-spacing:4px;color:var(--me);min-width:190px}
 #flag{min-width:140px;text-align:center}
 #hdr .grow{flex:1}
 #tabs{display:flex;gap:6px;align-items:stretch}
-#tabs div{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:0 18px;display:flex;align-items:center;font-size:17px;font-weight:700;letter-spacing:1.5px;color:var(--dim)}
+#tabs div{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:0 12px;display:flex;align-items:center;font-size:15px;font-weight:700;letter-spacing:1px;color:var(--dim);cursor:pointer}
 #tabs div.on{background:var(--me);color:#001;border-color:var(--me)}
 #tabs div span{font-size:12px;margin-right:8px;opacity:.7}
 .conn{font-size:13px;color:var(--dim);white-space:nowrap}
@@ -36,8 +37,8 @@ html{background:var(--bg)} body{width:1920px;height:1080px;background:var(--bg);
 .page{display:none;gap:8px;min-height:0}
 .page.on{display:grid}
 #p1{grid-template-columns:1010px 1fr}
-#p1r{display:grid;grid-template-rows:350px 300px 1fr;gap:8px;min-height:0}
-#p1mid{display:grid;grid-template-columns:1fr 1fr;gap:8px;min-height:0}
+#p1r{display:grid;grid-template-rows:280px 1fr 230px;gap:8px;min-height:0}
+#p1mid{display:grid;grid-template-columns:330px 1fr;gap:8px;min-height:0}
 #p2{grid-template-columns:1fr 600px}
 #p2r{display:grid;grid-template-rows:440px 1fr;gap:8px;min-height:0}
 #p3{grid-template-columns:760px 1fr}
@@ -107,6 +108,35 @@ tr.ghost td{background:rgba(255,255,255,.06);color:var(--me);font-style:italic;f
 #wait{position:fixed;inset:0;background:rgba(6,8,11,.88);display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;font-size:30px;z-index:9}
 #wait small{font-size:18px;color:var(--dim)}
 #help{position:fixed;right:16px;bottom:10px;font-size:13px;color:var(--faint)}
+tr.sel td{background:rgba(255,255,255,.10)!important;box-shadow:inset 0 2px 0 #fff,inset 0 -2px 0 #fff}
+#tbody tr{cursor:pointer}
+#selBar{margin:0 12px 4px;padding:6px 10px;background:var(--panel2);border-left:4px solid #fff;border-radius:3px;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:34px;line-height:22px}
+#selBar b{color:#fff} #selBar .k{color:var(--dim);font-size:13px;margin:0 4px 0 10px}
+#p1mid .strat{grid-template-columns:1fr}
+#p1mid .win{grid-column:1}
+/* 4. IDŐJÁRÁS */
+#p4{grid-template-columns:720px 1fr}
+#p4r{display:grid;grid-template-rows:1fr 380px;gap:8px;min-height:0}
+#wxGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:6px 14px}
+.wx{background:var(--panel2);border-radius:4px;padding:10px 14px;min-height:150px;display:flex;flex-direction:column;justify-content:space-between}
+.wx .l{font-size:13px;color:var(--dim);letter-spacing:1.5px;text-transform:uppercase}
+.wx .v{font-size:48px;font-weight:800;line-height:1.05}
+.wx .v small{font-size:20px;color:var(--dim);font-weight:600;margin-left:4px}
+.wx .s{font-size:16px;color:var(--dim)} .wx .s b{color:var(--txt)}
+.arrow{display:inline-block;font-size:40px;transition:transform .3s}
+.tree{padding:4px 12px;overflow:auto;height:calc(100% - 32px);font-size:15px;column-count:2;column-gap:28px}
+.tree .h{color:var(--me);font-weight:700;letter-spacing:1px;margin:8px 0 2px;break-after:avoid;text-transform:uppercase;font-size:13px}
+.tree .r{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #141a21;padding:2px 0;break-inside:avoid}
+.tree .r span{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .tree .r b{font-weight:600;white-space:nowrap}
+.tree .empty{color:var(--dim);column-span:all;padding:20px 0;font-size:17px;line-height:1.5}
+/* 5. GARÁZS */
+#p5{grid-template-columns:820px 1fr}
+#garGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:4px 12px}
+#garGrid .nb .v{font-size:26px}
+#garWheels{margin-top:10px} #garWheels td{font-size:19px;height:40px} #garWheels th{font-size:13px}
+body.portrait #p4{grid-template-columns:1fr;grid-template-rows:780px 1fr}
+body.portrait #p4r{grid-template-rows:1fr 360px}
+body.portrait #p5{grid-template-columns:1fr;grid-template-rows:760px 1fr}
 /* ÁLLÓ (portré) elrendezés: 1080 x 1920 virtuális felület, a panelek egymás alatt */
 body.portrait{width:1080px;height:1920px}
 body.portrait #app{height:1920px;grid-template-rows:auto 1fr}
@@ -118,7 +148,7 @@ body.portrait #tabs{order:20;flex:1 1 auto;height:62px}
 body.portrait #hdr > .blk:last-child{order:21}
 body.portrait #tabs div{flex:1;justify-content:center}
 body.portrait #p1{grid-template-columns:1fr;grid-template-rows:940px 1fr}
-body.portrait #p1r{grid-template-rows:280px 290px 1fr}
+body.portrait #p1r{grid-template-rows:250px 1fr 200px}
 body.portrait #p2{grid-template-columns:1fr;grid-template-rows:900px 1fr}
 body.portrait #p2r{grid-template-rows:440px 1fr}
 body.portrait #p3{grid-template-columns:1fr;grid-template-rows:820px 1fr}
@@ -135,12 +165,11 @@ body.portrait #help{display:none}
     <div class="blk brand">RACEDESK</div>
     <div class="blk"><span class="lbl">Szakasz</span><span class="val" id="hSess">–</span></div>
     <div class="blk"><span class="lbl">Hátralévő idő</span><span class="val" id="hTime">–</span></div>
-    <div class="blk"><span class="lbl">Pálya</span><span class="val" id="hTrack">–</span></div>
+    <div class="blk trk"><span class="lbl">Pálya</span><span class="val" id="hTrack">–</span></div>
     <div class="blk"><span class="lbl">Levegő / Pálya</span><span class="val" id="hTemp">–</span></div>
-    <div class="blk"><span class="lbl">Eső</span><span class="val" id="hRain">–</span></div>
     <div class="blk" id="flag"><span class="lbl" style="color:#06140a">Zászló</span><span class="val" id="hFlag" style="color:#06140a">–</span></div>
     <div class="grow"></div>
-    <div id="tabs"><div data-p="0"><span>1</span>VERSENY</div><div data-p="1"><span>2</span>TELEMETRIA</div><div data-p="2"><span>3</span>AUTÓ</div></div>
+    <div id="tabs"><div data-p="0"><span>1</span>VERSENY</div><div data-p="1"><span>2</span>TELEMETRIA</div><div data-p="2"><span>3</span>AUTÓ</div><div data-p="3"><span>4</span>IDŐJÁRÁS</div><div data-p="4"><span>5</span>GARÁZS</div></div>
     <div class="blk"><span class="conn" id="hConn"><span class="dot"></span>DEMÓ</span><span class="val" id="hClock" style="font-size:20px">–</span></div>
   </div>
 
@@ -166,12 +195,12 @@ body.portrait #help{display:none}
               <div class="bar" id="sWinBar"></div><div class="lbls" id="sWinLbl"></div></div>
           </div>
         </div>
-        <div class="panel" id="rejP"><div class="ptitle">Ha most kiállsz · boxveszteség <b id="rPl">–</b></div>
+        <div class="panel" id="rejP"><div class="ptitle">Pályatérkép · ha most kiállsz: boxveszteség <b id="rPl">–</b></div>
           <canvas class="pc" id="rejC"></canvas>
           <div class="rejoin" id="rTxt">–</div>
         </div>
       </div>
-      <div class="panel"><div class="ptitle">Események · riasztások</div><div id="events"></div></div>
+      <div class="panel" id="evP"><div class="ptitle">Kijelölt versenyző (▲▼) · események</div><div id="selBar"></div><div id="events"></div></div>
     </div>
   </div>
 
@@ -179,7 +208,7 @@ body.portrait #help{display:none}
   <div class="page" id="p2">
     <div class="panel" id="teleP"><div class="ptitle">Hullámforma – aktuális kör <b style="color:var(--me)">━</b> vs. referencia (legjobb kör) <b style="color:#6b7480">━</b> · távolság szerint</div><canvas class="pc" id="teleC"></canvas></div>
     <div id="p2r">
-      <div class="panel" id="mapP"><div class="ptitle">Pályatérkép – hol nyersz <b class="gain">■</b> / hol vesztesz <b class="loss">■</b></div><canvas class="pc" id="mapC"></canvas></div>
+      <div class="panel" id="mapP"><div class="ptitle">Pálya · <b style="color:#ff4d4d">●F</b> fék <b style="color:#ff9a3c">●</b> fék fel <b style="color:#25d366">●G</b> gáz · keret: <b class="gain">nyersz</b>/<b class="loss">vesztesz</b> · ○ legjobb kör</div><canvas class="pc" id="mapC"></canvas></div>
       <div class="panel"><div class="ptitle">Kanyarszegmensek – aktuális vs. legjobb kör</div>
         <table id="segT"><thead><tr><th class="l">SZEGMENS</th><th>LEGJOBB</th><th>MOST</th><th>KÜLÖNBSÉG</th><th></th><th>MIN. SEB.</th></tr></thead><tbody></tbody></table>
       </div>
@@ -201,6 +230,24 @@ body.portrait #help{display:none}
         <table id="lapT"><thead><tr><th class="c">KÖR</th><th>KÖRIDŐ</th><th>S1</th><th>S2</th><th>S3</th><th>DELTA</th><th>ÜZEMANYAG</th><th>V.MAX</th><th>GUMI Ø</th><th>ÁLLAPOT</th></tr></thead><tbody></tbody></table>
       </div>
     </div>
+  </div>
+
+  <!-- 4. IDŐJÁRÁS -->
+  <div class="page" id="p4">
+    <div class="panel"><div class="ptitle">Időjárás most · <b id="wxState">–</b></div><div id="wxGrid"></div></div>
+    <div id="p4r">
+      <div class="panel" id="wxHistP"><div class="ptitle">Változás a szakasz alatt · <b style="color:#7fd0ff">levegő</b> · <b style="color:#ff9a3c">pálya</b> · <b style="color:#2f7df6">eső</b> · <b style="color:#9aa4ae">felhő</b> · <b style="color:#18d6c8">nedvesség</b></div><canvas class="pc" id="wxC"></canvas></div>
+      <div class="panel"><div class="ptitle">Időjárás-terv (LMU) · ▲▼ görgetés</div><div id="wxRest" class="tree"></div></div>
+    </div>
+  </div>
+
+  <!-- 5. GARÁZS -->
+  <div class="page" id="p5">
+    <div class="panel"><div class="ptitle">Élő mechanikai adatok · <b id="garCar">–</b></div>
+      <div id="garGrid"></div>
+      <table id="garWheels"><thead><tr><th class="l">KERÉK</th><th>BAL ELSŐ</th><th>JOBB ELSŐ</th><th>BAL HÁTSÓ</th><th>JOBB HÁTSÓ</th></tr></thead><tbody></tbody></table>
+    </div>
+    <div class="panel"><div class="ptitle">Autóbeállítás (LMU garázs) · ▲▼ görgetés</div><div id="garBody" class="tree"></div></div>
   </div>
 </div>
 <div id="wait">Várakozás a Le Mans Ultimate adataira…<small id="waitSub"></small></div>
@@ -279,8 +326,34 @@ function process(st){
 function flagName(f){ return ({GREEN:['ZÖLD','#25d366'],YELLOW:['SÁRGA','#f5d000'],FCY:['FCY','#f5d000'],SC:['SAFETY CAR','#f5d000'],RED:['PIROS','#ff4d4d'],CHK:['KOCKÁS','#ffffff']})[f]||['–','#4a5562']; }
 
 // ---------- származtatott: szegmensek (Pi Toolbox elv) ----------
+// A pálya geometriájából keresi a kanyarokat (ívek és irányváltások), ahogy a hivatalos számozás is.
+let _geoCache={key:null,val:null};
+function geoCorners(st){
+  const raw=st.track||[]; if(st.trackPartial || raw.some(p=>!p) || raw.length<80 || raw[0].length<3) return null;
+  const key=raw.length+':'+raw[0][2]+':'+raw[raw.length-1][2]; if(_geoCache.key===key) return _geoCache.val;
+  const n=raw.length, L=st.trackLen||raw[n-1][2], win=4, sw=3;
+  // simítás: a több autóból összerakott vonal "recéit" eltünteti (különböző ívek)
+  const pts=raw.map((p,i)=>{ let x=0,z=0; for(let j=-sw;j<=sw;j++){ const q=raw[(i+j+n)%n]; x+=q[0]; z+=q[1]; } return [x/(2*sw+1), z/(2*sw+1), p[2]]; });
+  const hd=pts.map((_,i)=>{ const a=pts[(i-win+n)%n], b=pts[(i+win)%n]; return Math.atan2(b[1]-a[1],b[0]-a[0]); });
+  const ds=i=>((pts[(i+1)%n][2]-pts[i][2])%L+L)%L||1e-6;
+  const k=pts.map((_,i)=>{ let dh=hd[(i+1)%n]-hd[i]; while(dh>Math.PI)dh-=2*Math.PI; while(dh<-Math.PI)dh+=2*Math.PI; return dh/ds(i); });
+  const ks=k.map((_,i)=>{ let a=0; for(let j=-2;j<=2;j++) a+=k[(i+j+n)%n]; return a/5; });
+  let start=0; ks.forEach((v,i)=>{ if(Math.abs(v)<Math.abs(ks[start])) start=i; });
+  const kmin=0.0045, minturn=20, merge=35; const regs=[]; let cur=null;
+  for(let t=0;t<n;t++){ const i=(start+t)%n, sg=ks[i]>0?1:-1;
+    if(Math.abs(ks[i])>=kmin){ if(cur&&cur.sg===sg) cur.ix.push(i); else { if(cur) regs.push(cur); cur={sg,ix:[i]}; } }
+    else if(cur){ regs.push(cur); cur=null; } }
+  if(cur) regs.push(cur);
+  let out=regs.map(r=>{ const turn=Math.abs(r.ix.reduce((a,i)=>a+k[i]*ds(i),0))*180/Math.PI;
+    const apex=r.ix.reduce((m,i)=>Math.abs(ks[i])>Math.abs(ks[m])?i:m,r.ix[0]); return {sg:r.sg,turn,d:pts[apex][2],a:pts[r.ix[0]][2],b:pts[r.ix[r.ix.length-1]][2]}; });
+  const m=[]; for(const c of out){ const p=m[m.length-1]; if(p&&p.sg===c.sg&&((c.a-p.b)%L+L)%L<merge){ p.turn+=c.turn; p.b=c.b; } else m.push({...c}); }
+  const res=m.filter(c=>c.turn>=minturn).map(c=>c.d).sort((x,y)=>x-y);
+  _geoCache={key,val:res.length>=2?res:null}; return _geoCache.val;
+}
 function segments(st){
-  const best=st.bestTrace||[], cur=st.lapTrace||[], len=st.trackLen; if(best.length<20) return [];
+  const cur=st.lapTrace||[], len=st.trackLen; let best=st.bestTrace||[];
+  if(best.length<20 && cur.length>50 && cur[cur.length-1].d>0.9*len) best=cur;
+  if(best.length<20){ const geo=geoCorners(st); return geo? geo.map((d,i)=>({n:'T'+(i+1),a:d,b:d,bestT:0,curT:null,diff:null,bMin:0,cMin:null,labelOnly:true})) : []; }
   // kanyarok = sebesség lokális minimumai a referenciakörön. Körkörösen keressük (a leggyorsabb ponttól indulva),
   // hogy a célvonalon átnyúló kanyar se essen ketté. Feltétel: legalább 20 km/h esés és 12 km/h visszagyorsulás.
   const n=best.length;
@@ -291,7 +364,8 @@ function segments(st){
   for(let k=1;k<=n;k++){ const i=(g0+k)%n;
     if(cand<0){ if(sm[i]>lastMax) lastMax=sm[i]; else if(lastMax-sm[i]>=20) cand=i; }
     else { if(sm[i]<sm[cand]) cand=i; else if(sm[i]-sm[cand]>=12){ if(!mins.some(m=>cd(best[m].d,best[cand].d)<120)) mins.push(cand); lastMax=sm[i]; cand=-1; } } }
-  const md=mins.map(i=>best[i].d).sort((x,y)=>x-y);
+  const geo=geoCorners(st);
+  const md=geo || mins.map(i=>best[i].d).sort((x,y)=>x-y);
   if(md.length<2) return [{n:'KÖR',a:0,b:len,bestT:best[n-1].t,curT:null,diff:null,bMin:Math.min(...best.map(p=>p.spd)),cMin:null}];
   const cuts=[]; for(let k=0;k<md.length-1;k++) cuts.push((md[k]+md[k+1])/2);
   const w=((md[md.length-1]+md[0]+len)/2)%len; // a kör végén / elején lévő határ
@@ -308,7 +382,7 @@ function segments(st){
     const bMin=Math.min(...best.filter(p=>p.d>=a&&p.d<b).map(p=>p.spd));
     const cs=cur.filter(p=>p.d>=a&&p.d<b); const cMin=cs.length?Math.min(...cs.map(p=>p.spd)):null;
     const inside=md.filter(m=>m>=a&&m<b); const nm = inside.length? nameOf(inside[0]) : (a>=w-1e-6 ? nameOf(md[0])+' fékezés' : '–');
-    segs.push({n:nm, a, b, bestT:bT, curT: diff!=null? bT+diff : null, diff, done, bMin, cMin: done?cMin:null});
+    segs.push({n:nm, a, b, apex: inside.length? inside[0] : null, bestT:bT, curT: diff!=null? bT+diff : null, diff, done, bMin, cMin: done?cMin:null});
   }
   return segs;
 }
@@ -320,7 +394,6 @@ function drawHdr(st){
   const s=st.session;
   $('hSess').textContent=s.name; $('hTime').textContent=fmtClock(s.timeLeft);
   $('hTrack').textContent=s.track; $('hTemp').textContent=Math.round(s.air)+'° / '+Math.round(s.trackTemp)+'°';
-  $('hRain').textContent=Math.round(s.rain*100)+' %';
   const f=flagName(s.flag); $('hFlag').textContent=f[0]; $('flag').style.background=f[1];
   $('hClock').textContent=new Date().toTimeString().slice(0,8);
 }
@@ -342,7 +415,7 @@ function drawTower(st, rj){
     const s=k=>`<td class="sec ${sectorCls(c['l'+k],c['b'+k],o[k])}">${fmtSec(c['l'+k])}</td>`;
     const lastC=c.last>0?(c.last<=o.lap+1e-4?'ob':(c.last<=c.best+1e-4?'pb':'')):'';
     const stint = c.inPit ? '<span class="badge pitb">BOX</span>' : `<span class="small">${Math.max(0,c.laps-(H.stintStart[c.id]??c.stintStart??0))}</span>`;
-    rows.push(`<tr class="${c.me?'me':''} ${c.inPit?'pit':''}"><td class="pos">${c.pos}</td><td class="cls" style="background:${clsCol(c.cls)}"></td>
+    rows.push(`<tr data-id="${c.id}" class="${c.me?'me':''} ${c.inPit?'pit':''} ${c.id===selId&&!c.me?'sel':''}"><td class="pos">${c.pos}</td><td class="cls" style="background:${clsCol(c.cls)}"></td>
       <td class="num">${c.num}</td><td class="l drv">${c.name}</td><td class="small">${c.laps}</td>
       <td>${c.pos===1?'<span class="small">VEZET</span>':fmtGap(c)}</td><td class="small">${c.pos===1?'':(c.int>0?'+'+c.int.toFixed(1):'')}</td>
       <td class="${lastC}">${fmtLap(c.last)}</td><td class="${c.best>0&&c.best<=o.lap+1e-4?'ob':''}">${fmtLap(c.best)}</td>
@@ -419,43 +492,77 @@ function drawStrategy(st,S){
   $('rTxt').innerHTML = `Visszaállás: <b>P${r.pos}</b> (${r.cls} P${r.cpos})<br>`+
      (r.ahead?`előtted: ${nm(r.ahead)} <b>${r.gapA.toFixed(1)} mp</b>`:'')+(r.behind?` · mögötted: ${nm(r.behind)} <b>${r.gapB.toFixed(1)} mp</b>`:'');
   // mini térkép szellem-autóval
-  const [g,W,Hh]=cv('rejC'); drawTrack(g,W,Hh-58,st,{ghost:r.dist, small:true});
+  const [g,W,Hh]=cv('rejC'); drawTrack(g,W,Hh-58,st,{ghost:r.dist, labels:true, corners:segments(st), sel:selId});
+}
+function drawSel(st){
+  const el=$('selBar'), me=st.cars.find(c=>c.me), c=st.cars.find(x=>x.id===selId) || me;
+  if(!c){ el.textContent='▲▼ gombbal kijelölhetsz egy versenyzőt'; return; }
+  const lapT=(me&&(me.best||me.last))||c.best||c.last||120;
+  let rel=''; if(me && c!==me){ const dt=(c.total-me.total)/st.trackLen*lapT; rel=`<span class="k">hozzád képest</span><b style="color:${dt>0?'var(--red)':'var(--green)'}">${dt>0?'előtted ':'mögötted '}${Math.abs(dt).toFixed(1)} mp</b>`; }
+  const stint=Math.max(0,c.laps-(H.stintStart[c.id]??c.stintStart??0));
+  el.style.borderLeftColor=c.me?'var(--me)':clsCol(c.cls);
+  el.innerHTML=`<b>#${c.num} ${c.name}</b> <span class="k">P${c.pos} · ${clsName(c.cls)} P${c.classPos}</span>${rel}<span class="k">utolsó</span><b>${fmtLap(c.last)}</b><span class="k">legjobb</span><b>${fmtLap(c.best)}</b><span class="k">box</span><b>${c.pits||0}</b><span class="k">stint</span><b>${stint} kör</b>${c.inPit?' <span class="badge pitb">BOX</span>':''}`;
 }
 function drawEvents(st){
-  const el=$('events'), n=Math.floor((el.parentElement.clientHeight-34)/34);
+  drawSel(st);
+  const el=$('events'), n=Math.max(1,Math.floor((el.parentElement.clientHeight-34-44)/34));
   el.innerHTML = H.events.slice(0,n).map(e=>`<div class="ev"><span class="t">${fmtClock(e.t)}</span><span class="k" style="background:${e.col}">${e.kind}</span><span>${e.txt}</span></div>`).join('') || '<div class="ev"><span></span><span></span><span class="small">Még nincs esemény.</span></div>';
 }
 
 // ---------- pálya (közös) ----------
+function abbr(name){ const t=(name||'').trim().split(/\s+/); let x=t[t.length-1]||''; x=x.normalize('NFD').replace(/[̀-ͯ]/g,''); return x.slice(0,3).toUpperCase(); }
+// Pedálpontok egy körből: F = fékezés kezdete, E = fék felengedése, G = gázadás kezdete
+function pedalMarks(tr){ const out=[]; let pb=0,pt=100; const add=(t,d)=>{ const last=out.filter(m=>m.t===t).pop(); if(!last||d-last.d>40) out.push({t,d}); };
+  for(const p of tr){ if(p.brk>8&&pb<=8) add('F',p.d); if(p.brk<=8&&pb>8) add('E',p.d); if(p.thr>=25&&pt<25&&p.brk<=8) add('G',p.d); pb=p.brk; pt=p.thr; } return out; }
 function drawTrack(g,W,Hh,st,opt={}){
   const raw=st.track||[]; const pts=raw.filter(Boolean);
   if(pts.length<6){ g.fillStyle='#4a5562'; g.font='16px '+FONT; g.textAlign='center'; g.fillText('A pályarajz pár másodperc alatt elkészül, amint autók mennek a pályán…',W/2,Hh/2); return; }
   const partial=raw.length!==pts.length || st.trackPartial, hasD=pts[0].length>2;
   let minX=1e9,maxX=-1e9,minZ=1e9,maxZ=-1e9; for(const p of pts){minX=Math.min(minX,p[0]);maxX=Math.max(maxX,p[0]);minZ=Math.min(minZ,p[1]);maxZ=Math.max(maxZ,p[1]);}
-  const pad=opt.small?14:30, sc=Math.min((W-2*pad)/(maxX-minX),(Hh-2*pad)/(maxZ-minZ));
+  const pad=opt.small?14:34, sc=Math.min((W-2*pad)/(maxX-minX||1),(Hh-2*pad)/(maxZ-minZ||1));
   const ox=(W-(maxX-minX)*sc)/2, oz=(Hh-(maxZ-minZ)*sc)/2; const P=(x,z)=>[ox+(x-minX)*sc, oz+(maxZ-z)*sc];
-  const atD=d=>{ d=((d%st.trackLen)+st.trackLen)%st.trackLen;
-    if(!hasD){ const i=Math.floor(d/st.trackLen*pts.length)%pts.length; return pts[i]; }
+  const len=st.trackLen||1;
+  const atD=d=>{ d=((d%len)+len)%len;
+    if(!hasD){ const i=Math.floor(d/len*pts.length)%pts.length; return pts[i]; }
     let lo=0,hi=pts.length-1; if(d<=pts[0][2]||d>=pts[hi][2]) return Math.abs(d-pts[0][2])<Math.abs(d-pts[hi][2])?pts[0]:pts[hi];
     while(hi-lo>1){const m=(lo+hi)>>1; if(pts[m][2]<=d) lo=m; else hi=m;} return (d-pts[lo][2]<pts[hi][2]-d)?pts[lo]:pts[hi]; };
+  const Q=d=>{ const p=atD(d); return P(p[0],p[1]); };
+  const path=(a,b)=>{ g.beginPath(); let first=true; for(let d=a; d<=b; d+=Math.max(4,len/pts.length)){ const q=Q(d); first?g.moveTo(q[0],q[1]):g.lineTo(q[0],q[1]); first=false; } const q=Q(b); g.lineTo(q[0],q[1]); };
   g.lineJoin='round'; g.lineCap='round';
   g.beginPath(); let pen=false; for(const p of raw){ if(!p){ pen=false; continue; } const q=P(p[0],p[1]); pen?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]); pen=true; } if(!partial) g.closePath();
-  g.strokeStyle='#222b35'; g.lineWidth=opt.small?8:14; g.stroke();
-  if(opt.segs){ // szegmensenkénti nyereség/veszteség színezés
-    for(const s of opt.segs){ if(s.diff==null) continue; const col=s.diff<-0.02?'#25d366':(s.diff>0.02?'#ff4d4d':'#8a96a3');
-      g.strokeStyle=col; g.lineWidth=7; g.beginPath(); let first=true;
-      for(let d=s.a; d<=s.b; d+=st.trackLen/pts.length){ const p=atD(d), q=P(p[0],p[1]); first?g.moveTo(q[0],q[1]):g.lineTo(q[0],q[1]); first=false; } g.stroke(); }
-    g.font='bold 13px '+FONT; g.textAlign='center';
-    for(const s of opt.segs){ if(s.n.includes(' ')) continue; const p=atD((s.a+s.b)/2), q=P(p[0],p[1]); g.fillStyle='#0d1116'; g.fillRect(q[0]-12,q[1]-22,24,16); g.fillStyle='#cfd8e2'; g.fillText(s.n,q[0],q[1]-9); }
-  } else { g.strokeStyle='#3b4652'; g.lineWidth=2.5; g.stroke(); }
+  g.strokeStyle='#222b35'; g.lineWidth=opt.small?8:(opt.pedal?20:14); g.stroke();
+  // nyereség / veszteség: széles, áttetsző keret a szegmenseken
+  if(opt.gainLoss && opt.segs){ for(const s of opt.segs){ if(s.diff==null) continue; g.strokeStyle=s.diff<-0.02?'rgba(37,211,102,.45)':(s.diff>0.02?'rgba(255,77,77,.45)':'rgba(138,150,163,.25)'); g.lineWidth=20; path(s.a,s.b); g.stroke(); } }
+  if(!opt.pedal){ g.strokeStyle='#3b4652'; g.lineWidth=2.5; g.beginPath(); pen=false; for(const p of raw){ if(!p){ pen=false; continue; } const q=P(p[0],p[1]); pen?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]); pen=true; } if(!partial) g.closePath(); g.stroke(); }
+  // pedálvonal (Pi Toolbox elv): piros = fék, zöld = teljes gáz, sárgászöld = részgáz, fehér = gurulás
+  const pedCol=p=>p.brk>8?'#ff4d4d':(p.thr>=90?'#25d366':(p.thr>=25?'#b5e61d':'#e6edf3'));
+  const drawPedal=(tr,alpha,w)=>{ g.globalAlpha=alpha; g.lineWidth=w; for(let i=1;i<tr.length;i++){ const a=tr[i-1], b=tr[i]; if(b.d-a.d>80||b.d<a.d) continue; const qa=Q(a.d), qb=Q(b.d); g.strokeStyle=pedCol(b); g.beginPath(); g.moveTo(qa[0],qa[1]); g.lineTo(qb[0],qb[1]); g.stroke(); } g.globalAlpha=1; };
+  if(opt.pedalRef&&opt.pedalRef.length>1) drawPedal(opt.pedalRef, opt.pedal&&opt.pedal.length>1?0.35:1, 5);
+  if(opt.pedal&&opt.pedal.length>1) drawPedal(opt.pedal,1,5);
+  const mark=(m,hollow)=>{ const q=Q(m.d); const col=m.t==='F'?'#ff4d4d':(m.t==='E'?'#ff9a3c':'#25d366'); const r=m.t==='E'?5:(opt.small?6:9);
+    g.beginPath(); g.arc(q[0],q[1],r,0,7);
+    if(hollow){ g.strokeStyle=col; g.lineWidth=2; g.stroke(); return; }
+    g.fillStyle=col; g.fill(); g.lineWidth=2; g.strokeStyle='#06080b'; g.stroke();
+    if(m.t!=='E' && !opt.small){ g.fillStyle='#000'; g.font='bold 11px '+FONT; g.textAlign='center'; g.fillText(m.t,q[0],q[1]+4); } };
+  if(opt.pedalRef) pedalMarks(opt.pedalRef).forEach(m=>mark(m,!!(opt.pedal&&opt.pedal.length>1)));
+  if(opt.pedal) pedalMarks(opt.pedal).forEach(m=>mark(m,false));
+  // kanyarszámok
+  if(opt.corners){ g.font='bold '+(opt.small?11:13)+'px '+FONT; g.textAlign='center';
+    const cx=W/2, cy=Hh/2;
+    for(const s of opt.corners){ if(s.n.includes(' ')) continue; const d=s.labelOnly? s.a : (s.apex!=null? s.apex : (s.a+s.b)/2);
+      const q=Q(d); let vx=q[0]-cx, vy=q[1]-cy; const vl=Math.hypot(vx,vy)||1; const off=opt.small?13:20; const lx=q[0]+vx/vl*off, ly=q[1]+vy/vl*off;
+      const tw=g.measureText(s.n).width+8; g.fillStyle='rgba(13,17,22,.85)'; g.fillRect(lx-tw/2,ly-9,tw,17); g.fillStyle='#cfd8e2'; g.fillText(s.n,lx,ly+4); } }
   if(!hasD || pts[0][2]<40){ const a=P(pts[0][0],pts[0][1]), b=P(pts[3][0],pts[3][1]), an=Math.atan2(b[1]-a[1],b[0]-a[0])+Math.PI/2;
-  g.strokeStyle='#fff'; g.lineWidth=3; g.beginPath(); g.moveTo(a[0]-Math.cos(an)*9,a[1]-Math.sin(an)*9); g.lineTo(a[0]+Math.cos(an)*9,a[1]+Math.sin(an)*9); g.stroke(); }
-  const cars=[...st.cars].sort((x,y)=>(x.me?1:0)-(y.me?1:0));
-  if(opt.ghost!=null){ const p=atD(opt.ghost), q=P(p[0],p[1]); g.setLineDash([3,3]); g.strokeStyle='#18d6c8'; g.lineWidth=2; g.beginPath(); g.arc(q[0],q[1],9,0,7); g.stroke(); g.setLineDash([]);
-    g.fillStyle='#18d6c8'; g.font='bold 12px '+FONT; g.textAlign='center'; g.fillText('BOX UTÁN',q[0],q[1]-13); }
-  for(const c of cars){ if(opt.onlyMe && !c.me) continue; const q=P(c.x,c.z); const r=c.me?(opt.small?7:9):(opt.small?4.5:6);
+    g.strokeStyle='#fff'; g.lineWidth=3; g.beginPath(); g.moveTo(a[0]-Math.cos(an)*10,a[1]-Math.sin(an)*10); g.lineTo(a[0]+Math.cos(an)*10,a[1]+Math.sin(an)*10); g.stroke(); }
+  if(opt.ghost!=null){ const q=Q(opt.ghost); g.setLineDash([3,3]); g.strokeStyle='#18d6c8'; g.lineWidth=2; g.beginPath(); g.arc(q[0],q[1],10,0,7); g.stroke(); g.setLineDash([]);
+    g.fillStyle='#18d6c8'; g.font='bold 12px '+FONT; g.textAlign='center'; g.fillText('BOX UTÁN',q[0],q[1]-15); }
+  const cars=[...st.cars].sort((x,y)=>(x.me?2:x.id===opt.sel?1:0)-(y.me?2:y.id===opt.sel?1:0));
+  for(const c of cars){ if(opt.onlyMe && !c.me) continue; const q=P(c.x,c.z); const r=c.me?(opt.small?7:10):(opt.small?4.5:6.5);
+    if(opt.sel!=null && c.id===opt.sel && !c.me){ g.beginPath(); g.arc(q[0],q[1],r+5,0,7); g.strokeStyle='#fff'; g.lineWidth=2.5; g.stroke(); }
     g.beginPath(); g.arc(q[0],q[1],r,0,7); g.fillStyle=c.me?'#18d6c8':clsCol(c.cls); g.globalAlpha=c.inPit?0.35:1; g.fill(); g.lineWidth=2; g.strokeStyle='#06080b'; g.stroke(); g.globalAlpha=1;
-    if(c.me && !opt.small){ g.fillStyle='#fff'; g.font='bold 13px '+FONT; g.textAlign='center'; g.fillText('TE',q[0],q[1]-13); } }
+    if(opt.labels && !c.inPit){ g.font='bold '+(c.me?14:12)+'px '+FONT; g.textAlign='left'; const t=abbr(c.name);
+      g.lineWidth=3; g.strokeStyle='rgba(6,8,11,.9)'; g.strokeText(t,q[0]+r+3,q[1]+4); g.fillStyle=c.me?'#18d6c8':(c.id===opt.sel?'#fff':'#b8c3ce'); g.fillText(t,q[0]+r+3,q[1]+4); }
+    else if(c.me && !opt.small){ g.fillStyle='#fff'; g.font='bold 13px '+FONT; g.textAlign='center'; g.fillText('TE',q[0],q[1]-14); } }
 }
 
 // ---------- 2. oldal ----------
@@ -500,6 +607,7 @@ function drawTele(st,segs){
   g.fillStyle='#6b7785'; g.textAlign='left'; g.fillText(Math.round(len)+' m',10,Hh-6);
 }
 function drawSegTable(segs){
+  if(!segs.length || segs[0].labelOnly){ document.querySelector('#segT tbody').innerHTML='<tr><td colspan="6" class="l small" style="height:60px">A kanyaronkénti összevetés az első teljes, tiszta kör után jelenik meg (ez lesz a referencia).</td></tr>'; return; }
   const rows=segs.map(s=>{ const d=s.diff; const cls=d==null?'':(d<-0.005?'gain':(d>0.005?'loss':''));
     const w=d==null?0:Math.min(90,Math.abs(d)*300);
     return `<tr><td class="l"><b>${s.n}</b></td><td>${s.bestT.toFixed(2)}</td><td>${s.curT!=null?s.curT.toFixed(2):'<span class="small">–</span>'}</td>
@@ -521,6 +629,7 @@ function drawCar(st){
     <div class="t3l">${lab.map(x=>`<span>${x} °C</span>`).join('')}</div>
     <div class="row"><span>Gumi állapota</span><b style="color:${w<0.4?'var(--red)':w<0.6?'var(--yellow)':'var(--txt)'}">${Math.round(w*100)} %</b></div>
     <div class="wear"><i style="width:${w*100}%;background:${w<0.4?'var(--red)':w<0.6?'var(--yellow)':'var(--green)'}"></i></div>
+    <div class="row"><span>Gumiváz (karkasz)</span><b style="color:${t.carcass!=null?tyreCol(t.carcass):'var(--dim)'}">${t.carcass!=null?Math.round(t.carcass)+' °C':'–'}</b></div>
     <div class="row"><span>Nyomás</span><b>${Math.round(t.press)} kPa</b></div>
     <div class="row"><span>Fék</span><b style="color:${brakeCol(t.brake)}">${Math.round(t.brake)} °C</b></div></div>`; }).join('');
   const nb=(l,v,c)=>`<div class="nb"><div class="l">${l}</div><div class="v" style="color:${c||'var(--txt)'}">${v}</div></div>`;
@@ -530,7 +639,7 @@ function drawCar(st){
   const fr=m.fuel/Math.max(1,m.fuelCap);
   $('sysBars').innerHTML = hb('ÜZEMANYAG',fr,m.fuel.toFixed(1)+' / '+m.fuelCap+' L · '+(m.fuelPerLap>0?m.fuelPerLap.toFixed(2)+' L/kör':''),fr<0.1?'var(--red)':fr<0.25?'var(--yellow)':'var(--green)')
     + (m.ve>=0? hb('VIRTUÁLIS ENERGIA',m.ve,Math.round(m.ve*100)+' %','#2f7df6') : hb('VIRTUÁLIS ENERGIA',0,'nincs ebben az autóban','#2f7df6'))
-    + hb('FORDULATSZÁM',m.rpm/m.maxRpm,Math.round(m.rpm)+' / '+m.maxRpm,'linear-gradient(90deg,#25d366 70%,#f5d000 85%,#ff4d4d)');
+    + hb('FORDULATSZÁM',m.rpm/m.maxRpm,Math.round(m.rpm)+' / '+Math.round(m.maxRpm),'linear-gradient(90deg,#25d366 70%,#f5d000 85%,#ff4d4d)');
 }
 function drawStint(st){
   const [g,W,Hh]=cv('stintC'); const laps=H.laps.slice(-25); if(laps.length<2){ g.fillStyle='#4a5562'; g.font='16px '+FONT; g.textAlign='center'; g.fillText('Legalább két teljes kör kell…',W/2,Hh/2); return; }
@@ -562,22 +671,129 @@ function drawLapTable(st){
     <td style="color:${tyreCol(l.tyre)}">${Math.round(l.tyre)}°</td><td>${Math.round(l.wear*100)}%</td></tr>`).join('');
 }
 
+// ---------- 4. oldal: időjárás ----------
+function wetText(w){ if(w==null) return '–'; if(w<0.05) return 'SZÁRAZ'; if(w<0.25) return 'NYIRKOS'; if(w<0.6) return 'NEDVES'; return 'VIZES'; }
+function rainText(r){ if(!(r>0.02)) return 'nincs eső'; if(r<0.15) return 'szitálás'; if(r<0.4) return 'eső'; if(r<0.7) return 'erős eső'; return 'felhőszakadás'; }
+function trend(hist,key,sec){ if(!hist||hist.length<2) return null; const last=hist[hist.length-1]; const old=hist.find(h=>h.t>=last.t-sec)||hist[0]; return last.t-old.t>60? (last[key]-old[key]) : null; }
+function drawWeather(st){
+  const s=st.session||{}, h=st.weatherHist||[];
+  const card=(l,v,u,sub)=>`<div class="wx"><div class="l">${l}</div><div class="v">${v}<small>${u||''}</small></div><div class="s">${sub||''}</div></div>`;
+  const tr=(k,unit)=>{ const t=trend(h,k,600); return t==null?'trend: gyűjtés…':`10 perc alatt: <b style="color:${t>0.05?'var(--orange)':t<-0.05?'#7fd0ff':'var(--txt)'}">${t>0?'+':''}${t.toFixed(1)}${unit}</b>`; };
+  const pc=v=>v==null?'–':Math.round(v*100);
+  const wd=s.windDir; const dirs=['É','ÉK','K','DK','D','DNy','Ny','ÉNy'];
+  $('wxState').textContent = wetText(s.wetAvg)+' · '+rainText(s.rain);
+  $('wxGrid').innerHTML =
+    card('Levegő', s.air!=null?s.air.toFixed(1):'–','°C', tr('air',' °C')) +
+    card('Pálya', s.trackTemp!=null?s.trackTemp.toFixed(1):'–','°C', tr('track',' °C')) +
+    card('Eső', pc(s.rain),'%', rainText(s.rain)) +
+    card('Felhősség', pc(s.cloud),'%', s.cloud==null?'':(s.cloud<0.2?'derült':s.cloud<0.5?'részben felhős':s.cloud<0.8?'felhős':'borult')) +
+    card('Pálya nedvessége', pc(s.wetAvg),'%', `<b>${wetText(s.wetAvg)}</b> · min ${pc(s.wetMin)}% · max ${pc(s.wetMax)}%`) +
+    card('Szél', s.windSpeed!=null?s.windSpeed.toFixed(1):'–','m/s', wd!=null?`<span class="arrow" style="transform:rotate(${wd}deg)">↑</span> ${dirs[Math.round(wd/45)%8]} · ${Math.round((s.windSpeed||0)*3.6)} km/h`:'');
+  // grafikon
+  const [g,W,Hh]=cv('wxC'); const L=60,R=W-60,T=12,B=Hh-28;
+  if(h.length<2){ g.fillStyle='#4a5562'; g.font='16px '+FONT; g.textAlign='center'; g.fillText('Az adatok 15 másodpercenként gyűlnek…',W/2,Hh/2); }
+  else {
+    const t0=h[0].t, t1=h[h.length-1].t; const X=t=>L+(t-t0)/Math.max(1,t1-t0)*(R-L);
+    const temps=h.flatMap(p=>[p.air,p.track]); let lo=Math.floor(Math.min(...temps)-2), hi=Math.ceil(Math.max(...temps)+2);
+    const Y=v=>B-(v-lo)/(hi-lo)*(B-T), Yp=v=>B-v*(B-T);
+    g.font='12px '+FONT; g.strokeStyle='#1c242d'; g.lineWidth=1;
+    for(let i=0;i<=5;i++){ const v=lo+(hi-lo)*i/5; g.beginPath(); g.moveTo(L,Y(v)); g.lineTo(R,Y(v)); g.stroke(); g.fillStyle='#6b7785'; g.textAlign='right'; g.fillText(v.toFixed(0)+'°',L-6,Y(v)+4); g.textAlign='left'; g.fillStyle='#2f7df6'; g.fillText(Math.round(i*20)+'%',R+6,Yp(i/5)+4); }
+    for(let i=0;i<=6;i++){ const t=t0+(t1-t0)*i/6; g.fillStyle='#6b7785'; g.textAlign='center'; g.fillText(fmtClock(t),X(t),B+18); }
+    g.beginPath(); g.moveTo(X(h[0].t),B); h.forEach(p=>g.lineTo(X(p.t),Yp(p.rain))); g.lineTo(X(t1),B); g.closePath(); g.fillStyle='rgba(47,125,246,.35)'; g.fill();
+    const line=(k,col,Yf,w)=>{ g.strokeStyle=col; g.lineWidth=w; g.beginPath(); h.forEach((p,i)=>{ i?g.lineTo(X(p.t),Yf(p[k])):g.moveTo(X(p.t),Yf(p[k])); }); g.stroke(); };
+    line('cloud','#9aa4ae',Yp,1.5); line('wet','#18d6c8',Yp,2); line('air','#7fd0ff',Y,2.5); line('track','#ff9a3c',Y,2.5);
+  }
+  $('wxRest').innerHTML = forecastHtml(st.weatherRest) + treeHtml(st.weatherRest, 'Az LMU időjárás-terve csak akkor érhető el, ha a játék fut és a helyi REST API válaszol. (A fenti adatok a játék memóriájából jönnek, azok mindig élők.)');
+}
+
+// Időjárás-terv idővonal: megkeresi a REST-válaszban azokat a listákat, amelyek elemei
+// eső / hőmérséklet / felhő / nedvesség jellegű számokat tartalmaznak (szakaszonkénti előrejelzés).
+function forecastHtml(obj){
+  if(!obj||typeof obj!=='object') return '';
+  const lists=[]; const want=/rain|precip|chance|temp|cloud|wet|sky|wind|humid/i;
+  const walk=(x,label)=>{ if(Array.isArray(x)){ if(x.length>=2 && x.every(v=>v&&typeof v==='object'&&!Array.isArray(v))){
+        const keys=Object.keys(x[0]).filter(k=>want.test(k)); if(keys.length) lists.push({label,items:x}); }
+      x.forEach((v,i)=>walk(v,label)); }
+    else if(x&&typeof x==='object') for(const [k,v] of Object.entries(x)) walk(v,k); };
+  walk(obj,'');
+  if(!lists.length) return '';
+  const fmtCell=(k,v)=>{ if(typeof v!=='number') return fmtVal(v); if(/temp/i.test(k)) return (v>150?(v-273.15):v).toFixed(1)+'°';
+    if(/rain|chance|cloud|wet|humid|precip/i.test(k)) return Math.round(v<=1?v*100:v)+'%'; return fmtVal(v); };
+  return lists.slice(0,4).map(l=>{ const keys=[...new Set(l.items.flatMap(o=>Object.keys(o)))].filter(k=>{ const v=l.items[0][k]; return v!=null && typeof v!=='object'; }).slice(0,10);
+    const head=l.items.map((o,i)=>{ const t=o.time??o.Time??o.startTime??o.StartTime??o.timeOfDay??o.TimeOfDay??o.hour??o.Hour; return `<th>${t!=null?fmtVal(t):('#'+(i+1))}</th>`; }).join('');
+    const rows=keys.map(k=>`<tr><td class="l small">${prettyKey(k)}</td>${l.items.map(o=>`<td>${o[k]==null?'–':fmtCell(k,o[k])}</td>`).join('')}</tr>`).join('');
+    return `<div class="h" style="column-span:all">${prettyKey(l.label)||'Előrejelzés'} · szakaszonként</div><table style="column-span:all;margin-bottom:10px"><thead><tr><th class="l">ADAT</th>${head}</tr></thead><tbody>${rows}</tbody></table>`; }).join('');
+}
+
+// ---------- 5. oldal: garázs ----------
+// Bármilyen szerkezetű REST-választ rendezett listává alakít (a pontos formátumot az LMU adja).
+function prettyKey(k){ return String(k).replace(/^m(?=[A-Z])/,'').replace(/([a-z])([A-Z])/g,'$1 $2').replace(/_/g,' '); }
+function fmtVal(v){ if(typeof v==='number') return Number.isInteger(v)?String(v):(Math.abs(v)<10?v.toFixed(3):v.toFixed(1)); if(typeof v==='boolean') return v?'igen':'nem'; return String(v).slice(0,60); }
+function treeHtml(obj, emptyMsg){
+  if(obj==null || (typeof obj==='object' && !Object.keys(obj).length)) return `<div class="empty">${emptyMsg}</div>`;
+  const out=[]; let n=0;
+  const leafPair=o=>{ if(!o||typeof o!=='object'||Array.isArray(o)) return null; const name=o.name??o.Name??o.key??o.id??o.label;
+    const val=o.stringValue??o.StringValue??o.valueString??o.value??o.Value; if(name!=null && val!=null && typeof val!=='object') return [String(name), val]; return null; };
+  const walk=(x,label,depth)=>{ if(n>600) return;
+    const lp=leafPair(x); if(lp){ out.push(`<div class="r"><span>${prettyKey(lp[0])}</span><b>${fmtVal(lp[1])}</b></div>`); n++; return; }
+    if(Array.isArray(x)){ if(x.every(v=>typeof v!=='object')){ out.push(`<div class="r"><span>${prettyKey(label)}</span><b>${x.slice(0,8).map(fmtVal).join(' / ')}</b></div>`); n++; return; }
+      if(label && depth<=2) out.push(`<div class="h">${prettyKey(label)}</div>`); x.slice(0,120).forEach((v,i)=>walk(v,(label||'')+' '+(i+1),depth+1)); return; }
+    if(x && typeof x==='object'){ if(label && depth<=2) out.push(`<div class="h">${prettyKey(label)}</div>`);
+      for(const [k,v] of Object.entries(x)){ if(v==null||v==='') continue; if(typeof v==='object') walk(v,k,depth+1); else { out.push(`<div class="r"><span>${prettyKey(k)}</span><b>${fmtVal(v)}</b></div>`); n++; } } return; }
+    out.push(`<div class="r"><span>${prettyKey(label)}</span><b>${fmtVal(x)}</b></div>`); n++; };
+  walk(obj,'',0); return out.join('') || `<div class="empty">${emptyMsg}</div>`;
+}
+function drawGarage(st){
+  const m=st.me, mech=m&&m.mech; $('garCar').textContent = m? ('#'+m.num+' '+m.carName) : '–';
+  const nb=(l,v,c)=>`<div class="nb"><div class="l">${l}</div><div class="v" style="color:${c||'var(--txt)'}">${v}</div></div>`;
+  const f=(v,d=0,u='')=>v==null||isNaN(v)?'–':(+v).toFixed(d)+u;
+  if(!mech){ $('garGrid').innerHTML='<div class="small" style="grid-column:1/4;padding:20px 0">Nincs élő autóadat (ülj be az autóba).</div>'; document.querySelector('#garWheels tbody').innerHTML=''; }
+  else {
+    const bal = mech.dfF+mech.dfR>0 ? mech.dfF/(mech.dfF+mech.dfR)*100 : null;
+    $('garGrid').innerHTML = nb('Fékerő-elosztás (első)', f(mech.brakeBiasF,1,' %')) + nb('Hasmagasság első / hátsó', f(mech.rideF,0)+' / '+f(mech.rideR,0)+' mm') + nb('Aero-egyensúly (első)', f(bal,1,' %'))
+      + nb('Leszorítóerő első', f(mech.dfF,0,' N')) + nb('Leszorítóerő hátsó', f(mech.dfR,0,' N')) + nb('Légellenállás', f(mech.drag,0,' N'))
+      + nb('Turbónyomás', mech.boost?f(mech.boost,2):'–') + nb('Akkumulátor', mech.battery!=null?f(mech.battery,0,' %'):'–') + nb('Fokozatok', mech.gears||'–');
+    const w=mech.wheels||[], t=m.tyres||[];
+    const row=(l,fn)=>`<tr><td class="l small">${l}</td>${[0,1,2,3].map(i=>`<td>${w[i]?fn(w[i],t[i]||{}):'–'}</td>`).join('')}</tr>`;
+    document.querySelector('#garWheels tbody').innerHTML =
+      row('Dőlésszög (camber)',x=>f(x.camber,2,'°')) + row('Összetartás (toe)',x=>f(x.toe,2,'°')) + row('Hasmagasság',x=>f(x.ride,0,' mm')) +
+      row('Kerékterhelés',x=>f(x.load,0,' N')) + row('Csúszás',x=>f(x.slide,0,' %')) + row('Rugóút',x=>f(x.susp,0,' mm')) +
+      row('Guminyomás',(x,ty)=>f(ty.press,0,' kPa')) + row('Gumiváz',(x,ty)=>ty.carcass!=null?f(ty.carcass,0,' °C'):'–');
+  }
+  $('garBody').innerHTML = treeHtml(st.garageRest, 'Az autó teljes beállítását (szárnyak, rugók, csillapítók, stabilizátorok stb.) az LMU helyi REST API-ja adja, ami csak akkor érhető el, ha a játék fut. Ha itt semmi nem jelenik meg játék közben, szólj, és a formátumhoz igazítom.');
+}
+
 // ---------- lapozás (távirányító D-pad: bal/jobb, vagy 1-2-3) ----------
 let page=0;
-function setPage(p){ page=(p+3)%3; document.querySelectorAll('.page').forEach((el,i)=>el.classList.toggle('on',i===page));
+const NP=5;
+function setPage(p){ page=((p%NP)+NP)%NP; document.querySelectorAll('.page').forEach((el,i)=>el.classList.toggle('on',i===page));
   document.querySelectorAll('#tabs div').forEach((el,i)=>el.classList.toggle('on',i===page)); try{localStorage.setItem('pwPage',page);}catch(e){} tick(); }
 document.addEventListener('keydown',e=>{ const k=e.key;
   if(k==='ArrowRight'||k==='MediaFastForward'||k==='PageDown') { setPage(page+1); e.preventDefault(); }
   else if(k==='ArrowLeft'||k==='MediaRewind'||k==='PageUp') { setPage(page-1); e.preventDefault(); }
-  else if(k==='1'||k==='2'||k==='3') setPage(+k-1); });
+  else if(k==='ArrowDown') { vert(1); e.preventDefault(); }
+  else if(k==='ArrowUp') { vert(-1); e.preventDefault(); }
+  else if(k>='1'&&k<='5') setPage(+k-1); });
+// ▲▼: a Verseny oldalon versenyzőt jelöl ki, a Garázs / Időjárás oldalon görget
+let selId=null, lastSt=null;
+function vert(d){
+  if(page===0 && lastSt){ const cars=[...lastSt.cars].sort((a,b)=>a.pos-b.pos); let i=cars.findIndex(c=>c.id===selId); if(i<0) i=cars.findIndex(c=>c.me);
+    i=Math.max(0,Math.min(cars.length-1,i+d)); selId=cars[i].id; tick(); }
+  else { const el=page===4?$('garBody'):(page===3?$('wxRest'):null); if(el) el.scrollTop+=d*220; } }
+window.pitwallSel = d => vert(d);
+document.addEventListener('click',e=>{ const tr=e.target.closest&&e.target.closest('#tbody tr[data-id]'); if(tr){ selId=+tr.dataset.id; tick(); } });
 window.pitwallKey = d => setPage(page+d); // az Android alkalmazás is hívhatja
 
 function render(st){
+  lastSt=st;
   process(st);
   drawHdr(st);
   if(page===0){ const S=strategy(st); drawTower(st,S&&S.rejoin); drawGap(st); drawStrategy(st,S); drawEvents(st); }
-  else if(page===1){ const segs=segments(st); drawTele(st,segs); const [g,W,Hh]=cv('mapC'); drawTrack(g,W,Hh,st,{segs}); drawSegTable(segs); }
-  else { drawCar(st); drawStint(st); drawLapTable(st); }
+  else if(page===1){ const segs=segments(st); drawTele(st,segs); const [g,W,Hh]=cv('mapC');
+    drawTrack(g,W,Hh,st,{segs, gainLoss:true, corners:segs, onlyMe:true, pedal:st.lapTrace||[], pedalRef:st.bestTrace||[]}); drawSegTable(segs); }
+  else if(page===3){ drawWeather(st); }
+  else if(page===4){ drawGarage(st); }
+  else if(page===2){ drawCar(st); drawStint(st); drawLapTable(st); }
 }
 
 // =====================================================================
@@ -669,7 +885,7 @@ function connect(){
   if(forceDemo) return;
   try{ ws=new WebSocket('ws://'+location.host+'/ws'); }catch(e){ return setTimeout(connect,2000); }
   ws.onmessage=e=>{ try{ const d=JSON.parse(e.data);
-      if(d.cars){ for(const k of ['track','lapTrace','bestTrace']){ if(d[k]===undefined && live && live[k]!==undefined) d[k]=live[k]; } }
+      if(d.cars){ for(const k of ['track','trackPartial','lapTrace','bestTrace','weatherHist','garageRest','weatherRest']){ if(d[k]===undefined && live && live[k]!==undefined) d[k]=live[k]; } }
       live=d; lastLive=Date.now(); }catch(_){} };
   ws.onclose=()=>{ ws=null; setTimeout(connect,2000); };
   ws.onerror=()=>{ try{ws.close();}catch(_){} };
