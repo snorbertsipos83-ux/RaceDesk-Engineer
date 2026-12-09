@@ -247,7 +247,7 @@ body.portrait #help{display:none}
       <div id="garGrid"></div>
       <table id="garWheels"><thead><tr><th class="l">KERÉK</th><th>BAL ELSŐ</th><th>JOBB ELSŐ</th><th>BAL HÁTSÓ</th><th>JOBB HÁTSÓ</th></tr></thead><tbody></tbody></table>
     </div>
-    <div class="panel"><div class="ptitle">Autóbeállítás (LMU garázs) · ▲▼ görgetés</div><div id="garBody" class="tree"></div></div>
+    <div class="panel"><div class="ptitle">Autóbeállítás (LMU garázs) · ▲▼ görgetés · <b id="garSrc"></b></div><div id="garBody" class="tree"></div></div>
   </div>
 </div>
 <div id="wait">Várakozás a Le Mans Ultimate adataira…<small id="waitSub"></small></div>
@@ -743,6 +743,24 @@ function treeHtml(obj, emptyMsg){
     out.push(`<div class="r"><span>${prettyKey(label)}</span><b>${fmtVal(x)}</b></div>`); n++; };
   walk(obj,'',0); return out.join('') || `<div class="empty">${emptyMsg}</div>`;
 }
+// Több REST-válasz közül azt választja, amelyikben a legtöbb beállítás-jellegű érték van.
+// A mentett setupfájlok listáját (created / modified / name) hátrébb sorolja.
+function pickGarage(all){
+  if(!all||typeof all!=='object') return null;
+  if(!Object.keys(all).some(k=>k.startsWith('/rest/'))) return {src:'?', data:all};
+  let best=null;
+  for(const [src,data] of Object.entries(all)){
+    let vals=0, files=0;
+    const walk=x=>{ if(Array.isArray(x)){ x.forEach(walk); return; } if(x&&typeof x==='object'){ const ks=Object.keys(x);
+        if(ks.includes('created')||ks.includes('modified')) files++;
+        if((x.name!=null||x.key!=null) && (x.value!=null||x.stringValue!=null)) vals+=3;
+        for(const v of Object.values(x)){ if(typeof v==='number') vals++; else if(v&&typeof v==='object') walk(v); } } };
+    walk(data);
+    const score = vals - files*8;
+    if(!best || score>best.score) best={src:src.replace('/rest/',''), data, score, files:files>0 && score<=0};
+  }
+  return best;
+}
 function drawGarage(st){
   const m=st.me, mech=m&&m.mech; $('garCar').textContent = m? ('#'+m.num+' '+m.carName) : '–';
   const nb=(l,v,c)=>`<div class="nb"><div class="l">${l}</div><div class="v" style="color:${c||'var(--txt)'}">${v}</div></div>`;
@@ -750,17 +768,30 @@ function drawGarage(st){
   if(!mech){ $('garGrid').innerHTML='<div class="small" style="grid-column:1/4;padding:20px 0">Nincs élő autóadat (ülj be az autóba).</div>'; document.querySelector('#garWheels tbody').innerHTML=''; }
   else {
     const bal = mech.dfF+mech.dfR>0 ? mech.dfF/(mech.dfF+mech.dfR)*100 : null;
-    $('garGrid').innerHTML = nb('Fékerő-elosztás (első)', f(mech.brakeBiasF,1,' %')) + nb('Hasmagasság első / hátsó', f(mech.rideF,0)+' / '+f(mech.rideR,0)+' mm') + nb('Aero-egyensúly (első)', f(bal,1,' %'))
-      + nb('Leszorítóerő első', f(mech.dfF,0,' N')) + nb('Leszorítóerő hátsó', f(mech.dfR,0,' N')) + nb('Légellenállás', f(mech.drag,0,' N'))
-      + nb('Turbónyomás', mech.boost?f(mech.boost,2):'–') + nb('Akkumulátor', mech.battery!=null?f(mech.battery,0,' %'):'–') + nb('Fokozatok', mech.gears||'–');
+    // Egy mezőt csak akkor rejtünk el, ha menet közben (80 km/h fölött) is tartósan 0 -> azt a játék nem adja.
+    // Álló autónál a 0 normális (pl. leszorítóerő), ezért az nem számít.
+    const Z=(H.mechZero=H.mechZero||{}), S=(H.mechSeen=H.mechSeen||{}), mozog=(m.speed||0)>80;
+    const figyel=(k,v)=>{ if(v) S[k]=true; else if(mozog) Z[k]=(Z[k]||0)+1; };
+    figyel('df',mech.dfF||mech.dfR); figyel('drag',mech.drag); figyel('boost',mech.boost);
+    (mech.wheels||[]).forEach(x=>{ figyel('load',x.load); figyel('slide',x.slide); figyel('susp',x.susp); });
+    const lat=k=>S[k] || (Z[k]||0)<40;   // ~6 mp menet közbeni nulla után tűnik el
+    const items=[['Fékerő-elosztás (első)', f(mech.brakeBiasF,1,' %')], ['Hasmagasság első / hátsó', f(mech.rideF,0)+' / '+f(mech.rideR,0)+' mm']];
+    if(lat('df')){ items.push(['Aero-egyensúly (első)', f(bal,1,' %')],['Leszorítóerő első', f(mech.dfF,0,' N')],['Leszorítóerő hátsó', f(mech.dfR,0,' N')]); }
+    if(lat('drag')) items.push(['Légellenállás', f(mech.drag,0,' N')]);
+    if(lat('boost') && mech.boost) items.push(['Turbónyomás (abszolút)', f(mech.boost,2,' bar')]);
+    if(mech.battery!=null) items.push(['Akkumulátor', f(mech.battery,0,' %')]);
+    items.push(['Fokozatok', mech.gears||'–']);
+    $('garGrid').innerHTML = items.map(x=>nb(x[0],x[1])).join('');
     const w=mech.wheels||[], t=m.tyres||[];
-    const row=(l,fn)=>`<tr><td class="l small">${l}</td>${[0,1,2,3].map(i=>`<td>${w[i]?fn(w[i],t[i]||{}):'–'}</td>`).join('')}</tr>`;
+    const row=(l,fn,key)=>{ if(key && !lat(key)) return ''; return `<tr><td class="l small">${l}</td>${[0,1,2,3].map(i=>`<td>${w[i]?fn(w[i],t[i]||{}):'–'}</td>`).join('')}</tr>`; };
     document.querySelector('#garWheels tbody').innerHTML =
       row('Dőlésszög (camber)',x=>f(x.camber,2,'°')) + row('Összetartás (toe)',x=>f(x.toe,2,'°')) + row('Hasmagasság',x=>f(x.ride,0,' mm')) +
-      row('Kerékterhelés',x=>f(x.load,0,' N')) + row('Csúszás',x=>f(x.slide,0,' %')) + row('Rugóút',x=>f(x.susp,0,' mm')) +
+      row('Kerékterhelés',x=>f(x.load,0,' N'),'load') + row('Csúszás',x=>f(x.slide,0,' %'),'slide') + row('Rugóút',x=>f(x.susp,0,' mm'),'susp') +
       row('Guminyomás',(x,ty)=>f(ty.press,0,' kPa')) + row('Gumiváz',(x,ty)=>ty.carcass!=null?f(ty.carcass,0,' °C'):'–');
   }
-  $('garBody').innerHTML = treeHtml(st.garageRest, 'Az autó teljes beállítását (szárnyak, rugók, csillapítók, stabilizátorok stb.) az LMU helyi REST API-ja adja, ami csak akkor érhető el, ha a játék fut. Ha itt semmi nem jelenik meg játék közben, szólj, és a formátumhoz igazítom.');
+  const g=pickGarage(st.garageRest);
+  $('garSrc').textContent = g? ('forrás: '+g.src+(g.files?' · (csak setupfájl-lista érkezett)':'')) : '';
+  $('garBody').innerHTML = treeHtml(g&&g.data, 'Az autó teljes beállítását (szárnyak, rugók, csillapítók, stabilizátorok stb.) az LMU helyi REST API-ja adja, ami csak akkor érhető el, ha a játék fut. Ha itt semmi nem jelenik meg játék közben, szólj, és a formátumhoz igazítom.');
 }
 
 // ---------- lapozás (távirányító D-pad: bal/jobb, vagy 1-2-3) ----------

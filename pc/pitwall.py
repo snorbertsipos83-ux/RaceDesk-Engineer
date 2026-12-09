@@ -34,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from rf2_structs import rF2MappedBufferVersionBlock, rF2Scoring, rF2Telemetry
 
-VERZIO = "1.2"
+VERZIO = "1.3"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -510,7 +510,7 @@ class Feldolgozo:
                   "mech": {"brakeBiasF": round((1 - t.mRearBrakeBias) * 100, 1) if t.mRearBrakeBias > 0 else None,
                            "rideF": round(t.mFrontRideHeight * 1000, 1), "rideR": round(t.mRearRideHeight * 1000, 1),
                            "dfF": round(t.mFrontDownforce), "dfR": round(t.mRearDownforce), "drag": round(t.mDrag),
-                           "wing": round(t.mFrontWingHeight * 1000, 1), "boost": round(t.mTurboBoostPressure, 2),
+                           "wing": round(t.mFrontWingHeight * 1000, 1), "boost": round(t.mTurboBoostPressure / 100000, 2) if t.mTurboBoostPressure > 1000 else round(t.mTurboBoostPressure, 2),
                            "battery": round(t.mBatteryChargeFraction * 100, 1) if t.mBatteryChargeFraction > 0 else None,
                            "gears": t.mMaxGears,
                            "wheels": [{"camber": round(math.degrees(t.mWheels[k].mCamber), 2),
@@ -635,6 +635,10 @@ def ve_kereso(adat):
     return None
 
 
+GARAZS_VEGPONTOK = ["/rest/garage/UIScreen/CarSetupOverview", "/rest/garage/getPlayerGarageData",
+                    "/rest/garage/summary", "/rest/garage/PitMenu/receivePitMenu", "/rest/garage/setup"]
+
+
 def rest_json(ut, idokorlat=1.5):
     with urllib.request.urlopen(REST_ALAP + ut, timeout=idokorlat) as r:
         nyers = r.read()
@@ -647,11 +651,29 @@ def rest_szal(fd):
     szamlalo = 0
     while True:
         if szamlalo % 5 == 0:
-            for ut, attr in (("/rest/garage/setup", "garazs_rest"), ("/rest/sessions/weather", "idojaras_rest")):
+            try:
+                fd.idojaras_rest = rest_json("/rest/sessions/weather")
+            except Exception:
+                fd.idojaras_rest = None
+            # A garázs-adatok helye nem dokumentált: több végpontot kérünk le, a képernyő azt mutatja,
+            # amelyikben valódi beállításértékek vannak (nem a mentett setupfájlok listája).
+            garazs = {}
+            for ut in GARAZS_VEGPONTOK:
                 try:
-                    setattr(fd, attr, rest_json(ut))
+                    v = rest_json(ut, 2.0)
+                    if v not in (None, {}, []):
+                        garazs[ut] = v
                 except Exception:
-                    setattr(fd, attr, None)
+                    pass
+            fd.garazs_rest = garazs or None
+            # minta mentése (pályánként egyszer), hogy a pontos formátum alapján lehessen finomítani
+            if garazs and fd.kulcs and getattr(fd, "minta_mentve", None) != fd.kulcs:
+                try:
+                    with open(os.path.join(adatmappa(), "rest_minta.json"), "w", encoding="utf-8") as f:
+                        json.dump({"palya_auto": fd.kulcs, "garazs": garazs, "idojaras": fd.idojaras_rest}, f, ensure_ascii=False, indent=1)
+                    fd.minta_mentve = fd.kulcs
+                except OSError:
+                    pass
         szamlalo += 1
         try:
             with urllib.request.urlopen(REST_ALAP + "/rest/strategy/usage", timeout=1.0) as r:
