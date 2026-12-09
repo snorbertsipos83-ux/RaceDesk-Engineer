@@ -30,12 +30,14 @@ SZOVEG = {
         "red": "Piros zászló, a futamot megállították. Lassan a boxba.",
         "chk": "Kockás zászló, leintés! Helyezés: P{pos}.",
         "blue_car": "Kék zászló: közeledik mögötted {cnev} {cls}, rajtszám {num}, {gap} másodperc.",
+        "blue_car_nev": "Kék zászló: közeledik mögötted {cnev} {cls}, {nev}, {gap} másodperc.",
         "blue": "Kék zászló, engedd el a gyorsabb autót.",
         "pb": "Új legjobb kör: {lap}!",
         "lap": "Köridő {lap}, {d} a legjobbhoz.",
         "pos": "Helyezés: P{pos}.",
         "gaps": "Előtted {a}, mögötted {b}.",
         "gap_ahead": "{g} másodperc (rajtszám {num})",
+        "gap_ahead_nev": "{g} másodperc ({nev})",
         "fuel_box": "Üzemanyag! Ebben a körben gyere be a boxba!",
         "fuel_low": "Az üzemanyag még {l} körre elég.",
         "kb_missing": "",
@@ -50,12 +52,14 @@ SZOVEG = {
         "red": "Red flag, session stopped. Bring it slowly to the pits.",
         "chk": "Chequered flag! Position P{pos}.",
         "blue_car": "Blue flag: car {num}, {cls}, closing behind, {gap} seconds.",
+        "blue_car_nev": "Blue flag: {nev}, {cls}, closing behind, {gap} seconds.",
         "blue": "Blue flag, let the faster car through.",
         "pb": "New personal best: {lap}!",
         "lap": "Lap time {lap}, {d} to your best.",
         "pos": "Position P{pos}.",
         "gaps": "Ahead {a}, behind {b}.",
         "gap_ahead": "#{num} {g} seconds",
+        "gap_ahead_nev": "{nev} {g} seconds",
         "fuel_box": "Fuel! Box this lap, box this lap!",
         "fuel_low": "Fuel for {l} more laps.",
         "kb_missing": "",
@@ -71,6 +75,12 @@ def fmt_kor(t):
         return "–"
     m = int(t // 60)
     return f"{m}:{t - m * 60:06.3f}" if m else f"{t:.3f}"
+
+
+def vezeteknev(c):
+    """Ha nincs valódi rajtszám (egyedi csapat), a pilótát a vezetéknevével nevezzük meg."""
+    n = (c.get("name") or "").strip()
+    return n.split()[-1] if n else "?"
 
 
 class Mernok:
@@ -176,7 +186,10 @@ class Mernok:
         sajat_rang = OSZTALY_RANG.get(me_car["cls"], 9)
         bemondva = False
         for c in st["cars"]:
-            if c.get("me") or c.get("inPit"):
+            # saját autó soha: azonosító, rajtszám vagy név egyezése esetén sem (pl. duplikált bejegyzés)
+            # (rajtszám szerint nem szűrünk: az LMU-ban minden egyedi csapatautó 397-nek látszik)
+            if c.get("me") or c.get("inPit") or c["id"] == me_car["id"] \
+                    or (c.get("name") and c.get("name") == me_car.get("name")):
                 continue
             tav = (me_car["lapDist"] - c["lapDist"]) % L          # mennyivel van mögöttem a pályán
             if not (5 < tav < seb * 3.0):
@@ -187,8 +200,8 @@ class Mernok:
             gyorsabb_kat = OSZTALY_RANG.get(c["cls"], 9) < sajat_rang
             lekorozo = c.get("total", 0) > me_car.get("total", 0) + L * 0.5
             if (gyorsabb_kat or lekorozo) and elozo is not None and tav < elozo - 0.5 and tav / seb < 2.0:
-                self.mond(self.T("blue_car", num=c["num"], cls=CLS_NEV.get(c["cls"], c["cls"]),
-                                 gap=f"{tav / seb:.1f}".replace(".", "," if self.nyelv == "hu" else ".")),
+                self.mond(self.T("blue_car" if c.get("num") else "blue_car_nev", num=c.get("num"), nev=vezeteknev(c),
+                                 cls=CLS_NEV.get(c["cls"], c["cls"]), gap=f"{tav / seb:.1f}".replace(".", "," if self.nyelv == "hu" else ".")),
                           "blue", f"kek{c['id']}", 45)
                 bemondva = True
         if blue_jatek and not bemondva:
@@ -234,7 +247,7 @@ class Mernok:
                 def gap(c):
                     g = abs(c["total"] - me_car["total"]) / (st.get("trackLen") or 1) * lapT
                     s = f"{g:.1f}"
-                    return self.T("gap_ahead", num=c["num"], g=s.replace(".", ",") if hu else s)
+                    return self.T("gap_ahead" if c.get("num") else "gap_ahead_nev", num=c.get("num"), nev=vezeteknev(c), g=s.replace(".", ",") if hu else s)
                 a = gap(autok[i - 1]) if i > 0 else "–"
                 b = gap(autok[i + 1]) if i + 1 < len(autok) else "–"
                 self.mond(self.T("gaps", a=a, b=b), "gaps", "gaps", 30)

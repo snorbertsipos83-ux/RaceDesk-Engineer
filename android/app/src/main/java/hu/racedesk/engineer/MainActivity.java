@@ -71,6 +71,11 @@ public class MainActivity extends Activity {
                 tts.speak(text, TextToSpeech.QUEUE_ADD, null, "rd" + System.nanoTime());
             });
         }
+
+        @JavascriptInterface
+        public void stop() {
+            if (ttsReady) ui.post(() -> tts.stop());
+        }
     }
 
     @Override

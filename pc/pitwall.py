@@ -35,7 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from rf2_structs import rF2MappedBufferVersionBlock, rF2Scoring, rF2Telemetry
 from mernok import Mernok
 
-VERZIO = "1.4"
+VERZIO = "1.5"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -348,6 +348,15 @@ def ritkit(pontok, n):
     return [pontok[int(i * lep)] for i in range(n)]
 
 
+def rajtszam(m):
+    """Rajtszám a járműnévből (<Csapat> #<szám>:<sorozat>). Az LMU az egyedi csapatfestésű autóknál
+    nem adja át a valódi számot, mindegyiknél 397 áll (hivatalos ismert hiba), ezt üresnek vesszük.
+    A belső azonosító (mID) sem rajtszám, ezért azt sem írjuk ki helyette."""
+    if not m:
+        return ""
+    return "" if m.group(1) == "397" else m.group(1)
+
+
 class Feldolgozo:
     def __init__(self, beall):
         self.beall = beall
@@ -431,7 +440,7 @@ class Feldolgozo:
                 else (v.mLastSector2 - v.mLastSector1 if v.mLastSector2 > 0 and v.mLastSector1 > 0 else 0)
             ls3 = v.mLastLapTime - v.mLastSector2 if v.mLastLapTime > 0 and v.mLastSector2 > 0 else 0
             autok.append({
-                "id": vid, "cls": cls, "num": m.group(1) if m else str(vid), "name": szoveg(v.mDriverName),
+                "id": vid, "cls": cls, "num": rajtszam(m), "name": szoveg(v.mDriverName),
                 "me": bool(v.mIsPlayer), "pos": v.mPlace, "laps": v.mTotalLaps, "lapDist": v.mLapDist,
                 "total": v.mTotalLaps * hossz + v.mLapDist, "x": v.mPos.x, "z": v.mPos.z,
                 "last": v.mLastLapTime if v.mLastLapTime > 0 else 0, "best": v.mBestLapTime if v.mBestLapTime > 0 else 0,
@@ -509,7 +518,7 @@ class Feldolgozo:
                 elhasznalt = self.uzema_kor_eleje - t.mFuel     # még nincs teljes kör: becslés a megtett távból
                 if elhasznalt > 0:
                     fpk = elhasznalt / (megtett / hossz)
-            en = {"num": next((a["num"] for a in autok if a["me"]), ""), "carName": re.sub(r"^#\s*\d+\s*", "", szoveg(t.mVehicleName))[:30],
+            en = {"num": next((a["num"] for a in autok if a["me"]), ""), "carName": re.sub(r"#\s*\d+", "", szoveg(t.mVehicleName)).strip(" :·-")[:30],
                   "lap": jv.mTotalLaps + 1, "lapDist": d, "gear": t.mGear, "speed": sp, "rpm": t.mEngineRPM,
                   "maxRpm": t.mEngineMaxRPM or 9000, "delta": delta, "fuel": t.mFuel, "fuelCap": t.mFuelCapacity or 100,
                   "fuelPerLap": fpk, "ve": self.ve, "water": t.mEngineWaterTemp, "oil": t.mEngineOilTemp,

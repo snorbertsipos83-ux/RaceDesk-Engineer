@@ -280,7 +280,7 @@ body.portrait #help{display:none}
     <div id="p6r">
       <div class="panel" id="engCtl"><div class="ptitle">Versenymérnök · beállítások</div>
         <div id="engStatus">–</div>
-        <div class="btns"><button id="bDeb" class="prim">Kiértékelés most (OK)</button><button id="bLang">Nyelv: magyar</button><button id="bVoice">Hang ezen az eszközön: BE</button><button id="bVoiceTest">Hangpróba</button></div>
+        <div class="btns"><button id="bDeb" class="prim">Kiértékelés most (OK)</button><button id="bLang">Nyelv: magyar</button><button id="bVoice">Hang ezen az eszközön: BE</button><button id="bVoiceAll">Hang minden eszközön: BE</button><button id="bVoiceTest">Hangpróba</button></div>
         <div id="keyRow"><input id="keyIn" type="password" autocomplete="off" placeholder="Anthropic API-kulcs (csak a gépről menthető)"><button id="bKey">Kulcs mentése</button></div>
       </div>
       <div class="panel"><div class="ptitle">Kiértékelés · ▲▼ görgetés</div><div id="debrief" class="deb"></div></div>
@@ -338,9 +338,9 @@ function process(st){
     const pb={}; p.cars.forEach(c=>pb[c.id]=c);
     const classBest={}; p.cars.forEach(c=>{ if(c.best>0 && (!classBest[c.cls]||c.best<classBest[c.cls])) classBest[c.cls]=c.best; });
     for(const c of cars){ const o=pb[c.id]; if(!o) continue;
-      if(c.inPit && !o.inPit) pushEvent('BOX', `#${c.num} ${c.name} kiállt (P${c.pos})`, '#9aa4ae', st);
-      if(!c.inPit && o.inPit) { pushEvent('BOX', `#${c.num} ${c.name} visszaállt (P${c.pos})`, '#9aa4ae', st); H.stintStart[c.id]=c.laps; }
-      if(c.best>0 && c.best!==o.best && classBest[c.cls] && c.best<classBest[c.cls]) pushEvent('LILA', `#${c.num} ${c.name} kategória-legjobb: ${fmtLap(c.best)}`, '#b05cff', st);
+      if(c.inPit && !o.inPit) pushEvent('BOX', `${nt(c)}${c.name} kiállt (P${c.pos})`, '#9aa4ae', st);
+      if(!c.inPit && o.inPit) { pushEvent('BOX', `${nt(c)}${c.name} visszaállt (P${c.pos})`, '#9aa4ae', st); H.stintStart[c.id]=c.laps; }
+      if(c.best>0 && c.best!==o.best && classBest[c.cls] && c.best<classBest[c.cls]) pushEvent('LILA', `${nt(c)}${c.name} kategória-legjobb: ${fmtLap(c.best)}`, '#b05cff', st);
       if(c.me && c.pos!==o.pos) pushEvent(c.pos<o.pos?'ELŐZÉS':'VESZTÉS', `Helyezés: P${o.pos} → P${c.pos}`, c.pos<o.pos?'#25d366':'#ff4d4d', st);
     }
     if(st.session.flag!==p.session.flag) pushEvent('ZÁSZLÓ', 'Zászló: '+flagName(st.session.flag)[0], flagName(st.session.flag)[1], st);
@@ -366,9 +366,24 @@ function flagName(f){ return ({GREEN:['ZÖLD','#25d366'],YELLOW:['SÁRGA','#f5d0
 // ---------- származtatott: szegmensek (Pi Toolbox elv) ----------
 // A pálya geometriájából keresi a kanyarokat (ívek és irányváltások), ahogy a hivatalos számozás is.
 let _geoCache={key:null,val:null};
+// Hivatalos kanyarszám pályánként (név-részlet, hossz méterben, kanyarok). A hossz dönti el a pályaváltozatot:
+// ha a játék hossza 4%-nál jobban eltér, az egy másik layout → nincs hivatalos szám, marad az általános felismerés.
+const PALYA_KANYAR=[
+  [/sarthe|le ?mans/i,13626,38],[/sebring/i,6019,17],[/spa/i,7004,19],[/monza/i,5793,11],[/portim/i,4653,15],
+  [/fuji/i,4563,16],[/bahrain|sakhir/i,5412,15],[/imola|enzo e dino/i,4909,19],[/americas|cota/i,5513,20],
+  [/interlagos|carlos pace/i,4309,15],[/lusail|losail|qatar/i,5419,16],[/ricard|castellet/i,5842,15],
+  [/silverstone/i,5891,18],[/catalunya|barcelona/i,4657,14],[/indianapolis/i,3925,14],[/daytona/i,5730,12],
+  [/watkins/i,5430,11],[/watkins/i,3400,7]];
+function hivatalosKanyar(st){
+  const nev=(st.session&&st.session.track)||'', L=st.trackLen||0; if(!nev||!L) return null;
+  if(/\b(mulsanne|curva|school|outer|paddock|national|short|alt|layout ?\d)/i.test(nev) && !/watkins/i.test(nev)) return null;
+  for(const [re,hossz,n] of PALYA_KANYAR) if(re.test(nev) && Math.abs(L-hossz)/hossz<0.04) return n;
+  return null;
+}
 function geoCorners(st){
   const raw=st.track||[]; if(st.trackPartial || raw.some(p=>!p) || raw.length<80 || raw[0].length<3) return null;
-  const key=raw.length+':'+raw[0][2]+':'+raw[raw.length-1][2]; if(_geoCache.key===key) return _geoCache.val;
+  const N=hivatalosKanyar(st);
+  const key=raw.length+':'+raw[0][2]+':'+raw[raw.length-1][2]+':'+N; if(_geoCache.key===key) return _geoCache.val;
   const n=raw.length, L=st.trackLen||raw[n-1][2], win=4, sw=3;
   // simítás: a több autóból összerakott vonal "recéit" eltünteti (különböző ívek)
   const pts=raw.map((p,i)=>{ let x=0,z=0; for(let j=-sw;j<=sw;j++){ const q=raw[(i+j+n)%n]; x+=q[0]; z+=q[1]; } return [x/(2*sw+1), z/(2*sw+1), p[2]]; });
@@ -377,15 +392,22 @@ function geoCorners(st){
   const k=pts.map((_,i)=>{ let dh=hd[(i+1)%n]-hd[i]; while(dh>Math.PI)dh-=2*Math.PI; while(dh<-Math.PI)dh+=2*Math.PI; return dh/ds(i); });
   const ks=k.map((_,i)=>{ let a=0; for(let j=-2;j<=2;j++) a+=k[(i+j+n)%n]; return a/5; });
   let start=0; ks.forEach((v,i)=>{ if(Math.abs(v)<Math.abs(ks[start])) start=i; });
-  const kmin=0.0045, minturn=20, merge=35; const regs=[]; let cur=null;
-  for(let t=0;t<n;t++){ const i=(start+t)%n, sg=ks[i]>0?1:-1;
-    if(Math.abs(ks[i])>=kmin){ if(cur&&cur.sg===sg) cur.ix.push(i); else { if(cur) regs.push(cur); cur={sg,ix:[i]}; } }
-    else if(cur){ regs.push(cur); cur=null; } }
-  if(cur) regs.push(cur);
-  let out=regs.map(r=>{ const turn=Math.abs(r.ix.reduce((a,i)=>a+k[i]*ds(i),0))*180/Math.PI;
-    const apex=r.ix.reduce((m,i)=>Math.abs(ks[i])>Math.abs(ks[m])?i:m,r.ix[0]); return {sg:r.sg,turn,d:pts[apex][2],a:pts[r.ix[0]][2],b:pts[r.ix[r.ix.length-1]][2]}; });
-  const m=[]; for(const c of out){ const p=m[m.length-1]; if(p&&p.sg===c.sg&&((c.a-p.b)%L+L)%L<merge){ p.turn+=c.turn; p.b=c.b; } else m.push({...c}); }
-  const res=m.filter(c=>c.turn>=minturn).map(c=>c.d).sort((x,y)=>x-y);
+  // egy érzékenységi szinten megkeresi a kanyarokat (azonos irányú, közeli íveket összevonva)
+  const merge=35;
+  function det(kmin, minturn){ const regs=[]; let cur=null;
+    for(let t=0;t<n;t++){ const i=(start+t)%n, sg=ks[i]>0?1:-1;
+      if(Math.abs(ks[i])>=kmin){ if(cur&&cur.sg===sg) cur.ix.push(i); else { if(cur) regs.push(cur); cur={sg,ix:[i]}; } }
+      else if(cur){ regs.push(cur); cur=null; } }
+    if(cur) regs.push(cur);
+    const out=regs.map(r=>{ const turn=Math.abs(r.ix.reduce((a,i)=>a+k[i]*ds(i),0))*180/Math.PI;
+      const apex=r.ix.reduce((m,i)=>Math.abs(ks[i])>Math.abs(ks[m])?i:m,r.ix[0]); return {sg:r.sg,turn,d:pts[apex][2],a:pts[r.ix[0]][2],b:pts[r.ix[r.ix.length-1]][2]}; });
+    const m=[]; for(const c of out){ const p=m[m.length-1]; if(p&&p.sg===c.sg&&((c.a-p.b)%L+L)%L<merge){ p.turn+=c.turn; p.b=c.b; } else m.push({...c}); }
+    return m.filter(c=>c.turn>=minturn); }
+  // ismert hivatalos kanyarszámnál addig érzékenyítünk, amíg legalább N kanyar meglesz, majd a legnagyobb N irányváltást tartjuk meg
+  let jo=det(0.0045,20);
+  if(N){ for(const km of [0.0035,0.0025,0.0018,0.0012,0.0008,0.0005]){ if(jo.length>=N) break; jo=det(km,5); }
+    if(jo.length>N) jo=jo.slice().sort((x,y)=>y.turn-x.turn).slice(0,N); }
+  const res=jo.map(c=>c.d).sort((x,y)=>x-y);
   _geoCache={key,val:res.length>=2?res:null}; return _geoCache.val;
 }
 function segments(st){
@@ -419,7 +441,7 @@ function segments(st){
     const done = db!=null; const diff = (da!=null && db!=null) ? db-da : null;
     const bMin=Math.min(...best.filter(p=>p.d>=a&&p.d<b).map(p=>p.spd));
     const cs=cur.filter(p=>p.d>=a&&p.d<b); const cMin=cs.length?Math.min(...cs.map(p=>p.spd)):null;
-    const inside=md.filter(m=>m>=a&&m<b); const nm = inside.length? nameOf(inside[0]) : (a>=w-1e-6 ? nameOf(md[0])+' fékezés' : '–');
+    const inside=md.filter(m=>m>=a&&m<b); const nm = inside.length? nameOf(inside[0]) : (a>=w-1e-6 ? nameOf(md[0])+' fékezés' : nameOf(md[md.length-1])+' kijárat');   // a célvonal előtti/utáni darab
     segs.push({n:nm, a, b, apex: inside.length? inside[0] : null, bestT:bT, curT: diff!=null? bT+diff : null, diff, done, bMin, cMin: done?cMin:null});
   }
   return segs;
@@ -454,7 +476,7 @@ function drawTower(st, rj){
     const lastC=c.last>0?(c.last<=o.lap+1e-4?'ob':(c.last<=c.best+1e-4?'pb':'')):'';
     const stint = c.inPit ? '<span class="badge pitb">BOX</span>' : `<span class="small">${Math.max(0,c.laps-(H.stintStart[c.id]??c.stintStart??0))}</span>`;
     rows.push(`<tr data-id="${c.id}" class="${c.me?'me':''} ${c.inPit?'pit':''} ${c.id===selId&&!c.me?'sel':''}"><td class="pos">${c.pos}</td><td class="cls" style="background:${clsCol(c.cls)}"></td>
-      <td class="num">${c.num}</td><td class="l drv">${c.name}</td><td class="small">${c.laps}</td>
+      <td class="num">${c.num||'–'}</td><td class="l drv">${c.name}</td><td class="small">${c.laps}</td>
       <td>${c.pos===1?'<span class="small">VEZET</span>':fmtGap(c)}</td><td class="small">${c.pos===1?'':(c.int>0?'+'+c.int.toFixed(1):'')}</td>
       <td class="${lastC}">${fmtLap(c.last)}</td><td class="${c.best>0&&c.best<=o.lap+1e-4?'ob':''}">${fmtLap(c.best)}</td>
       ${s('s1')}${s('s2')}${s('s3')}<td class="c">${stint}</td></tr>`);
@@ -483,7 +505,7 @@ function drawGap(st){
     const arr=(H.gap[c.id]||[]).filter(p=>p.lap>=minLap); if(arr.length<2) continue;
     const col=c.me?'#18d6c8':pal[pi++%pal.length];
     g.strokeStyle=col; g.lineWidth=c.me?3.2:1.8; g.beginPath(); arr.forEach((p,i)=>{ i?g.lineTo(X(p.lap),Y(p.g)):g.moveTo(X(p.lap),Y(p.g)); }); g.stroke();
-    const lp=arr[arr.length-1]; labels.push({y:Y(lp.g),col,t:`#${c.num} ${c.name.split(' ').pop()} ${c.classPos===1?'':'+'+lp.g.toFixed(1)}`});
+    const lp=arr[arr.length-1]; labels.push({y:Y(lp.g),col,t:`${nt(c)}${c.name.split(' ').pop()} ${c.classPos===1?'':'+'+lp.g.toFixed(1)}`});
   }
   labels.sort((a,b)=>a.y-b.y); for(let i=1;i<labels.length;i++) if(labels[i].y-labels[i-1].y<15) labels[i].y=labels[i-1].y+15;
   g.font='bold 13px '+FONT; g.textAlign='left'; labels.forEach(l=>{ g.fillStyle=l.col; g.fillText(l.t,R+8,Math.min(B,l.y+4)); });
@@ -526,7 +548,7 @@ function drawStrategy(st,S){
   } else { bar.innerHTML='<i style="left:0;right:0;background:rgba(37,211,102,.35)"></i>'; lbl.innerHTML='<span>Nem kell több tankolás a végéig.</span>'; }
   // visszaállás
   const r=S.rejoin; $('rPl').textContent=st.pitLoss.toFixed(0)+' mp';
-  const nm=c=>c?`#${c.num} ${c.name.split(' ').pop()}`:'';
+  const nm=c=>c?`${nt(c)}${c.name.split(' ').pop()}`:'';
   $('rTxt').innerHTML = `Visszaállás: <b>P${r.pos}</b> (${r.cls} P${r.cpos})<br>`+
      (r.ahead?`előtted: ${nm(r.ahead)} <b>${r.gapA.toFixed(1)} mp</b>`:'')+(r.behind?` · mögötted: ${nm(r.behind)} <b>${r.gapB.toFixed(1)} mp</b>`:'');
   // mini térkép szellem-autóval
@@ -539,7 +561,7 @@ function drawSel(st){
   let rel=''; if(me && c!==me){ const dt=(c.total-me.total)/st.trackLen*lapT; rel=`<span class="k">hozzád képest</span><b style="color:${dt>0?'var(--red)':'var(--green)'}">${dt>0?'előtted ':'mögötted '}${Math.abs(dt).toFixed(1)} mp</b>`; }
   const stint=Math.max(0,c.laps-(H.stintStart[c.id]??c.stintStart??0));
   el.style.borderLeftColor=c.me?'var(--me)':clsCol(c.cls);
-  el.innerHTML=`<b>#${c.num} ${c.name}</b> <span class="k">P${c.pos} · ${clsName(c.cls)} P${c.classPos}</span>${rel}<span class="k">utolsó</span><b>${fmtLap(c.last)}</b><span class="k">legjobb</span><b>${fmtLap(c.best)}</b><span class="k">box</span><b>${c.pits||0}</b><span class="k">stint</span><b>${stint} kör</b>${c.inPit?' <span class="badge pitb">BOX</span>':''}`;
+  el.innerHTML=`<b>${nt(c)}${c.name}</b> <span class="k">P${c.pos} · ${clsName(c.cls)} P${c.classPos}</span>${rel}<span class="k">utolsó</span><b>${fmtLap(c.last)}</b><span class="k">legjobb</span><b>${fmtLap(c.best)}</b><span class="k">box</span><b>${c.pits||0}</b><span class="k">stint</span><b>${stint} kör</b>${c.inPit?' <span class="badge pitb">BOX</span>':''}`;
 }
 function drawEvents(st){
   drawSel(st);
@@ -659,7 +681,7 @@ function drawSegTable(segs){
 // ---------- 3. oldal ----------
 function drawCar(st){
   const m=st.me; if(!m) return;
-  $('carTitle').innerHTML='Gumik és fékek · <b>#'+m.num+' '+m.carName+'</b>';
+  $('carTitle').innerHTML='Gumik és fékek · <b>'+nt(m)+m.carName+'</b>';
   const names=['BAL ELSŐ','JOBB ELSŐ','BAL HÁTSÓ','JOBB HÁTSÓ'];
   $('tyresBig').innerHTML=m.tyres.map((t,i)=>{ const lab=i%2===0?['KÜLSŐ','KÖZÉP','BELSŐ']:['BELSŐ','KÖZÉP','KÜLSŐ']; const temps=t.temps;
     const w=t.wear; return `<div class="tb"><div class="hd"><span>${names[i]}</span><b>${t.compound||''}</b></div>
@@ -800,7 +822,7 @@ function pickGarage(all){
   return best;
 }
 function drawGarage(st){
-  const m=st.me, mech=m&&m.mech; $('garCar').textContent = m? ('#'+m.num+' '+m.carName) : '–';
+  const m=st.me, mech=m&&m.mech; $('garCar').textContent = m? (nt(m)+m.carName) : '–';
   const nb=(l,v,c)=>`<div class="nb"><div class="l">${l}</div><div class="v" style="color:${c||'var(--txt)'}">${v}</div></div>`;
   const f=(v,d=0,u='')=>v==null||isNaN(v)?'–':(+v).toFixed(d)+u;
   if(!mech){ $('garGrid').innerHTML='<div class="small" style="grid-column:1/4;padding:20px 0">Nincs élő autóadat (ülj be az autóba).</div>'; document.querySelector('#garWheels tbody').innerHTML=''; }
@@ -834,9 +856,13 @@ function drawGarage(st){
 
 // ---------- 6. oldal: mérnök + rádió + hang ----------
 let lastRadioId=null, banTimer=null;
-const voiceOn=()=>{ try{ return localStorage.getItem('rdVoice')!=='0'; }catch(e){ return true; } };
+// a kapcsoló állapota elsősorban memóriában él (ha a tárhely nem elérhető, akkor is működjön)
+let localVoice=(()=>{ try{ return localStorage.getItem('rdVoice')!=='0'; }catch(e){ return true; } })();
+const voiceOn=()=>localVoice;
+function stopSpeak(){ try{ if(window.RaceDeskTTS&&RaceDeskTTS.stop) RaceDeskTTS.stop(); }catch(e){} try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){} }
+let globalVoice=true;
 function speak(text, lang){
-  if(!voiceOn()) return;
+  if(!voiceOn() || !globalVoice) return;
   const l = lang==='en' ? 'en-GB' : 'hu-HU';
   try{ if(window.RaceDeskTTS){ RaceDeskTTS.speak(text, l); return; } }catch(e){}
   try{ if(window.speechSynthesis){ const u=new SpeechSynthesisUtterance(text); u.lang=l; u.rate=1.08;
@@ -844,6 +870,7 @@ function speak(text, lang){
 }
 function radioCheck(st){
   const eng=st.engineer; if(!eng||!eng.radio) return;
+  if(globalVoice && eng.voice===false) stopSpeak(); globalVoice = eng.voice!==false;
   if(eng.lang && eng.lang!==curLang) applyLang(eng.lang);
   const ids=eng.radio.map(m=>m.id); const maxId=ids.length?Math.max(...ids):0;
   if(lastRadioId===null){ lastRadioId=maxId; return; }       // a régi üzeneteket nem mondjuk be újra
@@ -866,6 +893,7 @@ function drawEngineer(st){
     '<br>' + (en?'Knowledge base: ':'Tudásbázis: ') + (eng.kb? `<b>${Math.round(eng.kb/1000)} k ${en?'characters':'karakter'}</b>` : `<b style="color:var(--yellow)">${en?'missing':'hiányzik'}</b>`);
   $('bLang').textContent = en?'Language: English':'Nyelv: magyar';
   $('bVoice').textContent = (en?'Voice on this device: ':'Hang ezen az eszközön: ')+(voiceOn()?(en?'ON':'BE'):(en?'OFF':'KI'));
+  $('bVoiceAll').textContent = (en?'Voice on all devices: ':'Hang minden eszközön: ')+(eng.voice!==false?(en?'ON':'BE'):(en?'OFF':'KI'));
   $('bDeb').textContent = en?'Debrief now (OK)':'Kiértékelés most (OK)';
   $('bVoiceTest').textContent = en?'Voice test':'Hangpróba';
   const d=eng.debrief||{};
@@ -873,12 +901,14 @@ function drawEngineer(st){
     : d.err==='nokey' ? `<p>${en?'The detailed debrief needs an Anthropic API key.':'A részletes kiértékeléshez Anthropic API-kulcs kell.'}</p>`
     : d.err ? `<p style="color:var(--red)">${d.err}</p>` : d.text ? mdLite(d.text) : `<p class="small">${en?'Press OK (or the button) for a debrief. It is also made automatically when you pit in practice and at the chequered flag.':'Nyomd meg az OK-t (vagy a gombot) a kiértékeléshez. Edzésen kiálláskor és leintéskor magától is elkészül.'}</p>`;
 }
+const nt=c=>c&&c.num?('#'+c.num+' '):'';   // rajtszám, ha van valódi (egyedi csapatnál nincs)
 function post(url, body){ return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}).then(r=>r.json()).catch(()=>({})); }
 function kerKiertekeles(){ post('/mernok/elemzes'); }
 document.addEventListener('DOMContentLoaded',()=>{
   $('bDeb').onclick=kerKiertekeles;
   $('bLang').onclick=()=>post('/beallitas',{nyelv:curLang==='en'?'hu':'en'});
-  $('bVoice').onclick=()=>{ try{ localStorage.setItem('rdVoice', voiceOn()?'0':'1'); }catch(e){} tick(); };
+  $('bVoice').onclick=()=>{ const off=localVoice; localVoice=!off; try{ localStorage.setItem('rdVoice', off?'0':'1'); }catch(e){} if(off) stopSpeak(); if(lastSt) drawEngineer(lastSt); };
+  $('bVoiceAll').onclick=()=>{ const off=globalVoice; if(off) stopSpeak(); post('/beallitas',{mernok_hang:!off}); };
   $('bVoiceTest').onclick=()=>speak(curLang==='en'?'Radio check. Loud and clear.':'Rádiópróba. Tisztán hallak.', curLang);
   $('bKey').onclick=()=>{ const v=$('keyIn').value.trim(); if(v) post('/beallitas',{anthropic_api_kulcs:v}).then(()=>{ $('keyIn').value=''; $('keyIn').placeholder=curLang==='en'?'Saved (only works if sent from the PC)':'Elmentve (csak a gépről küldve érvényes)'; }); };
 });
