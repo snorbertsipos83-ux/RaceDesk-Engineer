@@ -33,8 +33,9 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from rf2_structs import rF2MappedBufferVersionBlock, rF2Scoring, rF2Telemetry
+from mernok import Mernok
 
-VERZIO = "1.3"
+VERZIO = "1.4"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -55,7 +56,9 @@ def adatmappa():
 
 def beallitasok():
     ut = os.path.join(adatmappa(), "beallitasok.json")
-    alap = {"port": ALAP_PORT, "boxveszteseg_mp": 32, "frissites_hz": 10}
+    alap = {"port": ALAP_PORT, "boxveszteseg_mp": 32, "frissites_hz": 10, "nyelv": "hu",
+            "anthropic_api_kulcs": "", "mernok_hang": True, "mernok_modell_radio": "claude-haiku-5-5",
+            "mernok_modell_elemzes": "claude-sonnet-5-5", "szektor_zaszlo_sorrend": "rf2"}
     try:
         with open(ut, encoding="utf-8") as f:
             alap.update(json.load(f))
@@ -63,6 +66,14 @@ def beallitasok():
         with open(ut, "w", encoding="utf-8") as f:
             json.dump(alap, f, indent=2, ensure_ascii=False)
     return alap
+
+
+def beallitas_ment(beall):
+    try:
+        with open(os.path.join(adatmappa(), "beallitasok.json"), "w", encoding="utf-8") as f:
+            json.dump(beall, f, indent=2, ensure_ascii=False)
+    except OSError:
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -531,6 +542,8 @@ class Feldolgozo:
             "cars": autok, "trackLen": hossz, "pitLoss": float(self.beall.get("boxveszteseg_mp", 32)),
             "sectors": [s for s in self.szektorhatar if s],
             "me": en or None,
+            "_extra": {"phase": si.mGamePhase, "sectorFlags": [int(si.mSectorFlag[i]) for i in range(3)],
+                       "blue": bool(jv.mFlag == 6), "session": si.mSession},
         }
         kesz = False
         if not self.palya and len(self.racs) >= 0.6 * nracs:
@@ -741,6 +754,29 @@ class Kezelo(BaseHTTPRequestHandler):
             return self._kuld(204, "image/x-icon", b"")
         self._kuld(404, "text/plain", b"nincs ilyen")
 
+    def do_POST(self):
+        ut = self.path.split("?", 1)[0]
+        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            adat = json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n else {}
+        except ValueError:
+            adat = {}
+        if ut == "/mernok/elemzes" and MERNOK is not None:
+            ok = MERNOK.kiertekeles_kerese("kérés")
+            return self._kuld(200, "application/json", json.dumps({"ok": ok, "err": MERNOK.kiertekeles.get("err")}).encode())
+        if ut == "/beallitas" and MERNOK is not None:
+            b = MERNOK.beall
+            if adat.get("nyelv") in ("hu", "en"):
+                b["nyelv"] = adat["nyelv"]
+            if "mernok_hang" in adat:
+                b["mernok_hang"] = bool(adat["mernok_hang"])
+            # API-kulcsot csak erről a gépről lehet beállítani
+            if "anthropic_api_kulcs" in adat and self.client_address[0] in (["127.0.0.1"] + helyi_ipk()):
+                b["anthropic_api_kulcs"] = str(adat["anthropic_api_kulcs"]).strip()
+            beallitas_ment(b)
+            return self._kuld(200, "application/json", json.dumps({"ok": True}).encode())
+        self._kuld(404, "text/plain", b"nincs ilyen")
+
     def _websocket(self):
         kulcs = self.headers.get("Sec-WebSocket-Key", "")
         valasz = base64.b64encode(hashlib.sha1((kulcs + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
@@ -788,6 +824,9 @@ def helyi_ipk():
 # ---------------------------------------------------------------------------
 # Fő ciklus
 # ---------------------------------------------------------------------------
+MERNOK = None
+
+
 def fo_ciklus(mem, fd, hz):
     lepes = 1.0 / hz
     i = 0
@@ -805,6 +844,17 @@ def fo_ciklus(mem, fd, hz):
             try:
                 kuld = (i % max(1, hz // 2) == 0)
                 uzenet = fd.feldolgoz(sc, tel, kuld) if sc is not None else {"waiting": "Nincs futamadat."}
+                extra = uzenet.pop("_extra", None)
+                if MERNOK is not None and extra is not None and "waiting" not in uzenet:
+                    teljes_allapot = getattr(MERNOK, "utolso_allapot", None) or {}
+                    teljes_allapot.update({k: v for k, v in uzenet.items()})
+                    MERNOK.utolso_allapot = teljes_allapot
+                    try:
+                        MERNOK.lepes(teljes_allapot, extra)
+                    except Exception as e:  # a mérnök hibája soha ne állítsa le az adatküldést
+                        MERNOK.llm_allapot = f"szabály-hiba: {e}"[:120]
+                if MERNOK is not None:
+                    uzenet["engineer"] = MERNOK.allapot()
                 if "waiting" not in uzenet and kuld:
                     teljes = json.dumps(uzenet, separators=(",", ":"))
                     with ALLAPOT.lock:
@@ -841,6 +891,8 @@ def main():
     else:
         raise SystemExit("A játék adatai csak Windowson érhetők el. Kipróbáláshoz: --demo")
     fd = Feldolgozo(beall)
+    global MERNOK
+    MERNOK = Mernok(beall, adatmappa())
     if not args.demo:
         threading.Thread(target=rest_szal, args=(fd,), daemon=True).start()
     threading.Thread(target=fo_ciklus, args=(mem, fd, int(beall.get("frissites_hz", 10))), daemon=True).start()

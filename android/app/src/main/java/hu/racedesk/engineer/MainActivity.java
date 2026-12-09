@@ -12,6 +12,8 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.speech.tts.TextToSpeech;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -32,6 +34,7 @@ import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -54,6 +57,21 @@ public class MainActivity extends Activity {
     private EditText ipField;
     private volatile boolean searching = false;
     private String currentHost = null;
+    private TextToSpeech tts;
+    private volatile boolean ttsReady = false;
+
+    /** A weboldal ezen keresztül olvastatja fel a mérnök rádióüzeneteit (Android szövegfelolvasó). */
+    public class TtsBridge {
+        @JavascriptInterface
+        public void speak(String text, String lang) {
+            if (!ttsReady || text == null) return;
+            ui.post(() -> {
+                Locale loc = (lang != null && lang.startsWith("en")) ? Locale.UK : new Locale("hu", "HU");
+                if (tts.isLanguageAvailable(loc) >= TextToSpeech.LANG_AVAILABLE) tts.setLanguage(loc);
+                tts.speak(text, TextToSpeech.QUEUE_ADD, null, "rd" + System.nanoTime());
+            });
+        }
+    }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -79,6 +97,8 @@ public class MainActivity extends Activity {
                 }
             }
         });
+        tts = new TextToSpeech(this, st -> ttsReady = (st == TextToSpeech.SUCCESS));
+        web.addJavascriptInterface(new TtsBridge(), "RaceDeskTTS");
         web.setVisibility(View.GONE);
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -286,6 +306,12 @@ public class MainActivity extends Activity {
             }
         }
         return super.dispatchKeyEvent(e);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (tts != null) tts.shutdown();
+        super.onDestroy();
     }
 
     @Override

@@ -129,6 +129,30 @@ tr.sel td{background:rgba(255,255,255,.10)!important;box-shadow:inset 0 2px 0 #f
 .tree .r{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #141a21;padding:2px 0;break-inside:avoid}
 .tree .r span{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .tree .r b{font-weight:600;white-space:nowrap}
 .tree .empty{color:var(--dim);column-span:all;padding:20px 0;font-size:17px;line-height:1.5}
+/* 6. MÉRNÖK */
+#p6{grid-template-columns:1fr 1fr}
+#p6r{display:grid;grid-template-rows:auto 1fr;gap:8px;min-height:0}
+#radioLog{padding:4px 12px;overflow:auto;height:calc(100% - 32px)}
+.rmsg{display:grid;grid-template-columns:70px 1fr;gap:12px;padding:9px 0;border-bottom:1px solid #141a21;font-size:21px;line-height:1.3}
+.rmsg .t{color:var(--dim);font-size:15px;padding-top:4px}
+.rmsg.flag{color:var(--yellow)} .rmsg.blue{color:#7fb6ff} .rmsg.engineer{color:#fff} .rmsg.pb{color:var(--green)} .rmsg.fuel{color:var(--orange)}
+.rmsg.engineer .t::after{content:' AI';color:var(--me);font-weight:700}
+#engCtl{padding-bottom:10px}
+#engStatus{padding:2px 12px 8px;font-size:16px;color:var(--dim);line-height:1.5}
+#engStatus b{color:var(--txt)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;padding:0 12px}
+.btns button,#keyRow button{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:10px 16px;font:inherit;font-size:17px;font-weight:700;cursor:pointer}
+.btns button:focus,#keyRow button:focus{outline:3px solid var(--me)}
+.btns button.prim{background:var(--me);color:#001;border-color:var(--me)}
+#keyRow{display:flex;gap:8px;padding:10px 12px 0}
+#keyRow input{flex:1;background:#0a0d11;color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:10px;font:inherit;font-size:16px}
+.deb{padding:6px 16px;overflow:auto;height:calc(100% - 32px);font-size:18px;line-height:1.5}
+.deb h4{color:var(--me);margin:12px 0 4px;font-size:18px;letter-spacing:1px}
+.deb li{margin-left:20px}
+#radioBan{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);max-width:1500px;background:rgba(10,14,18,.96);border:2px solid var(--me);border-radius:8px;padding:14px 26px;font-size:30px;font-weight:700;color:#fff;display:none;z-index:20;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+#radioBan .k{font-size:14px;letter-spacing:2px;color:var(--me);display:block;margin-bottom:2px}
+body.portrait #p6{grid-template-columns:1fr;grid-template-rows:760px 1fr}
+body.portrait #radioBan{font-size:34px;max-width:1000px;width:1000px}
 /* 5. GARÁZS */
 #p5{grid-template-columns:820px 1fr}
 #garGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:4px 12px}
@@ -169,7 +193,7 @@ body.portrait #help{display:none}
     <div class="blk"><span class="lbl">Levegő / Pálya</span><span class="val" id="hTemp">–</span></div>
     <div class="blk" id="flag"><span class="lbl" style="color:#06140a">Zászló</span><span class="val" id="hFlag" style="color:#06140a">–</span></div>
     <div class="grow"></div>
-    <div id="tabs"><div data-p="0"><span>1</span>VERSENY</div><div data-p="1"><span>2</span>TELEMETRIA</div><div data-p="2"><span>3</span>AUTÓ</div><div data-p="3"><span>4</span>IDŐJÁRÁS</div><div data-p="4"><span>5</span>GARÁZS</div></div>
+    <div id="tabs"><div data-p="0"><span>1</span>VERSENY</div><div data-p="1"><span>2</span>TELEMETRIA</div><div data-p="2"><span>3</span>AUTÓ</div><div data-p="3"><span>4</span>IDŐJÁRÁS</div><div data-p="4"><span>5</span>GARÁZS</div><div data-p="5"><span>6</span>MÉRNÖK</div></div>
     <div class="blk"><span class="conn" id="hConn"><span class="dot"></span>DEMÓ</span><span class="val" id="hClock" style="font-size:20px">–</span></div>
   </div>
 
@@ -249,7 +273,21 @@ body.portrait #help{display:none}
     </div>
     <div class="panel"><div class="ptitle">Autóbeállítás (LMU garázs) · ▲▼ görgetés · <b id="garSrc"></b></div><div id="garBody" class="tree"></div></div>
   </div>
+
+  <!-- 6. MÉRNÖK -->
+  <div class="page" id="p6">
+    <div class="panel"><div class="ptitle">Rádió · versenymérnök</div><div id="radioLog"></div></div>
+    <div id="p6r">
+      <div class="panel" id="engCtl"><div class="ptitle">Versenymérnök · beállítások</div>
+        <div id="engStatus">–</div>
+        <div class="btns"><button id="bDeb" class="prim">Kiértékelés most (OK)</button><button id="bLang">Nyelv: magyar</button><button id="bVoice">Hang ezen az eszközön: BE</button><button id="bVoiceTest">Hangpróba</button></div>
+        <div id="keyRow"><input id="keyIn" type="password" autocomplete="off" placeholder="Anthropic API-kulcs (csak a gépről menthető)"><button id="bKey">Kulcs mentése</button></div>
+      </div>
+      <div class="panel"><div class="ptitle">Kiértékelés · ▲▼ görgetés</div><div id="debrief" class="deb"></div></div>
+    </div>
+  </div>
 </div>
+<div id="radioBan"><span class="k">RÁDIÓ · MÉRNÖK</span><span id="radioTxt"></span></div>
 <div id="wait">Várakozás a Le Mans Ultimate adataira…<small id="waitSub"></small></div>
 <div id="help">◀ ▶ lapozás</div>
 
@@ -794,9 +832,79 @@ function drawGarage(st){
   $('garBody').innerHTML = treeHtml(g&&g.data, 'Az autó teljes beállítását (szárnyak, rugók, csillapítók, stabilizátorok stb.) az LMU helyi REST API-ja adja, ami csak akkor érhető el, ha a játék fut. Ha itt semmi nem jelenik meg játék közben, szólj, és a formátumhoz igazítom.');
 }
 
+// ---------- 6. oldal: mérnök + rádió + hang ----------
+let lastRadioId=null, banTimer=null;
+const voiceOn=()=>{ try{ return localStorage.getItem('rdVoice')!=='0'; }catch(e){ return true; } };
+function speak(text, lang){
+  if(!voiceOn()) return;
+  const l = lang==='en' ? 'en-GB' : 'hu-HU';
+  try{ if(window.RaceDeskTTS){ RaceDeskTTS.speak(text, l); return; } }catch(e){}
+  try{ if(window.speechSynthesis){ const u=new SpeechSynthesisUtterance(text); u.lang=l; u.rate=1.08;
+      const v=speechSynthesis.getVoices().find(v=>v.lang&&v.lang.toLowerCase().startsWith(l.slice(0,2))); if(v) u.voice=v; speechSynthesis.speak(u); } }catch(e){}
+}
+function radioCheck(st){
+  const eng=st.engineer; if(!eng||!eng.radio) return;
+  if(eng.lang && eng.lang!==curLang) applyLang(eng.lang);
+  const ids=eng.radio.map(m=>m.id); const maxId=ids.length?Math.max(...ids):0;
+  if(lastRadioId===null){ lastRadioId=maxId; return; }       // a régi üzeneteket nem mondjuk be újra
+  const uj=eng.radio.filter(m=>m.id>lastRadioId); if(!uj.length) return; lastRadioId=maxId;
+  const m=uj[uj.length-1]; $('radioTxt').textContent=m.text; $('radioBan').style.display='block';
+  clearTimeout(banTimer); banTimer=setTimeout(()=>$('radioBan').style.display='none', 7000);
+  if(eng.voice!==false) uj.slice(-2).forEach(x=>speak(x.text, x.lang||eng.lang));
+}
+function mdLite(t){ const esc=t.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  return esc.split(/\n/).map(l=>{ const b=l.replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');
+    if(/^#+\s/.test(l)) return '<h4>'+b.replace(/^#+\s*/,'')+'</h4>'; if(/^\s*[-*•]\s/.test(l)) return '<li>'+b.replace(/^\s*[-*•]\s/,'')+'</li>';
+    if(/^\s*\d+[.)]\s/.test(l)) return '<h4>'+b+'</h4>'; return l.trim()?'<p>'+b+'</p>':''; }).join(''); }
+function drawEngineer(st){
+  const eng=st.engineer||{}; const L=TR[curLang]||{};
+  $('radioLog').innerHTML=(eng.radio||[]).slice().reverse().map(m=>`<div class="rmsg ${m.kind}"><span class="t">${new Date(m.t*1000).toTimeString().slice(0,5)}</span><span>${m.text.replace(/</g,'&lt;')}</span></div>`).join('') || `<div class="small" style="padding:20px 0">${curLang==='en'?'No radio messages yet.':'Még nincs rádióüzenet.'}</div>`;
+  const en=curLang==='en';
+  $('engStatus').innerHTML = (en?'Rule-based radio (flags, blue flag, fuel, gaps): <b>active</b><br>':'Szabály alapú rádió (zászlók, kék zászló, üzemanyag, hátrányok): <b>működik</b><br>') +
+    (eng.hasKey ? (en?'AI engineer (Claude): <b>active</b>':'AI-mérnök (Claude): <b>működik</b>') + (eng.llm&&eng.llm!=='ok'?` · <span style="color:var(--red)">${eng.llm}</span>`:'')
+                : (en?'AI engineer: <b style="color:var(--yellow)">no API key</b> – enter it below on the PC':'AI-mérnök: <b style="color:var(--yellow)">nincs API-kulcs</b> – írd be lent, a gépen')) +
+    '<br>' + (en?'Knowledge base: ':'Tudásbázis: ') + (eng.kb? `<b>${Math.round(eng.kb/1000)} k ${en?'characters':'karakter'}</b>` : `<b style="color:var(--yellow)">${en?'missing':'hiányzik'}</b>`);
+  $('bLang').textContent = en?'Language: English':'Nyelv: magyar';
+  $('bVoice').textContent = (en?'Voice on this device: ':'Hang ezen az eszközön: ')+(voiceOn()?(en?'ON':'BE'):(en?'OFF':'KI'));
+  $('bDeb').textContent = en?'Debrief now (OK)':'Kiértékelés most (OK)';
+  $('bVoiceTest').textContent = en?'Voice test':'Hangpróba';
+  const d=eng.debrief||{};
+  $('debrief').innerHTML = d.busy ? `<p>${en?'Analysing… (10–30 s)':'Elemzés folyamatban… (10–30 mp)'}</p>`
+    : d.err==='nokey' ? `<p>${en?'The detailed debrief needs an Anthropic API key.':'A részletes kiértékeléshez Anthropic API-kulcs kell.'}</p>`
+    : d.err ? `<p style="color:var(--red)">${d.err}</p>` : d.text ? mdLite(d.text) : `<p class="small">${en?'Press OK (or the button) for a debrief. It is also made automatically when you pit in practice and at the chequered flag.':'Nyomd meg az OK-t (vagy a gombot) a kiértékeléshez. Edzésen kiálláskor és leintéskor magától is elkészül.'}</p>`;
+}
+function post(url, body){ return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}).then(r=>r.json()).catch(()=>({})); }
+function kerKiertekeles(){ post('/mernok/elemzes'); }
+document.addEventListener('DOMContentLoaded',()=>{
+  $('bDeb').onclick=kerKiertekeles;
+  $('bLang').onclick=()=>post('/beallitas',{nyelv:curLang==='en'?'hu':'en'});
+  $('bVoice').onclick=()=>{ try{ localStorage.setItem('rdVoice', voiceOn()?'0':'1'); }catch(e){} tick(); };
+  $('bVoiceTest').onclick=()=>speak(curLang==='en'?'Radio check. Loud and clear.':'Rádiópróba. Tisztán hallak.', curLang);
+  $('bKey').onclick=()=>{ const v=$('keyIn').value.trim(); if(v) post('/beallitas',{anthropic_api_kulcs:v}).then(()=>{ $('keyIn').value=''; $('keyIn').placeholder=curLang==='en'?'Saved (only works if sent from the PC)':'Elmentve (csak a gépről küldve érvényes)'; }); };
+});
+
+// ---------- nyelv: a felület állandó feliratai ----------
+let curLang='hu';
+const TR={en:{'VERSENY':'RACE','TELEMETRIA':'TELEMETRY','AUTÓ':'CAR','IDŐJÁRÁS':'WEATHER','GARÁZS':'GARAGE','MÉRNÖK':'ENGINEER',
+ 'Szakasz':'Session','Hátralévő idő':'Time left','Pálya':'Track','Levegő / Pálya':'Air / Track','Zászló':'Flag',
+ 'POZ':'POS','VERSENYZŐ':'DRIVER','KÖR':'LAP','HÁTRÁNY':'GAP','ELŐTTE':'INT','UTOLSÓ':'LAST','LEGJOBB':'BEST',
+ 'Stratégia · boxablak':'Strategy · pit window','Üzemanyag elég':'Fuel lasts','Hátralévő körök':'Laps left','Még szükséges kiállás':'Stops needed','Gumik a stintben':'Tyres in stint','BOXABLAK (KÖR)':'PIT WINDOW (LAP)',
+ 'Kanyarszegmensek – aktuális vs. legjobb kör':'Corner segments – current vs. best lap','SZEGMENS':'SEGMENT','MOST':'NOW','KÜLÖNBSÉG':'DELTA','MIN. SEB.':'MIN. SPD',
+ 'Gumik és fékek':'Tyres & brakes','Rendszerek':'Systems','Köri összesítő':'Lap summary','KÖRIDŐ':'LAP TIME','DELTA':'DELTA','ÜZEMANYAG':'FUEL','GUMI Ø':'TYRE Ø','ÁLLAPOT':'CONDITION',
+ 'Időjárás-terv (LMU) · ▲▼ görgetés':'Weather plan (LMU) · ▲▼ scroll','Élő mechanikai adatok · ':'Live mechanical data · ','KERÉK':'WHEEL','BAL ELSŐ':'FRONT LEFT','JOBB ELSŐ':'FRONT RIGHT','BAL HÁTSÓ':'REAR LEFT','JOBB HÁTSÓ':'REAR RIGHT',
+ 'Rádió · versenymérnök':'Radio · race engineer','Versenymérnök · beállítások':'Race engineer · settings','Kiértékelés · ▲▼ görgetés':'Debrief · ▲▼ scroll','RÁDIÓ · MÉRNÖK':'RADIO · ENGINEER',
+ '◀ ▶ lapozás':'◀ ▶ pages','Kulcs mentése':'Save key'}};
+const ORIG=new Map();
+function applyLang(l){ curLang=l; const dict=TR[l]||{};
+  const nodes=[]; const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,null); let n; while((n=w.nextNode())) nodes.push(n);
+  for(const t of nodes){ if(t.parentElement&&t.parentElement.closest('#tbody,#radioLog,#debrief,#events,#garBody,#wxRest,script,style')) continue;
+    if(!ORIG.has(t)) ORIG.set(t,t.nodeValue); const o=ORIG.get(t), k=o.trim(); if(!k) continue;
+    t.nodeValue = (l!=='hu' && dict[k]) ? o.replace(k,dict[k]) : o; }
+  document.documentElement.lang=l; }
+
 // ---------- lapozás (távirányító D-pad: bal/jobb, vagy 1-2-3) ----------
 let page=0;
-const NP=5;
+const NP=6;
 function setPage(p){ page=((p%NP)+NP)%NP; document.querySelectorAll('.page').forEach((el,i)=>el.classList.toggle('on',i===page));
   document.querySelectorAll('#tabs div').forEach((el,i)=>el.classList.toggle('on',i===page)); try{localStorage.setItem('pwPage',page);}catch(e){} tick(); }
 document.addEventListener('keydown',e=>{ const k=e.key;
@@ -804,13 +912,14 @@ document.addEventListener('keydown',e=>{ const k=e.key;
   else if(k==='ArrowLeft'||k==='MediaRewind'||k==='PageUp') { setPage(page-1); e.preventDefault(); }
   else if(k==='ArrowDown') { vert(1); e.preventDefault(); }
   else if(k==='ArrowUp') { vert(-1); e.preventDefault(); }
-  else if(k>='1'&&k<='5') setPage(+k-1); });
+  else if(k>='1'&&k<='6') setPage(+k-1);
+  else if((k==='Enter'||k===' ') && page===5) { e.preventDefault(); kerKiertekeles(); } });
 // ▲▼: a Verseny oldalon versenyzőt jelöl ki, a Garázs / Időjárás oldalon görget
 let selId=null, lastSt=null;
 function vert(d){
   if(page===0 && lastSt){ const cars=[...lastSt.cars].sort((a,b)=>a.pos-b.pos); let i=cars.findIndex(c=>c.id===selId); if(i<0) i=cars.findIndex(c=>c.me);
     i=Math.max(0,Math.min(cars.length-1,i+d)); selId=cars[i].id; tick(); }
-  else { const el=page===4?$('garBody'):(page===3?$('wxRest'):null); if(el) el.scrollTop+=d*220; } }
+  else { const el=page===4?$('garBody'):(page===3?$('wxRest'):(page===5?$('debrief'):null)); if(el) el.scrollTop+=d*220; } }
 window.pitwallSel = d => vert(d);
 document.addEventListener('click',e=>{ const tr=e.target.closest&&e.target.closest('#tbody tr[data-id]'); if(tr){ selId=+tr.dataset.id; tick(); } });
 window.pitwallKey = d => setPage(page+d); // az Android alkalmazás is hívhatja
@@ -818,12 +927,14 @@ window.pitwallKey = d => setPage(page+d); // az Android alkalmazás is hívhatja
 function render(st){
   lastSt=st;
   process(st);
+  radioCheck(st);
   drawHdr(st);
   if(page===0){ const S=strategy(st); drawTower(st,S&&S.rejoin); drawGap(st); drawStrategy(st,S); drawEvents(st); }
   else if(page===1){ const segs=segments(st); drawTele(st,segs); const [g,W,Hh]=cv('mapC');
     drawTrack(g,W,Hh,st,{segs, gainLoss:true, corners:segs, onlyMe:true, pedal:st.lapTrace||[], pedalRef:st.bestTrace||[]}); drawSegTable(segs); }
   else if(page===3){ drawWeather(st); }
   else if(page===4){ drawGarage(st); }
+  else if(page===5){ drawEngineer(st); }
   else if(page===2){ drawCar(st); drawStint(st); drawLapTable(st); }
 }
 
