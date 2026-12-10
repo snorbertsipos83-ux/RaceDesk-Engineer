@@ -883,8 +883,8 @@ function wxFelhoKep(c, eso){ const kulcs=Math.round(c*20)+'_'+Math.round(eso*5);
   g1.putImageData(d1,0,0); g2.putImageData(d2,0,0); WX_FEDES[kulcs]={felho:cv1, arnyek:cv2}; return WX_FEDES[kulcs]; }
 let wxAlap=(()=>{ try{ return localStorage.getItem('rdWxAlap')||'terkep'; }catch(e){ return 'terkep'; } })();   // 'terkep' (F1-radar) vagy 'muhold'
 let wxZoom=1;   // 1 = a pálya kitölti a térképet; nagyobb = kicsinyítés (távolabbra látunk)
-let WX_ZMAX=24;
-function wxZoomAll(d){ wxZoom = d===0 ? 1 : Math.max(0.35, Math.min(WX_ZMAX, wxZoom*(d>0?1.6:1/1.6))); if(page===3) tick(); }
+let WX_ZMAX=24, WX_ZMIN=0.35;
+function wxZoomAll(d){ wxZoom = d===0 ? 1 : Math.max(WX_ZMIN, Math.min(WX_ZMAX, wxZoom*(d>0?1.6:1/1.6))); if(page===3) tick(); }
 // radarszínek: gyenge (zöld) → sárga → narancs → piros → bíbor
 function radarSzin(v){ const t=Math.max(0,Math.min(1,v)); const P=[[150,205,255],[60,130,255],[30,70,230],[40,190,80],[245,225,40],[240,60,40]];
   const f=t*(P.length-1), i=Math.min(P.length-2,Math.floor(f)), u=f-i; return P[i].map((a,k)=>Math.round(a+(P[i+1][k]-a)*u)).join(','); }
@@ -912,8 +912,8 @@ function drawWxMap(st, felho, eso, szelKmh, szelIrany){
   const en=tr.map(EN); const es=en.map(p=>p[0]), ns=en.map(p=>p[1]);
   const e0=(Math.min(...es)+Math.max(...es))/2, n0=(Math.min(...ns)+Math.max(...ns))/2;
   const sc0=Math.min((W-40)/((Math.max(...es)-Math.min(...es))||1),(Hh-40)/((Math.max(...ns)-Math.min(...ns))||1));
-  WX_ZMAX=Math.max(1,20000*sc0/(Math.min(W,Hh)/2)); if(wxZoom>WX_ZMAX) wxZoom=WX_ZMAX;   // legfeljebb 20 km sugarú kép
-  const sc=sc0/wxZoom;
+  WX_ZMAX=Math.max(1,20000*sc0/Math.max(W,Hh)); WX_ZMIN=Math.min(1,500*sc0/Math.max(W,Hh)); wxZoom=Math.max(WX_ZMIN,Math.min(WX_ZMAX,wxZoom));   // nagyítás: teljes kép 500 m … 20 km   // a teljes kép legfeljebb 20 km (a hosszabb oldala)
+  const sc=sc0/wxZoom; window.WX_LATOTT=Math.round(Math.max(W,Hh)/sc);   // a teljes kép kiterjedése (m)
   const S=q=>[W/2+(q[0]-e0)*sc, Hh/2-(q[1]-n0)*sc];
   if(fit){
     const lat0=fit.lat0, lon0=fit.lon0, kx=111320*Math.cos(lat0*Math.PI/180), ky=110540, dpr=window.devicePixelRatio||1;
