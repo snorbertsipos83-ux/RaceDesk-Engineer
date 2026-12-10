@@ -38,7 +38,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "2.3"
+VERZIO = "2.4"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -885,10 +885,11 @@ class Kezelo(BaseHTTPRequestHandler):
                 return self._kuld(503, "text/plain", b"nincs hang")
             with open(fajl, "rb") as f:
                 return self._kuld(200, "audio/mpeg", f.read())
-        if ut.startswith("/muhold/") and MUHOLD is not None:
+        if (ut.startswith("/muhold/") or ut.startswith("/terkep/")) and MUHOLD is not None:
             try:
+                fajta = "terkep" if ut.startswith("/terkep/") else "muhold"
                 z, x, y = (int(v) for v in ut[len("/muhold/"):].replace(".jpg", "").split("/"))
-                adat = MUHOLD.csempe(z, x, y)
+                adat = MUHOLD.csempe(z, x, y, fajta)
             except Exception:
                 adat = None
             if not adat:
@@ -1047,6 +1048,7 @@ def fo_ciklus(mem, fd, hz):
                         MERNOK.llm_allapot = f"szabály-hiba: {e}"[:120]
                 if MERNOK is not None:
                     uzenet["engineer"] = MERNOK.allapot()
+                    uzenet["ver"] = VERZIO
                     if HANG is not None:
                         uzenet["engineer"].update(HANG.allapot())
                 if "waiting" not in uzenet and kuld:

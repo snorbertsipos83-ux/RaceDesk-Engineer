@@ -18,6 +18,7 @@ import urllib.request
 
 OVERPASS = os.environ.get("RACEDESK_OVERPASS", "https://overpass-api.de/api/interpreter")
 CSEMPE = os.environ.get("RACEDESK_TILES", "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}")
+TERKEP = os.environ.get("RACEDESK_MAP_TILES", "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}")
 UA = {"User-Agent": "RaceDesk-Engineer/2 (sim racing pit wall)"}
 
 # pályák közelítő középpontja (lat, lon, keresési sugár m)
@@ -207,15 +208,15 @@ class Muhold:
         finally:
             self.fut = False
 
-    def csempe(self, z, x, y):
-        """Esri műholdcsempe (gyorsítótárból vagy letöltve)."""
-        if not (10 <= z <= 19):
+    def csempe(self, z, x, y, fajta="muhold"):
+        """Esri csempe: műholdkép vagy domborzati térkép (gyorsítótárból vagy letöltve)."""
+        if not (6 <= z <= 19):
             return None
-        ut = os.path.join(self.csempe_mappa, f"{z}_{x}_{y}.jpg")
+        ut = os.path.join(self.csempe_mappa, f"{'t' if fajta == 'terkep' else ''}{z}_{x}_{y}.jpg")
         if os.path.exists(ut):
             with open(ut, "rb") as f:
                 return f.read()
-        req = urllib.request.Request(CSEMPE.format(z=z, x=x, y=y), headers=UA)
+        req = urllib.request.Request((TERKEP if fajta == "terkep" else CSEMPE).format(z=z, x=x, y=y), headers=UA)
         with urllib.request.urlopen(req, timeout=15) as v:
             adat = v.read()
         if len(adat) > 200:
