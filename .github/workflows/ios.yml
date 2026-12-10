@@ -43,6 +43,9 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/RaceDeskEngineer.app Payload/
+          # ad-hoc aláírás a HealthKit-jogosultsággal, hogy a Sideloadly átvegye (Apple Watch pulzus)
+          codesign -f -s - --entitlements RaceDeskEngineer/RaceDeskEngineer.entitlements Payload/RaceDeskEngineer.app
+          codesign -d --entitlements - Payload/RaceDeskEngineer.app || true
           zip -qry ../RaceDesk-Engineer.ipa Payload
       - uses: actions/upload-artifact@v4
         with:

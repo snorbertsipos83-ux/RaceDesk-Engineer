@@ -67,6 +67,7 @@ final class Finder: ObservableObject {
         UserDefaults.standard.set(ip, forKey: "host")
         manual = ip
         host = ip
+        Pulzus.shared.host = ip   // Apple Watch pulzus küldése a gépre
     }
 
     func lost() {

@@ -355,7 +355,8 @@ class Mernok:
                            "gumi_hok_BE_JE_BH_JH": [t.get("temps") for t in tyres],
                            "karkasz": [t.get("carcass") for t in tyres], "kopas": [t.get("wear") for t in tyres],
                            "nyomas": [t.get("press") for t in tyres], "fek": [t.get("brake") for t in tyres],
-                           "hely": me_car["pos"], "box": bool(me_car.get("inPit"))})
+                           "hely": me_car["pos"], "box": bool(me_car.get("inPit")),
+                           "pulzus": (st.get("hr") or {}).get("bpm")})
         self.korok = self.korok[-80:]
         ses = st["session"]
         self.naplo.kor(dict(self.korok[-1], datum=time.strftime("%H:%M:%S")), setup_kivonat(st.get("garageRest")),
@@ -431,6 +432,7 @@ class Mernok:
             "fogyasztas_L_kor": round(me.get("fuelPerLap"), 2) if (me.get("fuelPerLap") or 0) > 0 else "még nincs mérve",
             "virt_energia": me.get("ve") if (me.get("ve") or -1) >= 0 else "ebben az autóban nincs", "korulotted": szomszed, "utolso_korok": self.korok[-8 if reszletes else -4:],
             "eddigi_radio": [m["text"] for m in self.uzenetek[-6:]],
+            "pilota_pulzus_bpm": (st.get("hr") or {}).get("bpm") or "nincs mérés (Apple Watch nincs csatlakoztatva)",
         }
         if reszletes:
             o["korok_mind"] = self.korok[-40:]
@@ -551,7 +553,9 @@ class Mernok:
                           "5) Összevetés a korábbi alkalmakkal ugyanezen a pályán (ha a 'korabbi_alkalmak_ezen_a_palyan' tartalmaz adatot): "
                           "javult vagy romlott a tempó, mi változott a setupban és az időjárásban, mi vált be "
                           "6) Terv a következő futásra. Tömören, pontokba szedve, legfeljebb kb. 350 szóban, a végén egy rövid lezáró mondattal. "
-                          "A setup-javaslatoknál a 'setup' részben kapott jelenlegi értékekből indulj ki.")
+                          "A setup-javaslatoknál a 'setup' részben kapott jelenlegi értékekből indulj ki. "
+                          "Ha van pulzusadat ('pilota_pulzus_bpm', a körökben 'pulzus'), egy-két mondatban értékeld a pilóta terhelését: "
+                          "hol emelkedett meg (pl. forgalom, hibák után), és ha kell, adj tanácsot a nyugodt légzésre és a ritmusra.")
                     v = self._api(self.beall.get("mernok_modell_elemzes", "claude-sonnet-5-5"), self._rendszer(), uz, 8000, folytatas=2)
                     self.kiertekeles.update({"text": v, "t": time.time(), "busy": False, "err": ""})
                     self.naplo.kiertekeles(v)

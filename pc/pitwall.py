@@ -38,7 +38,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "2.9"
+VERZIO = "3.0"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -85,6 +85,16 @@ def beallitas_ment(beall):
 VB = ctypes.sizeof(rF2MappedBufferVersionBlock)
 PUFFEREK = {"telemetria": ("$rFactor2SMMP_Telemetry$", rF2Telemetry),
             "allas": ("$rFactor2SMMP_Scoring$", rF2Scoring)}
+
+
+PULZUS = {"bpm": None, "t": 0.0, "forras": ""}
+
+
+def pulzus_allapot():
+    """Az Apple Watch pulzusa (az iPhone-os app küldi); 90 mp-nél régebbi mérést nem mutatunk."""
+    if PULZUS["bpm"] and time.time() - PULZUS["t"] < 90:
+        return {"bpm": PULZUS["bpm"], "kor": round(time.time() - PULZUS["t"])}
+    return None
 
 
 def autokep_fajl():
@@ -977,6 +987,16 @@ class Kezelo(BaseHTTPRequestHandler):
             adat = json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n else {}
         except ValueError:
             adat = {}
+        if ut == "/pulzus":
+            # az iPhone-os app küldi az Apple Watch pulzusát: {"bpm": 92, "kor": 3} (kor = a mérés óta eltelt mp)
+            try:
+                bpm = int(round(float(adat.get("bpm"))))
+                kor = max(0.0, min(600.0, float(adat.get("kor", 0))))
+            except (TypeError, ValueError):
+                return self._kuld(400, "application/json", b'{"ok":false}')
+            if 25 <= bpm <= 240:
+                PULZUS.update(bpm=bpm, t=time.time() - kor, forras=str(adat.get("forras", "Apple Watch"))[:40])
+            return self._kuld(200, "application/json", b'{"ok":true}')
         if ut == "/telemetria/ment" and self._helyi():
             # a legjobb kör telemetriája CSV-be és JSON-ba (csak a PC-ről): RaceDesk_adatok/telemetria
             fd = FD
@@ -1137,6 +1157,7 @@ def fo_ciklus(mem, fd, hz):
                 uzenet = fd.feldolgoz(sc, tel, kuld) if sc is not None else {"waiting": "Nincs futamadat."}
                 extra = uzenet.pop("_extra", None)
                 if MERNOK is not None and extra is not None and "waiting" not in uzenet:
+                    uzenet["hr"] = pulzus_allapot()
                     teljes_allapot = getattr(MERNOK, "utolso_allapot", None) or {}
                     teljes_allapot.update({k: v for k, v in uzenet.items()})
                     MERNOK.utolso_allapot = teljes_allapot
@@ -1149,6 +1170,7 @@ def fo_ciklus(mem, fd, hz):
                     uzenet["ver"] = VERZIO
                     if HANG is not None:
                         uzenet["engineer"].update(HANG.allapot())
+                uzenet["hr"] = pulzus_allapot()
                 if "waiting" not in uzenet and kuld:
                     teljes = json.dumps(uzenet, separators=(",", ":"))
                     with ALLAPOT.lock:
