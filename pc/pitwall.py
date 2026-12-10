@@ -38,7 +38,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "2.8"
+VERZIO = "2.9"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -977,6 +977,24 @@ class Kezelo(BaseHTTPRequestHandler):
             adat = json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n else {}
         except ValueError:
             adat = {}
+        if ut == "/telemetria/ment" and self._helyi():
+            # a legjobb kör telemetriája CSV-be és JSON-ba (csak a PC-ről): RaceDesk_adatok/telemetria
+            fd = FD
+            if fd is None or not fd.legjobb or not fd.legjobb.get("minta"):
+                return self._kuld(200, "application/json", json.dumps({"ok": False, "err": "nincs"}).encode())
+            mappa = os.path.join(adatmappa(), "telemetria")
+            os.makedirs(mappa, exist_ok=True)
+            ido = fd.legjobb["ido"]
+            nev = f"{time.strftime('%Y-%m-%d_%H%M')}_{re.sub(r'[^\w\-]+', '_', fd.kulcs or 'palya')[:60]}_{int(ido // 60)}-{ido % 60:06.3f}".replace(".", "_")
+            minta = fd.legjobb["minta"]
+            oszlopok = sorted({k for m in minta for k in m}, key=lambda k: (k != "d", k))
+            with open(os.path.join(mappa, nev + ".csv"), "w", encoding="utf-8", newline="") as f:
+                f.write(";".join(oszlopok) + "\n")
+                for m in minta:
+                    f.write(";".join("" if m.get(k) is None else str(m.get(k)) for k in oszlopok) + "\n")
+            with open(os.path.join(mappa, nev + ".json"), "w", encoding="utf-8") as f:
+                json.dump({"palya_auto": fd.kulcs, "korido_s": ido, "mentve": time.strftime("%Y-%m-%d %H:%M:%S"), "minta": minta}, f, ensure_ascii=False)
+            return self._kuld(200, "application/json", json.dumps({"ok": True, "fajl": nev + ".csv", "mappa": mappa}, ensure_ascii=False).encode())
         if ut == "/autokep" and self._helyi():
             # a sérülés-ábra háttere: felülnézeti autókép (csak erről a gépről tölthető fel)
             try:
@@ -1081,6 +1099,7 @@ def helyi_ipk():
 MERNOK = None
 HANG = None
 MUHOLD = None
+FD = None          # a futó Feldolgozo (a legjobb kör mentéséhez)
 
 
 def hang_elokeszit():
@@ -1165,7 +1184,8 @@ def main():
         mem = MegosztottMemoria()
     else:
         raise SystemExit("A játék adatai csak Windowson érhetők el. Kipróbáláshoz: --demo")
-    fd = Feldolgozo(beall)
+    global FD
+    fd = FD = Feldolgozo(beall)
     global MERNOK
     MERNOK = Mernok(beall, adatmappa())
     global HANG

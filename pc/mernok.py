@@ -19,6 +19,8 @@ import time
 import urllib.error
 import urllib.request
 
+from naplo import Naplo
+
 API_URL = "https://api.anthropic.com/v1/messages"
 OSZTALY_RANG = {"HY": 0, "P2": 1, "P3": 2, "GTE": 3, "GT3": 4}
 
@@ -144,6 +146,7 @@ class Mernok:
         self.mogotte_tav = {}       # autó id -> előző távolság mögöttem (közeledés)
         self.q = queue.Queue()
         self.kb = self._kb_betolt()
+        self.naplo = Naplo(adatmappa)   # dátum szerinti edzés- és futamnapló (RaceDesk_adatok/naplo)
         threading.Thread(target=self._llm_szal, daemon=True).start()
 
     # ---------------- beállítások ----------------
@@ -190,6 +193,8 @@ class Mernok:
         self.uzenetek.append(uz)
         self.kov_id += 1
         self.uzenetek = self.uzenetek[-60:]
+        if kind not in ("spot",):
+            self.naplo.radio(str(text))
 
     def allapot(self):
         return {"radio": self.uzenetek[-25:], "lang": self.nyelv, "hasKey": bool(self.api_kulcs()),
@@ -203,6 +208,8 @@ class Mernok:
         me_car = next((c for c in st["cars"] if c.get("me")), None)
         if not me_car:
             return
+        if self.naplo.szakasz(st["session"].get("track"), st["session"].get("name"), st["me"].get("carName")):
+            self.korok = []             # új szakasz (más pálya / szakasz / autó): tiszta lap
         e = self.elozo
         fazis, sz_flag, blue = extra.get("phase"), extra.get("sectorFlags", [0, 0, 0]), extra.get("blue", False)
         rend = self.beall.get("szektor_zaszlo_sorrend", "rf2")  # rf2: [0]=3. szektor, [1]=1., [2]=2.
@@ -342,7 +349,7 @@ class Mernok:
         utolso, legjobb = (me.get("lastLap", 0) if ervenyes else 0), me.get("best", 0)
         tyres = me.get("tyres") or []
         self.korok.append({"kor": kor if kor is not None else me["lap"] - 1,
-                           "ido": fmt_kor(utolso) if utolso > 0 else "érvénytelen / nincs idő",
+                           "ido": fmt_kor(utolso) if utolso > 0 else "érvénytelen / nincs idő", "ido_s": round(utolso, 3) if utolso > 0 else None,
                            "s1": round(me.get("lastS1", 0), 3) if ervenyes else None,
                            "s2": round(me.get("lastS2", 0), 3) if ervenyes else None, "uzemanyag_L": round(me.get("fuel", 0), 2),
                            "gumi_hok_BE_JE_BH_JH": [t.get("temps") for t in tyres],
@@ -350,6 +357,10 @@ class Mernok:
                            "nyomas": [t.get("press") for t in tyres], "fek": [t.get("brake") for t in tyres],
                            "hely": me_car["pos"], "box": bool(me_car.get("inPit"))})
         self.korok = self.korok[-80:]
+        ses = st["session"]
+        self.naplo.kor(dict(self.korok[-1], datum=time.strftime("%H:%M:%S")), setup_kivonat(st.get("garageRest")),
+                       {k: (round(v, 2) if isinstance(v, float) else v) for k, v in
+                        {"levego_C": ses.get("air"), "palya_C": ses.get("trackTemp"), "eso": ses.get("rain"), "nedvesseg": ses.get("wetAvg")}.items()})
         hu = self.nyelv == "hu"
         if legjobb and abs(utolso - legjobb) < 1e-3:
             self.mond(self.T("pb", lap=fmt_kor(utolso)), "pb", "pb", 5)
@@ -428,6 +439,7 @@ class Mernok:
             o["kor_osszevetes_50m"] = self._osszevet(lt, bt, st.get("trackLen") or 1)
             o["mech"] = me.get("mech")
             o["setup"] = setup_kivonat(st.get("garageRest"))
+            o["korabbi_alkalmak_ezen_a_palyan"] = self.naplo.elozmenyek(st["session"].get("track"), me.get("carName")) or "még nincs korábbi mentett alkalom"
         return o
 
     @staticmethod
@@ -536,10 +548,13 @@ class Mernok:
                           "\n\nFelépítés: 1) Összegzés 2) A 3 legnagyobb időveszteség helye (méter a körben) okkal és konkrét "
                           "technikai tanáccsal, a 'kor_osszevetes_50m' alapján [d, seb_most, seb_legjobb, gaz_most, gaz_legjobb, fek_most, fek_legjobb] "
                           "3) Gumik, fékek, hőmérsékletek értékelése 4) Max. 3 setup-javaslat prioritással, indoklással "
-                          "5) Terv a következő futásra. Tömören, pontokba szedve, legfeljebb kb. 350 szóban, a végén egy rövid lezáró mondattal. "
+                          "5) Összevetés a korábbi alkalmakkal ugyanezen a pályán (ha a 'korabbi_alkalmak_ezen_a_palyan' tartalmaz adatot): "
+                          "javult vagy romlott a tempó, mi változott a setupban és az időjárásban, mi vált be "
+                          "6) Terv a következő futásra. Tömören, pontokba szedve, legfeljebb kb. 350 szóban, a végén egy rövid lezáró mondattal. "
                           "A setup-javaslatoknál a 'setup' részben kapott jelenlegi értékekből indulj ki.")
                     v = self._api(self.beall.get("mernok_modell_elemzes", "claude-sonnet-5-5"), self._rendszer(), uz, 8000, folytatas=2)
                     self.kiertekeles.update({"text": v, "t": time.time(), "busy": False, "err": ""})
+                    self.naplo.kiertekeles(v)
                     self.llm_allapot = "ok"
             except urllib.error.HTTPError as e:
                 try:
