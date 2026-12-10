@@ -10,6 +10,7 @@ Két réteg:
 A tudásbázis (a pilóta szakirodalmi listájából készült kivonat) a RaceDesk_adatok/tudasbazis.md fájlban van.
 """
 import json
+import re
 import math
 import os
 import queue
@@ -99,6 +100,20 @@ def setup_kivonat(gr):
     return ki
 
 
+class Ketnyelvu(str):
+    """Rádióüzenet a szerver nyelvén, mellette magyarul és angolul is."""
+    def __new__(cls, alap, hu, en):
+        o = str.__new__(cls, alap)
+        o.hu, o.en = hu, en
+        return o
+
+
+# a T() paramétereinek angol megfelelője (sérülés helye, kerék, kategória)
+EN_SZO = {"elöl": "front", "bal elöl": "front left", "bal oldalt": "left side", "bal hátul": "rear left", "hátul": "rear",
+          "jobb hátul": "rear right", "jobb oldalt": "right side", "jobb elöl": "front right",
+          "bal első": "front left", "jobb első": "front right", "bal hátsó": "rear left", "jobb hátsó": "rear right"}
+
+
 def vezeteknev(c):
     """Ha nincs valódi rajtszám (egyedi csapat), a pilótát a vezetéknevével nevezzük meg."""
     n = (c.get("name") or "").strip()
@@ -145,7 +160,13 @@ class Mernok:
             az = str(kw["s"])[0] in "15"
             kw.setdefault("nevelo", "az" if az else "a")
             kw.setdefault("Nevelo", "Az" if az else "A")
-        return SZOVEG[self.nyelv][kulcs].format(**kw)
+        # mindkét nyelven elkészül: minden eszköz a saját nyelvén mutatja / mondja
+        kw_hu = {k: (v.hu if isinstance(v, Ketnyelvu) else v) for k, v in kw.items()}
+        hu = SZOVEG["hu"][kulcs].format(**kw_hu)
+        kw_en = {k: (v.en if isinstance(v, Ketnyelvu) else re.sub(r"(\d),(\d)", r"\1.\2", v) if isinstance(v, str) else v) for k, v in kw.items()}
+        kw_en = {k: ", ".join(EN_SZO.get(x, x) for x in v.split(", ")) if isinstance(v, str) else v for k, v in kw_en.items()}
+        en = SZOVEG["en"][kulcs].format(**kw_en)
+        return Ketnyelvu(hu if self.nyelv == "hu" else en, hu, en)
 
     # ---------------- rádió ----------------
     def mond(self, text, kind="info", kulcs=None, szunet=0.0):
@@ -154,14 +175,16 @@ class Mernok:
             if most - self.utoljara.get(kulcs, 0) < szunet:
                 return
             self.utoljara[kulcs] = most
-        self.uzenetek.append({"id": self.kov_id, "t": most, "text": text, "kind": kind, "lang": self.nyelv})
+        uz = {"id": self.kov_id, "t": most, "text": str(text), "kind": kind, "lang": self.nyelv}
+        if isinstance(text, Ketnyelvu):
+            uz["hu"], uz["en"] = text.hu, text.en
+        self.uzenetek.append(uz)
         self.kov_id += 1
         self.uzenetek = self.uzenetek[-60:]
 
     def allapot(self):
         return {"radio": self.uzenetek[-25:], "lang": self.nyelv, "hasKey": bool(self.api_kulcs()),
-                "kb": len(self.kb), "llm": self.llm_allapot, "debrief": self.kiertekeles,
-                "voice": bool(self.beall.get("mernok_hang", True))}
+                "kb": len(self.kb), "llm": self.llm_allapot, "debrief": self.kiertekeles}
 
     # ---------------- fő lépés (minden frissítéskor) ----------------
     def lepes(self, st, extra):
@@ -215,10 +238,8 @@ class Mernok:
     def _serules(self, d, elozo):
         if not d or not elozo:
             return
-        hu = self.nyelv == "hu"
-        zona = (["elöl", "bal elöl", "bal oldalt", "bal hátul", "hátul", "jobb hátul", "jobb oldalt", "jobb elöl"] if hu else
-                ["front", "front left", "left side", "rear left", "rear", "rear right", "right side", "front right"])
-        kerek = ["bal első", "jobb első", "bal hátsó", "jobb hátsó"] if hu else ["front left", "front right", "rear left", "rear right"]
+        zona = ["elöl", "bal elöl", "bal oldalt", "bal hátul", "hátul", "jobb hátul", "jobb oldalt", "jobb elöl"]
+        kerek = ["bal első", "jobb első", "bal hátsó", "jobb hátsó"]
         uj = [zona[i] for i, (a, b) in enumerate(zip(d.get("dent", []), elozo.get("dent", []))) if a > b]
         if uj:
             self.mond(self.T("dmg", hol=", ".join(uj)), "dmg", "dmg", 8)
@@ -249,7 +270,7 @@ class Mernok:
             lekorozo = c.get("total", 0) > me_car.get("total", 0) + L * 0.5
             if (gyorsabb_kat or lekorozo) and elozo is not None and tav < elozo - 0.5 and tav / seb < 2.0:
                 self.mond(self.T("blue_car" if c.get("num") else "blue_car_nev", num=c.get("num"), nev=vezeteknev(c),
-                                 cls=CLS_NEV.get(c["cls"], c["cls"]), gap=f"{tav / seb:.1f}".replace(".", "," if self.nyelv == "hu" else ".")),
+                                 cls=CLS_NEV.get(c["cls"], c["cls"]), gap=f"{tav / seb:.1f}".replace(".", ",")),
                           "blue", f"kek{c['id']}", 45)
                 bemondva = True
         if blue_jatek and not bemondva:
@@ -274,7 +295,7 @@ class Mernok:
         elif szakasz != "VERSENY" and legjobb and utolso > 0:
             d = utolso - legjobb
             ds = (f"+{d:.1f}" if d >= 0 else f"{d:.1f}")
-            self.mond(self.T("lap", lap=fmt_kor(utolso), d=ds.replace(".", ",") if hu else ds), "lap", "lap", 5)
+            self.mond(self.T("lap", lap=fmt_kor(utolso), d=ds.replace(".", ",")), "lap", "lap", 5)
         # üzemanyag
         fpl = me.get("fuelPerLap") or 0
         if fpl > 0 and szakasz == "VERSENY":
@@ -287,7 +308,7 @@ class Mernok:
                     self.mond(self.T("fuel_box"), "fuel", "fuelbox", 20)
                 elif elég < 3.2:
                     l = f"{elég:.1f}"
-                    self.mond(self.T("fuel_low", l=l.replace(".", ",") if hu else l), "fuel", "fuellow", 20)
+                    self.mond(self.T("fuel_low", l=l.replace(".", ",")), "fuel", "fuellow", 20)
         # hátrányok versenyben, minden 2. körben
         if szakasz == "VERSENY" and me["lap"] % 2 == 0:
             autok = sorted(st["cars"], key=lambda c: c["pos"])
@@ -297,7 +318,7 @@ class Mernok:
                 def gap(c):
                     g = abs(c["total"] - me_car["total"]) / (st.get("trackLen") or 1) * lapT
                     s = f"{g:.1f}"
-                    return self.T("gap_ahead" if c.get("num") else "gap_ahead_nev", num=c.get("num"), nev=vezeteknev(c), g=s.replace(".", ",") if hu else s)
+                    return self.T("gap_ahead" if c.get("num") else "gap_ahead_nev", num=c.get("num"), nev=vezeteknev(c), g=s.replace(".", ","))
                 a = gap(autok[i - 1]) if i > 0 else "–"
                 b = gap(autok[i + 1]) if i + 1 < len(autok) else "–"
                 self.mond(self.T("gaps", a=a, b=b), "gaps", "gaps", 30)
@@ -433,9 +454,9 @@ class Mernok:
                           "\n\nFelépítés: 1) Összegzés 2) A 3 legnagyobb időveszteség helye (méter a körben) okkal és konkrét "
                           "technikai tanáccsal, a 'kor_osszevetes_50m' alapján [d, seb_most, seb_legjobb, gaz_most, gaz_legjobb, fek_most, fek_legjobb] "
                           "3) Gumik, fékek, hőmérsékletek értékelése 4) Max. 3 setup-javaslat prioritással, indoklással "
-                          "5) Terv a következő futásra. Tömören, pontokba szedve, legfeljebb kb. 450 szóban. "
+                          "5) Terv a következő futásra. Tömören, pontokba szedve, legfeljebb kb. 350 szóban, a végén egy rövid lezáró mondattal. "
                           "A setup-javaslatoknál a 'setup' részben kapott jelenlegi értékekből indulj ki.")
-                    v = self._api(self.beall.get("mernok_modell_elemzes", "claude-sonnet-5-5"), self._rendszer(), uz, 4000)
+                    v = self._api(self.beall.get("mernok_modell_elemzes", "claude-sonnet-5-5"), self._rendszer(), uz, 8000)
                     self.kiertekeles.update({"text": v, "t": time.time(), "busy": False, "err": ""})
                     self.llm_allapot = "ok"
             except urllib.error.HTTPError as e:

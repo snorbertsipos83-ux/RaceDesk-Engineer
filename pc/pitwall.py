@@ -35,7 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from rf2_structs import rF2MappedBufferVersionBlock, rF2Scoring, rF2Telemetry
 from mernok import Mernok
 
-VERZIO = "1.8"
+VERZIO = "1.9"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 

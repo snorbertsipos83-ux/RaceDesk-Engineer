@@ -294,7 +294,7 @@ body.portrait #help{display:none}
     <div id="p6r">
       <div class="panel" id="engCtl"><div class="ptitle">Versenymérnök · beállítások</div>
         <div id="engStatus">–</div>
-        <div class="btns"><button id="bDeb" class="prim">Kiértékelés most (OK)</button><button id="bLang">Nyelv: magyar</button><button id="bVoice">Hang ezen az eszközön: BE</button><button id="bVoiceAll">Hang minden eszközön: BE</button><button id="bVoiceTest">Hangpróba</button></div>
+        <div class="btns"><button id="bDeb" class="prim">Kiértékelés most (OK)</button><button id="bLang">Nyelv: magyar</button><button id="bVoice">Hang ezen az eszközön: BE</button><button id="bVoiceTest">Hangpróba</button></div>
         <div id="keyRow"><input id="keyIn" type="password" autocomplete="off" placeholder="Anthropic API-kulcs (csak a gépről menthető)"><button id="bKey">Kulcs mentése</button></div>
       </div>
       <div class="panel"><div class="ptitle">Kiértékelés · ▲▼ görgetés</div><div id="debrief" class="deb"></div></div>
@@ -812,7 +812,7 @@ function wxTervHtml(terv,s){ if(!terv) return '';
     const sor=(nev,f)=>`<tr><td class="l small">${nev}</td>${l.map(n=>`<td>${f(n)}</td>`).join('')}</tr>`;
     return `<div class="h" style="column-span:all${sz===akt?';color:var(--me)':''}">${WX_SZAKASZ[sz]}${sz===akt?' · most':''}</div><table style="column-span:all;margin-bottom:8px"><thead><tr><th class="l">SZAKASZ RÉSZE</th>${fej}</tr></thead><tbody>`+
       sor('Ég',n=>EG_HU[String(n.egT||'').toLowerCase()]||n.egT||'–')+sor('Eső esélye',n=>n.eso!=null?n.eso+'%':'–')+sor('Hőmérséklet',n=>n.hom!=null?n.hom+' °C':'–')+
-      sor('Páratartalom',n=>n.para!=null?n.para+'%':'–')+sor('Szél',n=>(String(n.szelT||'–').replace(/kph/i,'km/h'))+(n.iranyT?' · '+(IRANY_HU[n.iranyT]||n.iranyT):''))+`</tbody></table>`; }).join(''); }
+      sor('Páratartalom',n=>n.para!=null?n.para+'%':'–')+sor('Szél',n=>(String(n.szelT||'–').replace(/kph/i,'km/h'))+(n.iranyT?' · '+(curLang==='en'?n.iranyT:(IRANY_HU[n.iranyT]||n.iranyT)):''))+`</tbody></table>`; }).join(''); }
 function wxSzelKmh(n){ if(!n) return null; const m=String(n.szelT||'').match(/([\d.]+)\s*(kph|km\/h|mph|m\/s)?/i); if(!m) return null; let v=+m[1]; const u=(m[2]||'kph').toLowerCase(); return u==='mph'?v*1.609:u==='m/s'?v*3.6:v; }
 // Felülnézeti pályakép szimulált felhőkkel és esővel (a felhősség, eső, szél és nedvesség a játékból jön).
 let wxFelhok=null;
@@ -844,13 +844,13 @@ function drawWeather(st){
   const card=(l,v,u,sub)=>`<div class="wx"><div class="l">${l}</div><div class="v">${v}<small>${u||''}</small></div><div class="s">${sub||''}</div></div>`;
   const tr=(k,unit)=>{ const t=trend(h,k,600); return t==null?'trend: gyűjtés…':`10 perc alatt: <b style="color:${t>0.05?'var(--orange)':t<-0.05?'#7fd0ff':'var(--txt)'}">${t>0?'+':''}${t.toFixed(1)}${unit}</b>`; };
   const pc=v=>v==null?'–':Math.round(v*100);
-  const dirs=['É','ÉK','K','DK','D','DNy','Ny','ÉNy'];
+  const dirs=curLang==='en'?['N','NE','E','SE','S','SW','W','NW']:['É','ÉK','K','DK','D','DNy','Ny','ÉNy'];
   const terv=wxTerv(st.weatherRest), ap=wxAktPont(terv,s);
   const gvw=st.garageRest&&st.garageRest['/rest/garage/UIScreen/CarSetupOverview']; const cw=gvw&&gvw.currentWeather;
   // A játék memóriája felhőre és szélre gyakran 0-t ad, ilyenkor a REST-ből (aktuális időjárás / terv) pótoljuk.
   let felho=s.cloud; if(!(felho>0) && cw && cw.cloudCoverage!=null) felho=cw.cloudCoverage; if(!(felho>0) && ap && ap.eg!=null) felho=Math.min(1,ap.eg/4);
-  let szelKmh=s.windSpeed>0?s.windSpeed*3.6:wxSzelKmh(ap); const iranyBetu=ap&&ap.iranyT?(IRANY_HU[ap.iranyT]||ap.iranyT):null;
-  const wd = s.windSpeed>0 ? s.windDir : (iranyBetu?dirs.indexOf(iranyBetu)*45:null);
+  let szelKmh=s.windSpeed>0?s.windSpeed*3.6:wxSzelKmh(ap); const iranyBetu=ap&&ap.iranyT?(IRANY_HU[ap.iranyT]||ap.iranyT):null; const iranyIdx=iranyBetu?['É','ÉK','K','DK','D','DNy','Ny','ÉNy'].indexOf(iranyBetu):-1;
+  const wd = s.windSpeed>0 ? s.windDir : (iranyIdx>=0?iranyIdx*45:null);
   s = {...s, cloud:felho, windSpeed: szelKmh!=null?szelKmh/3.6:s.windSpeed};
   $('wxState').textContent = wetText(s.wetAvg)+' · '+rainText(s.rain);
   $('wxGrid').innerHTML =
@@ -1012,9 +1012,8 @@ let lastRadioId=null, banTimer=null;
 let localVoice=(()=>{ try{ return localStorage.getItem('rdVoice')!=='0'; }catch(e){ return true; } })();
 const voiceOn=()=>localVoice;
 function stopSpeak(){ try{ if(window.RaceDeskTTS&&RaceDeskTTS.stop) RaceDeskTTS.stop(); }catch(e){} try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){} }
-let globalVoice=true;
 function speak(text, lang){
-  if(!voiceOn() || !globalVoice) return;
+  if(!voiceOn()) return;
   const l = lang==='en' ? 'en-GB' : 'hu-HU';
   try{ if(window.RaceDeskTTS){ RaceDeskTTS.speak(text, l); return; } }catch(e){}
   try{ if(window.speechSynthesis){ const u=new SpeechSynthesisUtterance(text); u.lang=l; u.rate=1.08;
@@ -1022,22 +1021,22 @@ function speak(text, lang){
 }
 function radioCheck(st){
   const eng=st.engineer; if(!eng||!eng.radio) return;
-  if(globalVoice && eng.voice===false) stopSpeak(); globalVoice = eng.voice!==false;
-  if(eng.lang && eng.lang!==curLang) applyLang(eng.lang);
   const ids=eng.radio.map(m=>m.id); const maxId=ids.length?Math.max(...ids):0;
   if(lastRadioId===null){ lastRadioId=maxId; return; }       // a régi üzeneteket nem mondjuk be újra
   const uj=eng.radio.filter(m=>m.id>lastRadioId); if(!uj.length) return; lastRadioId=maxId;
-  const m=uj[uj.length-1]; $('radioTxt').textContent=m.text; $('radioBan').style.display='block';
+  const m=uj[uj.length-1]; $('radioTxt').textContent=radioSzoveg(m); $('radioBan').style.display='block';
   clearTimeout(banTimer); banTimer=setTimeout(()=>$('radioBan').style.display='none', 7000);
-  if(eng.voice!==false) uj.slice(-2).forEach(x=>speak(x.text, x.lang||eng.lang));
+  uj.slice(-2).forEach(x=>speak(radioSzoveg(x), x[curLang]?curLang:(x.lang||eng.lang)));
 }
+// minden eszköz a saját nyelvén mutatja / mondja a rádiót (a szabály alapú üzenetek mindkét nyelven érkeznek)
+function radioSzoveg(m){ return m[curLang]||m.text; }
 function mdLite(t){ const esc=t.replace(/&/g,'&amp;').replace(/</g,'&lt;');
   return esc.split(/\n/).map(l=>{ const b=l.replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');
     if(/^#+\s/.test(l)) return '<h4>'+b.replace(/^#+\s*/,'')+'</h4>'; if(/^\s*[-*•]\s/.test(l)) return '<li>'+b.replace(/^\s*[-*•]\s/,'')+'</li>';
     if(/^\s*\d+[.)]\s/.test(l)) return '<h4>'+b+'</h4>'; return l.trim()?'<p>'+b+'</p>':''; }).join(''); }
 function drawEngineer(st){
   const eng=st.engineer||{}; const L=TR[curLang]||{};
-  $('radioLog').innerHTML=(eng.radio||[]).slice().reverse().map(m=>`<div class="rmsg ${m.kind}"><span class="t">${new Date(m.t*1000).toTimeString().slice(0,5)}</span><span>${m.text.replace(/</g,'&lt;')}</span></div>`).join('') || `<div class="small" style="padding:20px 0">${curLang==='en'?'No radio messages yet.':'Még nincs rádióüzenet.'}</div>`;
+  $('radioLog').innerHTML=(eng.radio||[]).slice().reverse().map(m=>`<div class="rmsg ${m.kind}"><span class="t">${new Date(m.t*1000).toTimeString().slice(0,5)}</span><span>${radioSzoveg(m).replace(/</g,'&lt;')}</span></div>`).join('') || `<div class="small" style="padding:20px 0">${curLang==='en'?'No radio messages yet.':'Még nincs rádióüzenet.'}</div>`;
   const en=curLang==='en';
   $('engStatus').innerHTML = (en?'Rule-based radio (flags, blue flag, fuel, gaps): <b>active</b><br>':'Szabály alapú rádió (zászlók, kék zászló, üzemanyag, hátrányok): <b>működik</b><br>') +
     (eng.hasKey ? (en?'AI engineer (Claude): <b>active</b>':'AI-mérnök (Claude): <b>működik</b>') + (eng.llm&&eng.llm!=='ok'?` · <span style="color:var(--red)">${eng.llm}</span>`:'')
@@ -1045,46 +1044,56 @@ function drawEngineer(st){
     '<br>' + (en?'Knowledge base: ':'Tudásbázis: ') + (eng.kb? `<b>${Math.round(eng.kb/1000)} k ${en?'characters':'karakter'}</b>` : `<b style="color:var(--yellow)">${en?'missing':'hiányzik'}</b>`);
   $('bLang').textContent = en?'Language: English':'Nyelv: magyar';
   $('bVoice').textContent = (en?'Voice on this device: ':'Hang ezen az eszközön: ')+(voiceOn()?(en?'ON':'BE'):(en?'OFF':'KI'));
-  $('bVoiceAll').textContent = (en?'Voice on all devices: ':'Hang minden eszközön: ')+(eng.voice!==false?(en?'ON':'BE'):(en?'OFF':'KI'));
   $('bDeb').textContent = en?'Debrief now (OK)':'Kiértékelés most (OK)';
   $('bVoiceTest').textContent = en?'Voice test':'Hangpróba';
   const d=eng.debrief||{};
   $('debrief').innerHTML = d.busy ? `<p>${en?'Analysing… (10–30 s)':'Elemzés folyamatban… (10–30 mp)'}</p>`
     : d.err==='nokey' ? `<p>${en?'The detailed debrief needs an Anthropic API key.':'A részletes kiértékeléshez Anthropic API-kulcs kell.'}</p>`
-    : d.err ? `<p style="color:var(--red)">${d.err}</p>` : d.text ? mdLite(d.text) : `<p class="small">${en?'Press OK (or the button) for a debrief. It is also made automatically when you pit in practice and at the chequered flag.':'Nyomd meg az OK-t (vagy a gombot) a kiértékeléshez. Edzésen kiálláskor és leintéskor magától is elkészül.'}</p>`;
+    : d.err ? `<p style="color:var(--red)">${d.err}</p>` : d.text ? mdLite(d.text) : `<p class="small">${window.HELYI ? (en?'Press OK (or the button) for a debrief. It is also made automatically when you pit in practice and at the chequered flag.':'Nyomd meg az OK-t (vagy a gombot) a kiértékeléshez. Edzésen kiálláskor és leintéskor magától is elkészül.')
+      : (en?'The debrief can be requested on the PC. It is also made automatically when you pit in practice and at the chequered flag.':'A kiértékelést a gépen lehet kérni. Edzésen kiálláskor és leintéskor magától is elkészül.')}</p>`;
 }
 const nt=c=>c&&c.num?('#'+c.num+' '):'';   // rajtszám, ha van valódi (egyedi csapatnál nincs)
 function post(url, body){ return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}).then(r=>r.json()).catch(()=>({})); }
-function kerKiertekeles(){ post('/mernok/elemzes'); }
+function kerKiertekeles(){ if(window.HELYI) post('/mernok/elemzes'); }   // csak a PC-ről
 document.addEventListener('DOMContentLoaded',()=>{
   // az API-kulcs mezőt csak a PC-n mutatjuk (tévén / telefonon nincs értelme, ott a szerver el sem fogadná)
-  $('keyRow').style.display='none';
-  fetch('/helyi').then(r=>r.json()).then(j=>{ if(j&&j.helyi) $('keyRow').style.display=''; }).catch(()=>{});
+  // csak a PC-n: API-kulcs, mérnök-állapot (tudásbázis, AI, szabály alapú rádió) és hangpróba
+  const csakPC=['keyRow','engStatus','bVoiceTest','bDeb']; csakPC.forEach(id=>$(id).style.display='none');
+  fetch('/helyi').then(r=>r.json()).then(j=>{ if(j&&j.helyi){ csakPC.forEach(id=>$(id).style.display=''); window.HELYI=true; } }).catch(()=>{});
+  // a nyelv eszközönként külön; a PC-n átállítva az AI-mérnök is azon a nyelven ír
+  let mentett='hu'; try{ mentett=localStorage.getItem('rdLang')||'hu'; }catch(e){} if(mentett!=='hu') applyLang(mentett);
   $('bDeb').onclick=kerKiertekeles;
-  $('bLang').onclick=()=>post('/beallitas',{nyelv:curLang==='en'?'hu':'en'});
-  $('bVoice').onclick=()=>{ const off=localVoice; localVoice=!off; try{ localStorage.setItem('rdVoice', off?'0':'1'); }catch(e){} if(off) stopSpeak(); if(lastSt) drawEngineer(lastSt); };
-  $('bVoiceAll').onclick=()=>{ const off=globalVoice; if(off) stopSpeak(); post('/beallitas',{mernok_hang:!off}); };
+  $('bLang').onclick=()=>{ const l=curLang==='en'?'hu':'en'; try{ localStorage.setItem('rdLang',l); }catch(e){} applyLang(l); if(window.HELYI) post('/beallitas',{nyelv:l}); if(lastSt) drawEngineer(lastSt); };
+  $('bVoice').onclick=()=>{ const off=localVoice; localVoice=!off; try{ localStorage.setItem('rdVoice', off?'0':'1'); }catch(e){} if(off) stopSpeak(); else speak(curLang==='en'?'Radio on.':'Rádió bekapcsolva.', curLang); if(lastSt) drawEngineer(lastSt); };
   $('bVoiceTest').onclick=()=>speak(curLang==='en'?'Radio check. Loud and clear.':'Rádiópróba. Tisztán hallak.', curLang);
   $('bKey').onclick=()=>{ const v=$('keyIn').value.trim(); if(v) post('/beallitas',{anthropic_api_kulcs:v}).then(()=>{ $('keyIn').value=''; $('keyIn').placeholder=curLang==='en'?'Saved (only works if sent from the PC)':'Elmentve (csak a gépről küldve érvényes)'; }); };
 });
 
 // ---------- nyelv: a felület állandó feliratai ----------
 let curLang='hu';
-const TR={en:{'VERSENY':'RACE','TELEMETRIA':'TELEMETRY','AUTÓ':'CAR','IDŐJÁRÁS':'WEATHER','GARÁZS':'GARAGE','MÉRNÖK':'ENGINEER',
- 'Szakasz':'Session','Hátralévő idő':'Time left','Pálya':'Track','Levegő / Pálya':'Air / Track','Zászló':'Flag',
- 'POZ':'POS','VERSENYZŐ':'DRIVER','KÖR':'LAP','HÁTRÁNY':'GAP','ELŐTTE':'INT','UTOLSÓ':'LAST','LEGJOBB':'BEST',
- 'Stratégia · boxablak':'Strategy · pit window','Üzemanyag elég':'Fuel lasts','Hátralévő körök':'Laps left','Még szükséges kiállás':'Stops needed','Gumik a stintben':'Tyres in stint','BOXABLAK (KÖR)':'PIT WINDOW (LAP)',
- 'Kanyarszegmensek – aktuális vs. legjobb kör':'Corner segments – current vs. best lap','SZEGMENS':'SEGMENT','MOST':'NOW','KÜLÖNBSÉG':'DELTA','MIN. SEB.':'MIN. SPD',
- 'Gumik és fékek':'Tyres & brakes','Rendszerek':'Systems','Köri összesítő':'Lap summary','KÖRIDŐ':'LAP TIME','DELTA':'DELTA','ÜZEMANYAG':'FUEL','GUMI Ø':'TYRE Ø','ÁLLAPOT':'CONDITION',
- 'Időjárás-terv (LMU) · ▲▼ görgetés':'Weather plan (LMU) · ▲▼ scroll','Élő mechanikai adatok · ':'Live mechanical data · ','KERÉK':'WHEEL','BAL ELSŐ':'FRONT LEFT','JOBB ELSŐ':'FRONT RIGHT','BAL HÁTSÓ':'REAR LEFT','JOBB HÁTSÓ':'REAR RIGHT',
- 'Rádió · versenymérnök':'Radio · race engineer','Versenymérnök · beállítások':'Race engineer · settings','Kiértékelés · ▲▼ görgetés':'Debrief · ▲▼ scroll','RÁDIÓ · MÉRNÖK':'RADIO · ENGINEER',
- '◀ ▶ lapozás':'◀ ▶ pages','Kulcs mentése':'Save key'}};
-const ORIG=new Map();
-function applyLang(l){ curLang=l; const dict=TR[l]||{};
-  const nodes=[]; const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,null); let n; while((n=w.nextNode())) nodes.push(n);
-  for(const t of nodes){ if(t.parentElement&&t.parentElement.closest('#tbody,#radioLog,#debrief,#events,#garBody,#wxRest,script,style')) continue;
-    if(!ORIG.has(t)) ORIG.set(t,t.nodeValue); const o=ORIG.get(t), k=o.trim(); if(!k) continue;
-    t.nodeValue = (l!=='hu' && dict[k]) ? o.replace(k,dict[k]) : o; }
+const TR={en:{"VERSENY": "RACE", "TELEMETRIA": "TELEMETRY", "AUTÓ": "CAR", "IDŐJÁRÁS": "WEATHER", "GARÁZS": "GARAGE", "MÉRNÖK": "ENGINEER", "SZABADEDZÉS": "PRACTICE", "IDŐMÉRŐ": "QUALIFYING", "TESZTNAP": "TEST DAY", "BEMELEGÍTÉS": "WARM-UP", "Szabadedzés": "Practice", "Időmérő": "Qualifying", "Verseny": "Race", "Szakasz": "Session", "SZAKASZ": "SESSION", "Hátralévő idő": "Time left", "Pálya": "Track", "Levegő / Pálya": "Air / Track", "Zászló": "Flag", "ZÁSZLÓ": "FLAG", "ZÖLD": "GREEN", "SÁRGA": "YELLOW", "PIROS": "RED", "KOCKÁS": "CHEQUERED", "SAFETY CAR": "SAFETY CAR", "ÉLŐ": "LIVE", "DEMÓ": "DEMO", "NINCS KAPCSOLAT": "NO CONNECTION", "NINCS JÁTÉK": "NO GAME", "Kapcsolódás a géphez…": "Connecting to the PC…", "Várakozás a Le Mans Ultimate adataira…": "Waiting for Le Mans Ultimate data…", "A gépen fut a program, de még nincs autó a pályán.": "The program is running on the PC, but there is no car on track yet.", "◀ ▶ lapozás": "◀ ▶ pages", "POZ": "POS", "VERSENYZŐ": "DRIVER", "KÖR": "LAP", "HÁTRÁNY": "GAP", "ELŐTTE": "INT", "UTOLSÓ": "LAST", "LEGJOBB": "BEST", "VEZET": "LEADER", "Stratégia · boxablak": "Strategy · pit window", "Üzemanyag elég": "Fuel lasts", "Hátralévő körök": "Laps left", "Még szükséges kiállás": "Stops needed", "Gumik a stintben": "Tyres in stint", "BOXABLAK (KÖR)": "PIT WINDOW (LAP)", "körre elég": "laps of fuel", "× tankolás": "× refuel", "Nem kell több tankolás a végéig.": "No more refuelling needed to the end.", "Pályatérkép · ha most kiállsz: boxveszteség": "Track map · if you pit now: pit loss", "ide állnál vissza boxkiállás után": "you would rejoin here after a pit stop", "BOX UTÁN": "AFTER PIT", "Versenytörténet – hátrány a kategóriaelsőhöz (mp)": "Race history – gap to class leader (s)", "Versenytörténet – hátrány a kategóriaelsőhöz": "Race history – gap to class leader", "Kijelölt versenyző (▲▼) · események": "Selected driver (▲▼) · events", "▲▼ gombbal kijelölhetsz egy versenyzőt": "Use ▲▼ to select a driver", "Még nincs esemény.": "No events yet.", "hozzád képest": "relative to you", "előtted": "ahead", "mögötted": "behind", "kiállt": "pitted", "visszaállt": "rejoined", "kategória-legjobb": "class best", "Új egyéni legjobb kör": "New personal best lap", "Helyezés": "Position", "figyelj rá": "watch it", "gumi túlmelegedett": "tyre overheated", "Kevés üzemanyag: kb.": "Low fuel: approx.", "Bal hátsó gumi": "Rear left tyre", "Kanyarszegmensek – aktuális vs. legjobb kör": "Corner segments – current vs. best lap", "SZEGMENS": "SEGMENT", "MOST": "NOW", "KÜLÖNBSÉG": "DELTA", "MIN. SEB.": "MIN. SPD", "Hullámforma – aktuális kör": "Waveform – current lap", "vs. referencia (legjobb kör)": "vs. reference (best lap)", "vs. referencia": "vs. reference", "távolság szerint": "by distance", "SEBESSÉG": "SPEED", "GÁZ": "THROTTLE", "FÉK": "BRAKE", "KORMÁNY": "STEERING", "ÖSSZESEN": "TOTAL", "A kanyaronkénti összevetés az első teljes, tiszta kör után jelenik meg (ez lesz a referencia).": "The per-corner comparison appears after the first full clean lap (it becomes the reference).", "A pályarajz pár másodperc alatt elkészül, amint autók mennek a pályán…": "The track drawing is ready in a few seconds once cars are on track…", "fék fel": "brake off", "fékezés": "braking", "kijárat": "exit", "gáz · keret": "throttle · frame", "○ legjobb kör": "○ best lap", "legjobb kör": "best lap", "NYERSZ": "GAIN", "VESZTESZ": "LOSE", "VESZTÉS": "LOSS", "NYERÉS": "GAIN", "EGYÉNI": "PERSONAL", "ELŐZÉS": "OVERTAKE", "PÁLYA": "TRACK", "FÉK FEL": "BRAKE OFF", "KERET": "FRAME", "LEGJOBB KÖR": "BEST LAP", "Gumik és fékek": "Tyres & brakes", "Rendszerek": "Systems", "Köri összesítő": "Lap summary", "KÖRIDŐ": "LAP TIME", "DELTA": "DELTA", "ÜZEMANYAG": "FUEL", "ÜZEMA.": "FUEL", "GUMI Ø": "TYRE Ø", "ÁLLAPOT": "CONDITION", "KÜLSŐ": "OUTER", "KÖZÉP": "MIDDLE", "BELSŐ": "INNER", "Gumi állapota": "Tyre condition", "Gumiváz (karkasz)": "Carcass", "Gumiváz": "Carcass", "Nyomás": "Pressure", "Fék": "Brake", "Víz": "Water", "Olaj": "Oil", "Fokozat / seb.": "Gear / speed", "VIRTUÁLIS ENERGIA": "VIRTUAL ENERGY", "nincs ebben az autóban": "not on this car", "FORDULATSZÁM": "RPM", "L/kör": "L/lap", "mp/kör": "s/lap", "Stint – köridők és gumikopás trendje": "Stint – lap times and tyre wear trend", "Legalább két teljes kör kell…": "At least two full laps needed…", "szórás": "spread", "BAL ELSŐ": "FRONT LEFT", "JOBB ELSŐ": "FRONT RIGHT", "BAL HÁTSÓ": "REAR LEFT", "JOBB HÁTSÓ": "REAR RIGHT", "Sérülések · karosszéria felülnézetből (elöl fent)": "Damage · bodywork from above (front at top)", "Karosszéria": "Bodywork", "% sérült": "% damaged", "ép": "intact", "Sérült részek": "Damaged areas", "Levált alkatrész": "Detached part", "IGEN (a játék nem mondja meg, melyik)": "YES (the game does not say which)", "nincs": "none", "Defekt": "Puncture", "Levált kerék": "Detached wheel", "Motor túlmelegedés": "Engine overheating", "Utolsó ütközés": "Last impact", "ezelőtt · erősség": "ago · strength", "nem volt": "none", "IGEN": "YES", "enyhe": "light", "erős": "heavy", "ELÖL ↑": "FRONT ↑", "elöl": "front", "bal elöl": "front left", "bal oldal": "left side", "bal hátul": "rear left", "hátul": "rear", "jobb hátul": "rear right", "jobb oldal": "right side", "jobb elöl": "front right", "bal első": "front left", "jobb első": "front right", "bal hátsó": "rear left", "jobb hátsó": "rear right", "Futómű- és aero-sérülés: a játék helyi felületéről jön, ha elérhető.": "Suspension and aero damage: comes from the game's local interface, if available.", "Futómű": "Suspension", "Aerodinamika": "Aerodynamics", "Fékbetét (maradék)": "Brake pad (remaining)", "Gumi": "Tyre", "Motor": "Engine", "Váltó": "Gearbox", "Időjárás most": "Weather now", "Levegő": "Air", "Eső": "Rain", "Felhősség": "Cloud cover", "Pálya nedvessége": "Track wetness", "Szél": "Wind", "trend: gyűjtés…": "trend: collecting…", "10 perc alatt": "in 10 min", "nincs eső": "no rain", "szitálás": "drizzle", "gyenge eső": "light rain", "eső": "rain", "erős eső": "heavy rain", "felhőszakadás": "downpour", "derült": "clear", "részben felhős": "partly cloudy", "felhős": "cloudy", "borult": "overcast", "kevés felhő": "few clouds", "nagyrészt felhős": "mostly cloudy", "zivatar": "thunderstorm", "SZÁRAZ": "DRY", "NEDVES": "WET", "száraz": "dry", "nedves": "wet", "nyirkos": "damp", "NYIRKOS": "DAMP", "ÁZOTT": "SOAKED", "VIZES": "WET", "Változás a szakasz alatt": "Change during the session", "levegő": "air", "pálya": "track", "felhő": "cloud", "nedvesség": "wetness", "Az adatok 15 másodpercenként gyűlnek…": "Data is collected every 15 seconds…", "Időjárás-terv (LMU) · ▲▼ görgetés": "Weather plan (LMU) · ▲▼ scroll", "SZAKASZ RÉSZE": "SESSION PART", "Ég": "Sky", "Eső esélye": "Rain chance", "Hőmérséklet": "Temperature", "Páratartalom": "Humidity", "eleje": "start", "vége": "end", "most": "now", "szakaszonként": "per session", "Előrejelzés": "Forecast", "Pálya felülről · felhő- és eső-szimuláció": "Track from above · cloud and rain simulation", "A pálya rajza az első körök után jelenik meg.": "The track drawing appears after the first laps.", "szél": "wind", "Az LMU időjárás-terve csak akkor érhető el, ha a játék fut és a helyi REST API válaszol. (A fenti adatok a játék memóriájából jönnek, azok mindig élők.)": "The LMU weather plan is only available while the game is running and its local REST API responds. (The data above comes from the game memory and is always live.)", "Élő mechanikai adatok": "Live mechanical data", "Autóbeállítás (LMU garázs) · ▲▼ görgetés": "Car setup (LMU garage) · ▲▼ scroll", "a nem állítható és üres tételek elrejtve": "non-adjustable and empty items hidden", "Nincs élő autóadat (ülj be az autóba).": "No live car data (get in the car).", "Nincs állítható érték.": "No adjustable values.", "forrás": "source", "csak setupfájl-lista érkezett": "only a setup file list arrived", "KERÉK": "WHEEL", "Fékerő-elosztás (első)": "Brake bias (front)", "Fékerő-elosztás (első:hátsó)": "Brake bias (front:rear)", "Hasmagasság első / hátsó": "Ride height front / rear", "Aero-egyensúly (első)": "Aero balance (front)", "Leszorítóerő első": "Downforce front", "Leszorítóerő hátsó": "Downforce rear", "Légellenállás": "Drag", "Turbónyomás (abszolút)": "Turbo pressure (absolute)", "Akkumulátor": "Battery", "Fokozatok": "Gears", "Dőlésszög (camber)": "Camber", "Összetartás (toe)": "Toe", "Hasmagasság": "Ride height", "Kerékterhelés": "Wheel load", "Csúszás": "Slip", "Rugóút": "Suspension travel", "Guminyomás": "Tyre pressure", "Elektronika": "Electronics", "TC cut (teljesítményvágás)": "TC cut", "TC slip (csúszási szög)": "TC slip", "Motortérkép": "Engine map", "Motorfék": "Engine braking", "Visszatöltés": "Regen", "Villanymotor-térkép": "Electric motor map", "Fordulatszám-határ": "Rev limiter", "Fékek": "Brakes", "Fékmigráció": "Brake migration", "Max. pedálerő": "Max pedal force", "Fékhűtés elöl": "Brake ducts front", "Fékhűtés hátul": "Brake ducts rear", "Fékhűtés elöl/hátul": "Brake ducts front/rear", "Első szárny / splitter": "Front wing / splitter", "Hátsó szárny": "Rear wing", "Első stabilizátor": "Front anti-roll bar", "Hátsó stabilizátor": "Rear anti-roll bar", "Összetartás elöl": "Toe front", "Összetartás hátul": "Toe rear", "3. rugó elöl": "3rd spring front", "3. rugó hátul": "3rd spring rear", "Differenciálmű": "Differential", "Előfeszítés": "Preload", "Gyorsítás (power)": "Power", "Lassítás (coast)": "Coast", "Első diff. előfeszítés": "Front diff preload", "Diff. előfeszítés": "Diff preload", "Üzemanyag, hűtés, kormány": "Fuel, cooling, steering", "Tankolás (arány)": "Fuel (ratio)", "Tankméret": "Tank size", "Virtuális energia": "Virtual energy", "Tervezett kiállások": "Planned stops", "Vízhűtő nyílás": "Water radiator opening", "Olajhűtő nyílás": "Oil radiator opening", "Hűtőnyílás víz/olaj": "Radiator water/oil", "Kormány-elfordulás": "Steering lock", "Áttétel-készlet": "Gear ratio set", "Áttételek": "Gear ratios", "fix (nem állítható)": "fixed (not adjustable)", "Guminyomás (hideg)": "Tyre pressure (cold)", "Keverék": "Compound", "Dőlésszög": "Camber", "Rugó": "Spring", "Segédrugó": "Tender spring", "Ütközőbetét": "Packers", "Lassú nyomó": "Slow bump", "Lassú húzó": "Slow rebound", "Gyors nyomó": "Fast bump", "Gyors húzó": "Fast rebound", "Féktárcsa": "Brake disc", "Fékbetét": "Brake pad", "Egyéb": "Other", "Az autó teljes beállítását (szárnyak, rugók, csillapítók, stabilizátorok stb.) az LMU helyi REST API-ja adja, ami csak akkor érhető el, ha a játék fut. Ha itt semmi nem jelenik meg játék közben, szólj, és a formátumhoz igazítom.": "The full car setup comes from the LMU local REST API, which is only available while the game is running.", "Rádió · versenymérnök": "Radio · race engineer", "Versenymérnök · beállítások": "Race engineer · settings", "Kiértékelés · ▲▼ görgetés": "Debrief · ▲▼ scroll", "RÁDIÓ · MÉRNÖK": "RADIO · ENGINEER", "Kulcs mentése": "Save key", "Anthropic API-kulcs (csak a gépről menthető)": "Anthropic API key (can only be saved on the PC)", "Elmentve (csak a gépről küldve érvényes)": "Saved (only valid when sent from the PC)", "Még nincs rádióüzenet.": "No radio messages yet.", "Tudásbázis": "Knowledge base", "hiányzik": "missing", "működik": "active", "AI-mérnök (Claude)": "AI engineer (Claude)", "AI-mérnök": "AI engineer", "nincs API-kulcs": "no API key", "írd be lent, a gépen": "enter it below on the PC", "Hangpróba": "Voice test", "Rádiópróba. Tisztán hallak.": "Radio check. Loud and clear.", "Elemzés folyamatban… (10–30 mp)": "Analysing… (10–30 s)", "A részletes kiértékeléshez Anthropic API-kulcs kell.": "The detailed debrief needs an Anthropic API key.", "Nyomd meg az OK-t (vagy a gombot) a kiértékeléshez. Edzésen kiálláskor és leintéskor magától is elkészül.": "Press OK (or the button) for a debrief. It is also made automatically when you pit in practice and at the chequered flag.", "Szabály alapú rádió (zászlók, kék zászló, üzemanyag, hátrányok)": "Rule-based radio (flags, blue flag, fuel, gaps)", "Kiértékelés most (OK)": "Debrief now (OK)", "Hang ezen az eszközön": "Voice on this device", "Hang minden eszközön": "Voice on all devices", "kör": "lap", "perc": "min", "mp": "s", "Előtted": "Ahead", "Mögötted": "Behind", "utolsó": "last", "legjobb": "best", "box": "pit", "Visszaállás": "Rejoin", "fék": "brake", "gáz": "throttle", "nyersz": "gain", "vesztesz": "lose", "keret": "frame", "nyitva": "open", "FOKOZAT": "GEAR", "Fokozat": "Gear", "TE": "YOU", "Nyelv": "Language", "magyar": "Hungarian", "KATEGÓRIA": "CLASS", "kategória": "class"}};
+
+// Fordítás: minden kiírt szöveget (HTML és vásznon rajzolt felirat) kifejezésenként cserélünk, a leghosszabbal kezdve.
+const TR_LIST=Object.entries(TR.en).sort((a,b)=>b[0].length-a[0].length)
+  .map(([h,e])=>[new RegExp('(?<![\\p{L}])'+h.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![\\p{L}])','gu'), e]);
+const TR_CACHE=new Map();
+function trS(t){ if(curLang!=='en'||t==null) return t; t=String(t); if(!/[\p{L}]/u.test(t)) return t;
+  let r=TR_CACHE.get(t); if(r!==undefined) return r; r=t; for(const [re,e] of TR_LIST){ re.lastIndex=0; if(re.test(r)){ re.lastIndex=0; r=r.replace(re,e); } }
+  if(TR_CACHE.size>5000) TR_CACHE.clear(); TR_CACHE.set(t,r); return r; }
+const TR_SKIP='#radioLog,#debrief,#radioTxt,script,style';
+const TR_ORIG=new WeakMap();   // szövegcsomópont → {hu, en}
+function trNode(t){ if(!t.parentElement||t.parentElement.closest(TR_SKIP)) return;
+  const v=t.nodeValue, m=TR_ORIG.get(t);
+  if(curLang==='en'){ if(m&&v===m.en) return; const en=trS(v); TR_ORIG.set(t,{hu:v,en}); if(en!==v) t.nodeValue=en; }
+  else if(m&&v===m.en&&m.en!==m.hu){ t.nodeValue=m.hu; } }
+function trTree(root){ if(root.nodeType===3){ trNode(root); return; } if(root.nodeType!==1) return;
+  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null); let n; while((n=w.nextNode())) trNode(n); }
+new MutationObserver(ms=>{ if(curLang!=='en') return; for(const m of ms){ if(m.type==='characterData') trNode(m.target); else m.addedNodes.forEach(trTree); } })
+  .observe(document.documentElement,{childList:true,subtree:true,characterData:true});
+(function(){ const P=CanvasRenderingContext2D.prototype, ft=P.fillText, mt=P.measureText;
+  P.fillText=function(t,...a){ return ft.call(this,trS(t),...a); }; P.measureText=function(t){ return mt.call(this,trS(t)); }; })();
+function applyLang(l){ curLang=l; trTree(document.body);
+  const ki=document.getElementById('keyIn'); if(ki){ if(!ki.dataset.hu) ki.dataset.hu=ki.placeholder; ki.placeholder=l==='en'?trS(ki.dataset.hu):ki.dataset.hu; }
   document.documentElement.lang=l; }
 
 // ---------- lapozás (távirányító D-pad: bal/jobb, vagy 1-2-3) ----------
