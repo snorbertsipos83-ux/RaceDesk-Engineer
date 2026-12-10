@@ -35,7 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from rf2_structs import rF2MappedBufferVersionBlock, rF2Scoring, rF2Telemetry
 from mernok import Mernok
 
-VERZIO = "1.5"
+VERZIO = "1.6"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -378,6 +378,8 @@ class Feldolgozo:
         self.idojaras = []
         self.garazs_rest = None      # az LMU REST API garázs-adatai (ha elérhető)
         self.idojaras_rest = None    # az LMU REST API időjárás-terve (ha elérhető)
+        self.allas_rest = {}         # REST állás: slot-azonosító / pilótanév → {"num", "team"} (valódi rajtszám, ha a játék adja)
+        self.allas_minta = None
 
     # -- mentés / betöltés pályánként és autónként --
     def _fajl(self):
@@ -401,6 +403,16 @@ class Feldolgozo:
                 json.dump({"legjobb": self.legjobb, "palya": self.palya, "szektorhatar": self.szektorhatar}, f)
         except OSError:
             pass
+
+    def rest_szam(self, vid, nev):
+        """Ha a járműnévben nincs valódi rajtszám (egyedi csapat), a REST állásból próbáljuk."""
+        # elsőként név szerint (biztos egyezés); slot szerint csak akkor, ha a név nem mond ellent
+        a = self.allas_rest.get(("nev", nev))
+        if a is None:
+            a = self.allas_rest.get(("slot", str(vid))) or {}
+            if a.get("nev") and nev and a["nev"] != nev:
+                return ""
+        return a.get("num", "")
 
     def feldolgoz(self, sc, tel, kuld_nyomvonal):
         si = sc.mScoringInfo
@@ -440,7 +452,7 @@ class Feldolgozo:
                 else (v.mLastSector2 - v.mLastSector1 if v.mLastSector2 > 0 and v.mLastSector1 > 0 else 0)
             ls3 = v.mLastLapTime - v.mLastSector2 if v.mLastLapTime > 0 and v.mLastSector2 > 0 else 0
             autok.append({
-                "id": vid, "cls": cls, "num": rajtszam(m), "name": szoveg(v.mDriverName),
+                "id": vid, "cls": cls, "num": rajtszam(m) or self.rest_szam(vid, szoveg(v.mDriverName)), "name": szoveg(v.mDriverName),
                 "me": bool(v.mIsPlayer), "pos": v.mPlace, "laps": v.mTotalLaps, "lapDist": v.mLapDist,
                 "total": v.mTotalLaps * hossz + v.mLapDist, "x": v.mPos.x, "z": v.mPos.z,
                 "last": v.mLastLapTime if v.mLastLapTime > 0 else 0, "best": v.mBestLapTime if v.mBestLapTime > 0 else 0,
@@ -669,6 +681,36 @@ def rest_json(ut, idokorlat=1.5):
     return json.loads(nyers.decode("utf-8", errors="replace"))
 
 
+def _kulcs(d, *nevek):
+    """Kis- és nagybetűtől független mezőkeresés egy REST-objektumban."""
+    if not isinstance(d, dict):
+        return None
+    kisbetus = {str(k).lower(): v for k, v in d.items()}
+    for n in nevek:
+        if n.lower() in kisbetus and kisbetus[n.lower()] not in (None, ""):
+            return kisbetus[n.lower()]
+    return None
+
+
+def allas_feldolgoz(v):
+    """A /rest/watch/standings válaszából slot → rajtszám/csapat térkép. A 397 a játék helyőrzője, azt kihagyjuk."""
+    sorok = v if isinstance(v, list) else (_kulcs(v, "standings", "vehicles", "entries") or [])
+    ki = {}
+    for e in sorok if isinstance(sorok, list) else []:
+        szam = _kulcs(e, "carNumber", "vehicleNumber", "number")
+        szam = str(szam).strip().lstrip("#") if szam is not None else ""
+        if not re.fullmatch(r"\d{1,4}", szam) or szam == "397":
+            szam = ""
+        nev = _kulcs(e, "driverName", "name")
+        adat = {"num": szam, "team": str(_kulcs(e, "fullTeamName", "teamName") or ""), "nev": str(nev or "")}
+        slot = _kulcs(e, "slotID", "slotId", "id")
+        if slot is not None:
+            ki[("slot", str(slot))] = adat
+        if nev:
+            ki[("nev", str(nev))] = adat
+    return ki
+
+
 def rest_szal(fd):
     szamlalo = 0
     while True:
@@ -688,11 +730,17 @@ def rest_szal(fd):
                 except Exception:
                     pass
             fd.garazs_rest = garazs or None
+            try:
+                v = rest_json("/rest/watch/standings", 2.0)
+                fd.allas_rest = allas_feldolgoz(v)
+                fd.allas_minta = (v[:4] if isinstance(v, list) else v) if v else None
+            except Exception:
+                fd.allas_rest = {}
             # minta mentése (pályánként egyszer), hogy a pontos formátum alapján lehessen finomítani
-            if garazs and fd.kulcs and getattr(fd, "minta_mentve", None) != fd.kulcs:
+            if (garazs or fd.allas_minta) and fd.kulcs and getattr(fd, "minta_mentve", None) != fd.kulcs:
                 try:
                     with open(os.path.join(adatmappa(), "rest_minta.json"), "w", encoding="utf-8") as f:
-                        json.dump({"palya_auto": fd.kulcs, "garazs": garazs, "idojaras": fd.idojaras_rest}, f, ensure_ascii=False, indent=1)
+                        json.dump({"palya_auto": fd.kulcs, "garazs": garazs, "idojaras": fd.idojaras_rest, "allas": fd.allas_minta}, f, ensure_ascii=False, indent=1)
                     fd.minta_mentve = fd.kulcs
                 except OSError:
                     pass
