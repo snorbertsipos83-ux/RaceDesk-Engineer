@@ -35,7 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from rf2_structs import rF2MappedBufferVersionBlock, rF2Scoring, rF2Telemetry
 from mernok import Mernok
 
-VERZIO = "1.6"
+VERZIO = "1.7"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -532,7 +532,7 @@ class Feldolgozo:
                     fpk = elhasznalt / (megtett / hossz)
             en = {"num": next((a["num"] for a in autok if a["me"]), ""), "carName": re.sub(r"#\s*\d+", "", szoveg(t.mVehicleName)).strip(" :·-")[:30],
                   "lap": jv.mTotalLaps + 1, "lapDist": d, "gear": t.mGear, "speed": sp, "rpm": t.mEngineRPM,
-                  "maxRpm": t.mEngineMaxRPM or 9000, "delta": delta, "fuel": t.mFuel, "fuelCap": t.mFuelCapacity or 100,
+                  "maxRpm": t.mEngineMaxRPM or 9000, "delta": delta if abs(delta) < 30 and not jv.mInPits else None, "fuel": t.mFuel, "fuelCap": t.mFuelCapacity or 100,
                   "fuelPerLap": fpk, "ve": self.ve, "water": t.mEngineWaterTemp, "oil": t.mEngineOilTemp,
                   "lastLap": jv.mLastLapTime if jv.mLastLapTime > 0 else 0,
                   "best": jv.mBestLapTime if jv.mBestLapTime > 0 else 0,
@@ -543,7 +543,7 @@ class Feldolgozo:
                            "rideF": round(t.mFrontRideHeight * 1000, 1), "rideR": round(t.mRearRideHeight * 1000, 1),
                            "dfF": round(t.mFrontDownforce), "dfR": round(t.mRearDownforce), "drag": round(t.mDrag),
                            "wing": round(t.mFrontWingHeight * 1000, 1), "boost": round(t.mTurboBoostPressure / 100000, 2) if t.mTurboBoostPressure > 1000 else round(t.mTurboBoostPressure, 2),
-                           "battery": round(t.mBatteryChargeFraction * 100, 1) if t.mBatteryChargeFraction > 0 else None,
+                           "battery": round(t.mBatteryChargeFraction * 100, 1) if 0 < t.mBatteryChargeFraction <= 1.0001 else None,  # hibrid nélkül értelmetlen (pl. 206 %)
                            "gears": t.mMaxGears,
                            "wheels": [{"camber": round(math.degrees(t.mWheels[k].mCamber), 2),
                                        "toe": round(math.degrees(t.mWheels[k].mToe), 2),
@@ -807,6 +807,8 @@ class Kezelo(BaseHTTPRequestHandler):
         if ut in ("/", "/index.html"):
             with open(eroforras(os.path.join("web", "index.html")), "rb") as f:
                 return self._kuld(200, "text/html; charset=utf-8", f.read())
+        if ut == "/helyi":   # ez a gép-e a kérő (csak itt lehet API-kulcsot beírni)
+            return self._kuld(200, "application/json", json.dumps({"helyi": self._helyi()}).encode())
         if ut == "/favicon.ico":
             return self._kuld(204, "image/x-icon", b"")
         self._kuld(404, "text/plain", b"nincs ilyen")
@@ -828,11 +830,17 @@ class Kezelo(BaseHTTPRequestHandler):
             if "mernok_hang" in adat:
                 b["mernok_hang"] = bool(adat["mernok_hang"])
             # API-kulcsot csak erről a gépről lehet beállítani
-            if "anthropic_api_kulcs" in adat and self.client_address[0] in (["127.0.0.1"] + helyi_ipk()):
+            if "anthropic_api_kulcs" in adat and self._helyi():
                 b["anthropic_api_kulcs"] = str(adat["anthropic_api_kulcs"]).strip()
             beallitas_ment(b)
             return self._kuld(200, "application/json", json.dumps({"ok": True}).encode())
         self._kuld(404, "text/plain", b"nincs ilyen")
+
+    def _helyi(self):
+        ip = self.client_address[0]
+        if ip.startswith("::ffff:"):
+            ip = ip[7:]
+        return ip in (["127.0.0.1", "::1"] + helyi_ipk())
 
     def _websocket(self):
         kulcs = self.headers.get("Sec-WebSocket-Key", "")

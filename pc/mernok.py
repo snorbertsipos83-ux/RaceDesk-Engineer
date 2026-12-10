@@ -77,6 +77,22 @@ def fmt_kor(t):
     return f"{m}:{t - m * 60:06.3f}" if m else f"{t:.3f}"
 
 
+def setup_kivonat(gr):
+    """A garázsbeállítás állítható értékei a mérnöknek (nem állítható / N/A nélkül)."""
+    try:
+        gv = gr["/rest/garage/UIScreen/CarSetupOverview"]["carSetup"]["garageValues"]
+    except (TypeError, KeyError):
+        return "nincs adat (a játék REST felülete nem válaszolt)"
+    ki = {}
+    for k, v in gv.items():
+        if not isinstance(v, dict) or v.get("available") is False:
+            continue
+        sz = str(v.get("stringValue", "")).strip()
+        if sz and sz not in ("N/A", "Non-adjustable", "Detached", "Fixed"):
+            ki[k.replace("VM_", "").replace("WM_", "")] = sz
+    return ki
+
+
 def vezeteknev(c):
     """Ha nincs valódi rajtszám (egyedi csapat), a pilótát a vezetéknevével nevezzük meg."""
     n = (c.get("name") or "").strip()
@@ -91,6 +107,7 @@ class Mernok:
         self.kov_id = 1
         self.utoljara = {}          # kulcs -> idő (ismétlés-gátlás)
         self.elozo = None
+        self.fuggo_kor = None       # kör vége, aminek az ideje még nem érkezett meg (a játék késve írja be)
         self.korok = []             # saját körök összefoglalója (kiértékeléshez)
         self.kiertekeles = {"text": "", "t": 0, "busy": False, "err": ""}
         self.llm_allapot = ""
@@ -173,8 +190,15 @@ class Mernok:
             self._kek(st, me_car, blue)
             # --- kör vége ---
             me, pme = st["me"], e["me"]
-            if me["lap"] != pme["lap"] and me.get("lastLap", 0) > 0:
-                self._kor_vege(st, me_car, me)
+            if me["lap"] != pme["lap"]:
+                # a köridő gyakran csak a körváltás után néhány tized mp-cel érkezik; érvénytelen kör esetén 0 marad
+                self.fuggo_kor = {"t": time.time(), "regi": pme.get("lastLap", 0), "kor": me["lap"] - 1}
+            if self.fuggo_kor:
+                uj = me.get("lastLap", 0)
+                friss = uj > 0 and abs(uj - self.fuggo_kor["regi"]) > 1e-3
+                if friss or time.time() - self.fuggo_kor["t"] > 4:
+                    self._kor_vege(st, me_car, me, ervenyes=friss, kor=self.fuggo_kor["kor"])
+                    self.fuggo_kor = None
             # --- helyezés ---
             if st["session"]["name"] == "VERSENY" and me_car["pos"] != e["pos"]:
                 self.mond(self.T("pos", pos=me_car["pos"]), "pos", "pos", 8)
@@ -207,12 +231,14 @@ class Mernok:
         if blue_jatek and not bemondva:
             self.mond(self.T("blue"), "blue", "kek", 30)
 
-    def _kor_vege(self, st, me_car, me):
+    def _kor_vege(self, st, me_car, me, ervenyes=True, kor=None):
         szakasz = st["session"]["name"]
-        utolso, legjobb = me.get("lastLap", 0), me.get("best", 0)
+        utolso, legjobb = (me.get("lastLap", 0) if ervenyes else 0), me.get("best", 0)
         tyres = me.get("tyres") or []
-        self.korok.append({"kor": me["lap"] - 1, "ido": round(utolso, 3), "s1": round(me.get("lastS1", 0), 3),
-                           "s2": round(me.get("lastS2", 0), 3), "uzemanyag": round(me.get("fuel", 0), 2),
+        self.korok.append({"kor": kor if kor is not None else me["lap"] - 1,
+                           "ido": fmt_kor(utolso) if utolso > 0 else "érvénytelen / nincs idő",
+                           "s1": round(me.get("lastS1", 0), 3) if ervenyes else None,
+                           "s2": round(me.get("lastS2", 0), 3) if ervenyes else None, "uzemanyag_L": round(me.get("fuel", 0), 2),
                            "gumi_hok_BE_JE_BH_JH": [t.get("temps") for t in tyres],
                            "karkasz": [t.get("carcass") for t in tyres], "kopas": [t.get("wear") for t in tyres],
                            "nyomas": [t.get("press") for t in tyres], "fek": [t.get("brake") for t in tyres],
@@ -221,7 +247,7 @@ class Mernok:
         hu = self.nyelv == "hu"
         if legjobb and abs(utolso - legjobb) < 1e-3:
             self.mond(self.T("pb", lap=fmt_kor(utolso)), "pb", "pb", 5)
-        elif szakasz != "VERSENY" and legjobb:
+        elif szakasz != "VERSENY" and legjobb and utolso > 0:
             d = utolso - legjobb
             ds = (f"+{d:.1f}" if d >= 0 else f"{d:.1f}")
             self.mond(self.T("lap", lap=fmt_kor(utolso), d=ds.replace(".", ",") if hu else ds), "lap", "lap", 5)
@@ -275,16 +301,18 @@ class Mernok:
         i = next((k for k, c in enumerate(autok) if c.get("me")), 0)
         szomszed = []
         for c in autok[max(0, i - 2): i + 3]:
-            szomszed.append({"hely": c["pos"], "szam": c["num"], "nev": c["name"], "kat": c["cls"], "utolso": round(c.get("last", 0), 3),
-                             "legjobb": round(c.get("best", 0), 3), "box": c.get("pits", 0), "te": bool(c.get("me"))})
+            szomszed.append({"hely": c["pos"], "rajtszam": c["num"] or "nincs (egyedi csapat)", "nev": c["name"], "kat": c["cls"],
+                             "utolso": fmt_kor(c.get("last", 0)), "legjobb": fmt_kor(c.get("best", 0)), "kiallasok": c.get("pits", 0), "te": bool(c.get("me"))})
         o = {
             "szakasz": st["session"]["name"], "palya": st["session"]["track"], "hatralevo_ido_s": round(st["session"].get("timeLeft", -1)),
             "zaszlo": st["session"].get("flag"), "levego_C": st["session"].get("air"), "palya_C": st["session"].get("trackTemp"),
             "eso": st["session"].get("rain"), "nedvesseg": st["session"].get("wetAvg"),
             "auto": me.get("carName"), "hely": me_car["pos"], "kategoria_hely": me_car.get("classPos"), "kor": me.get("lap"),
-            "utolso_kor": round(me.get("lastLap", 0), 3), "legjobb_kor": round(me.get("best", 0), 3),
-            "uzemanyag_L": round(me.get("fuel", 0), 2), "fogyasztas_L_kor": round(me.get("fuelPerLap", 0), 2),
-            "virt_energia": me.get("ve"), "korulotted": szomszed, "utolso_korok": self.korok[-8 if reszletes else -4:],
+            "utolso_kor": fmt_kor(me.get("lastLap", 0)) if me.get("lastLap", 0) > 0 else "nincs (érvénytelen vagy box)",
+            "legjobb_kor": fmt_kor(me.get("best", 0)),
+            "uzemanyag_L": round(me.get("fuel", 0), 2),
+            "fogyasztas_L_kor": round(me.get("fuelPerLap"), 2) if (me.get("fuelPerLap") or 0) > 0 else "még nincs mérve",
+            "virt_energia": me.get("ve") if (me.get("ve") or -1) >= 0 else "ebben az autóban nincs", "korulotted": szomszed, "utolso_korok": self.korok[-8 if reszletes else -4:],
             "eddigi_radio": [m["text"] for m in self.uzenetek[-6:]],
         }
         if reszletes:
@@ -293,6 +321,7 @@ class Mernok:
             lt, bt = st.get("lapTrace") or [], st.get("bestTrace") or []
             o["kor_osszevetes_50m"] = self._osszevet(lt, bt, st.get("trackLen") or 1)
             o["mech"] = me.get("mech")
+            o["setup"] = setup_kivonat(st.get("garageRest"))
         return o
 
     @staticmethod
@@ -328,16 +357,22 @@ class Mernok:
         req = urllib.request.Request(API_URL, data=json.dumps(test).encode("utf-8"), method="POST",
                                      headers={"x-api-key": self.api_kulcs(), "anthropic-version": "2023-06-01",
                                               "content-type": "application/json"})
-        with urllib.request.urlopen(req, timeout=60) as r:
+        with urllib.request.urlopen(req, timeout=150) as r:
             v = json.loads(r.read().decode("utf-8"))
-        return "".join(b.get("text", "") for b in v.get("content", []) if b.get("type") == "text").strip()
+        szoveg = "".join(b.get("text", "") for b in v.get("content", []) if b.get("type") == "text").strip()
+        if v.get("stop_reason") == "max_tokens":
+            szoveg += "\n\n(…a válasz itt a hosszkorlát miatt megszakadt)"
+        return szoveg
 
     def _rendszer(self):
         nyelv = SZOVEG[self.nyelv]
         kb = self.kb or "(A tudásbázis-fájl hiányzik: RaceDesk_adatok/tudasbazis.md)"
         szabaly = (nyelv["radio_sys"] + f" Mindig {nyelv['lang_name']} nyelven válaszolj (language: {nyelv['lang_name']}). "
                    "Csak a kapott adatokból dolgozz, soha ne találj ki számot. Ha valamihez nincs adat, mondd ki. "
-                   "A szakasz (szabadedzés / időmérő / verseny) szerint viselkedj, ahogy a tudásbázis D) része leírja.")
+                   "A szakasz (szabadedzés / időmérő / verseny) szerint viselkedj, ahogy a tudásbázis D) része leírja. "
+                   "Formátum: köridőket mindig perc:másodperc.ezred alakban írj (pl. 1:28.625), soha ne másodpercben. "
+                   "Soha ne írj ki JSON-mezőneveket, kódot vagy aláhúzásos kulcsokat (pl. korok_mind); helyettük köznyelvi kifejezést használj. "
+                   "Ha valamihez nincs adat, azt egyszer, röviden mondd ki, és ne találgass.")
         return ("TUDÁSBÁZIS (versenymérnöki kivonat):\n" + kb, szabaly)
 
     def _llm_szal(self):
@@ -374,8 +409,9 @@ class Mernok:
                           "\n\nFelépítés: 1) Összegzés 2) A 3 legnagyobb időveszteség helye (méter a körben) okkal és konkrét "
                           "technikai tanáccsal, a 'kor_osszevetes_50m' alapján [d, seb_most, seb_legjobb, gaz_most, gaz_legjobb, fek_most, fek_legjobb] "
                           "3) Gumik, fékek, hőmérsékletek értékelése 4) Max. 3 setup-javaslat prioritással, indoklással "
-                          "5) Terv a következő futásra. Tömören, pontokba szedve.")
-                    v = self._api(self.beall.get("mernok_modell_elemzes", "claude-sonnet-5-5"), self._rendszer(), uz, 1800)
+                          "5) Terv a következő futásra. Tömören, pontokba szedve, legfeljebb kb. 450 szóban. "
+                          "A setup-javaslatoknál a 'setup' részben kapott jelenlegi értékekből indulj ki.")
+                    v = self._api(self.beall.get("mernok_modell_elemzes", "claude-sonnet-5-5"), self._rendszer(), uz, 4000)
                     self.kiertekeles.update({"text": v, "t": time.time(), "busy": False, "err": ""})
                     self.llm_allapot = "ok"
             except urllib.error.HTTPError as e:

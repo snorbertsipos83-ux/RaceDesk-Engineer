@@ -117,6 +117,8 @@ tr.sel td{background:rgba(255,255,255,.10)!important;box-shadow:inset 0 2px 0 #f
 /* 4. IDŐJÁRÁS */
 #p4{grid-template-columns:720px 1fr}
 #p4r{display:grid;grid-template-rows:1fr 380px;gap:8px;min-height:0}
+#p4l{display:grid;grid-template-rows:auto 1fr;gap:8px;min-height:0}
+#p4l .wx{min-height:104px;padding:8px 14px}
 #wxGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:6px 14px}
 .wx{background:var(--panel2);border-radius:4px;padding:10px 14px;min-height:150px;display:flex;flex-direction:column;justify-content:space-between}
 .wx .l{font-size:13px;color:var(--dim);letter-spacing:1.5px;text-transform:uppercase}
@@ -128,6 +130,12 @@ tr.sel td{background:rgba(255,255,255,.10)!important;box-shadow:inset 0 2px 0 #f
 .tree .h{color:var(--me);font-weight:700;letter-spacing:1px;margin:8px 0 2px;break-after:avoid;text-transform:uppercase;font-size:13px}
 .tree .r{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #141a21;padding:2px 0;break-inside:avoid}
 .tree .r span{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .tree .r b{font-weight:600;white-space:nowrap}
+.setup{padding:6px 12px;overflow:auto;height:calc(100% - 32px);font-size:15px;display:grid;grid-template-columns:1fr 1fr;gap:6px 26px;align-content:start}
+.setup .grp{break-inside:avoid}
+.setup .h{color:var(--me);font-weight:700;letter-spacing:1px;margin:6px 0 2px;text-transform:uppercase;font-size:13px}
+.setup .r{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #141a21;padding:2px 0}
+.setup .r span{color:var(--dim)} .setup .r b{font-weight:600;white-space:nowrap}
+.setup table{grid-column:1/3;font-size:14px} .setup .empty{grid-column:1/3;color:var(--dim);padding:20px 0;font-size:17px;line-height:1.5}
 .tree .empty{color:var(--dim);column-span:all;padding:20px 0;font-size:17px;line-height:1.5}
 /* 6. MÉRNÖK */
 #p6{grid-template-columns:1fr 1fr}
@@ -258,7 +266,10 @@ body.portrait #help{display:none}
 
   <!-- 4. IDŐJÁRÁS -->
   <div class="page" id="p4">
-    <div class="panel"><div class="ptitle">Időjárás most · <b id="wxState">–</b></div><div id="wxGrid"></div></div>
+    <div id="p4l">
+      <div class="panel"><div class="ptitle">Időjárás most · <b id="wxState">–</b></div><div id="wxGrid"></div></div>
+      <div class="panel"><div class="ptitle">Pálya felülről · felhő- és eső-szimuláció · <b id="wxMapInfo"></b></div><canvas class="pc" id="wxMap"></canvas></div>
+    </div>
     <div id="p4r">
       <div class="panel" id="wxHistP"><div class="ptitle">Változás a szakasz alatt · <b style="color:#7fd0ff">levegő</b> · <b style="color:#ff9a3c">pálya</b> · <b style="color:#2f7df6">eső</b> · <b style="color:#9aa4ae">felhő</b> · <b style="color:#18d6c8">nedvesség</b></div><canvas class="pc" id="wxC"></canvas></div>
       <div class="panel"><div class="ptitle">Időjárás-terv (LMU) · ▲▼ görgetés</div><div id="wxRest" class="tree"></div></div>
@@ -271,7 +282,7 @@ body.portrait #help{display:none}
       <div id="garGrid"></div>
       <table id="garWheels"><thead><tr><th class="l">KERÉK</th><th>BAL ELSŐ</th><th>JOBB ELSŐ</th><th>BAL HÁTSÓ</th><th>JOBB HÁTSÓ</th></tr></thead><tbody></tbody></table>
     </div>
-    <div class="panel"><div class="ptitle">Autóbeállítás (LMU garázs) · ▲▼ görgetés · <b id="garSrc"></b></div><div id="garBody" class="tree"></div></div>
+    <div class="panel"><div class="ptitle">Autóbeállítás (LMU garázs) · ▲▼ görgetés · <b id="garSrc"></b></div><div id="garBody" class="setup"></div></div>
   </div>
 
   <!-- 6. MÉRNÖK -->
@@ -694,7 +705,7 @@ function drawCar(st){
     <div class="row"><span>Fék</span><b style="color:${brakeCol(t.brake)}">${Math.round(t.brake)} °C</b></div></div>`; }).join('');
   const nb=(l,v,c)=>`<div class="nb"><div class="l">${l}</div><div class="v" style="color:${c||'var(--txt)'}">${v}</div></div>`;
   $('sysGrid').innerHTML = nb('Víz',Math.round(m.water)+' °C',thr(m.water,100,110))+nb('Olaj',Math.round(m.oil)+' °C',thr(m.oil,115,125))
-    + nb('Fokozat / seb.', (m.gear<0?'R':m.gear===0?'N':m.gear)+' · '+Math.round(m.speed))+nb('Delta', sgn(m.delta), m.delta>0?'var(--red)':'var(--green)');
+    + nb('Fokozat / seb.', (m.gear<0?'R':m.gear===0?'N':m.gear)+' · '+Math.round(m.speed))+nb('Delta', m.delta==null?'–':sgn(m.delta), m.delta==null?'var(--dim)':m.delta>0?'var(--red)':'var(--green)');
   const hb=(l,v,txt,col)=>`<div class="hb"><div class="top"><span>${l}</span><b>${txt}</b></div><div class="track"><i style="width:${Math.max(0,Math.min(100,v*100))}%;background:${col}"></i></div></div>`;
   const fr=m.fuel/Math.max(1,m.fuelCap);
   $('sysBars').innerHTML = hb('ÜZEMANYAG',fr,m.fuel.toFixed(1)+' / '+m.fuelCap+' L · '+(m.fuelPerLap>0?m.fuelPerLap.toFixed(2)+' L/kör':''),fr<0.1?'var(--red)':fr<0.25?'var(--yellow)':'var(--green)')
@@ -735,12 +746,68 @@ function drawLapTable(st){
 function wetText(w){ if(w==null) return '–'; if(w<0.05) return 'SZÁRAZ'; if(w<0.25) return 'NYIRKOS'; if(w<0.6) return 'NEDVES'; return 'VIZES'; }
 function rainText(r){ if(!(r>0.02)) return 'nincs eső'; if(r<0.15) return 'szitálás'; if(r<0.4) return 'eső'; if(r<0.7) return 'erős eső'; return 'felhőszakadás'; }
 function trend(hist,key,sec){ if(!hist||hist.length<2) return null; const last=hist[hist.length-1]; const old=hist.find(h=>h.t>=last.t-sec)||hist[0]; return last.t-old.t>60? (last[key]-old[key]) : null; }
+
+// ---------- LMU időjárás-terv (REST /rest/sessions/weather) ----------
+const WX_SZAKASZ={PRACTICE:'Szabadedzés',QUALIFY:'Időmérő',RACE:'Verseny'};
+const WX_PONT=['START','NODE_25','NODE_50','NODE_75','FINISH'], WX_PONT_NEV={START:'eleje',NODE_25:'25%',NODE_50:'50%',NODE_75:'75%',FINISH:'vége'};
+const EG_HU={'clear':'derült','light clouds':'kevés felhő','partially cloudy':'részben felhős','mostly cloudy':'nagyrészt felhős','overcast':'borult',
+  'light rain':'gyenge eső','rain':'eső','heavy rain':'erős eső','storm':'zivatar','thunderstorm':'zivatar','drizzle':'szitálás'};
+const IRANY_HU={North:'É',NorthEast:'ÉK','North East':'ÉK',East:'K',SouthEast:'DK','South East':'DK',South:'D',SouthWest:'DNy','South West':'DNy',West:'Ny',NorthWest:'ÉNy','North West':'ÉNy'};
+function wxTerv(w){ if(!w||typeof w!=='object') return null; const ki={};
+  for(const [sz,pontok] of Object.entries(w)){ if(!WX_SZAKASZ[sz]||typeof pontok!=='object') continue;
+    ki[sz]=WX_PONT.filter(p=>pontok[p]).map(p=>{ const n=pontok[p], v=k=>n[k]&&n[k].currentValue, t=k=>n[k]&&n[k].stringValue;
+      return {pont:p, eg:v('WNV_SKY'), egT:t('WNV_SKY'), eso:v('WNV_RAIN_CHANCE'), hom:v('WNV_TEMPERATURE'), para:v('WNV_HUMIDITY'), szelT:t('WNV_WINDSPEED'), iranyT:t('WNV_WINDDIRECTION'), szel:v('WNV_WINDSPEED')}; }); }
+  return Object.keys(ki).length?ki:null; }
+function wxAktSzakasz(s){ return /IDŐMÉRŐ/.test(s.name||'')?'QUALIFY':/VERSENY/.test(s.name||'')?'RACE':'PRACTICE'; }
+function wxAktPont(terv,s){ const l=terv&&terv[wxAktSzakasz(s)]; if(!l||!l.length) return null;
+  const el=s.elapsed||0, tl=s.timeLeft>0?s.timeLeft:0, fr=el+tl>0?el/(el+tl):0; const idx={START:0,NODE_25:.25,NODE_50:.5,NODE_75:.75,FINISH:1};
+  return l.reduce((a,b)=>Math.abs(idx[b.pont]-fr)<Math.abs(idx[a.pont]-fr)?b:a); }
+function wxTervHtml(terv,s){ if(!terv) return '';
+  const akt=wxAktSzakasz(s), ap=wxAktPont(terv,s);
+  return Object.entries(terv).map(([sz,l])=>{ const fej=l.map(n=>`<th${sz===akt&&ap&&ap.pont===n.pont?' style="color:var(--me)"':''}>${WX_PONT_NEV[n.pont]}</th>`).join('');
+    const sor=(nev,f)=>`<tr><td class="l small">${nev}</td>${l.map(n=>`<td>${f(n)}</td>`).join('')}</tr>`;
+    return `<div class="h" style="column-span:all${sz===akt?';color:var(--me)':''}">${WX_SZAKASZ[sz]}${sz===akt?' · most':''}</div><table style="column-span:all;margin-bottom:8px"><thead><tr><th class="l">SZAKASZ RÉSZE</th>${fej}</tr></thead><tbody>`+
+      sor('Ég',n=>EG_HU[String(n.egT||'').toLowerCase()]||n.egT||'–')+sor('Eső esélye',n=>n.eso!=null?n.eso+'%':'–')+sor('Hőmérséklet',n=>n.hom!=null?n.hom+' °C':'–')+
+      sor('Páratartalom',n=>n.para!=null?n.para+'%':'–')+sor('Szél',n=>(String(n.szelT||'–').replace(/kph/i,'km/h'))+(n.iranyT?' · '+(IRANY_HU[n.iranyT]||n.iranyT):''))+`</tbody></table>`; }).join(''); }
+function wxSzelKmh(n){ if(!n) return null; const m=String(n.szelT||'').match(/([\d.]+)\s*(kph|km\/h|mph|m\/s)?/i); if(!m) return null; let v=+m[1]; const u=(m[2]||'kph').toLowerCase(); return u==='mph'?v*1.609:u==='m/s'?v*3.6:v; }
+// Felülnézeti pályakép szimulált felhőkkel és esővel (a felhősség, eső, szél és nedvesség a játékból jön).
+let wxFelhok=null;
+function drawWxMap(st, felho, eso, szelKmh, szelIrany){
+  const [g,W,Hh]=cv('wxMap'); const tr=st.track||[];
+  // "terep" háttér
+  const gr=g.createLinearGradient(0,0,W,Hh); gr.addColorStop(0,'#1d2a1c'); gr.addColorStop(1,'#16211a'); g.fillStyle=gr; g.fillRect(0,0,W,Hh);
+  g.globalAlpha=.08; for(let i=0;i<60;i++){ const x=(i*97)%W, y=(i*53)%Hh; g.fillStyle=i%3?'#2e4a2a':'#3a3324'; g.beginPath(); g.arc(x,y,14+(i*7)%30,0,7); g.fill(); } g.globalAlpha=1;
+  if(tr.length>10 && !tr.some(p=>!p)){
+    const xs=tr.map(p=>p[0]), zs=tr.map(p=>p[1]); const x0=Math.min(...xs),x1=Math.max(...xs),z0=Math.min(...zs),z1=Math.max(...zs);
+    const sc=Math.min((W-60)/(x1-x0||1),(Hh-60)/(z1-z0||1)), ox=(W-(x1-x0)*sc)/2, oz=(Hh-(z1-z0)*sc)/2;
+    const P=p=>[ox+(p[0]-x0)*sc, Hh-(oz+(p[1]-z0)*sc)];
+    const vonal=(w,c)=>{ g.strokeStyle=c; g.lineWidth=w; g.lineJoin='round'; g.beginPath(); tr.forEach((p,i)=>{ const q=P(p); i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]); }); g.closePath(); g.stroke(); };
+    vonal(16,'#3a4148'); const wet=(st.session||{}).wetAvg||0; vonal(11, wet>0.05?`rgb(${60-wet*30},${70-wet*20},${90+wet*80})`:'#5b636b'); vonal(1.5,'rgba(255,255,255,.35)');
+    const me=(st.cars||[]).find(c=>c.me); if(me){ const q=P([me.x,me.z]); g.fillStyle='#18d6c8'; g.beginPath(); g.arc(q[0],q[1],7,0,7); g.fill(); }
+  } else { g.fillStyle='#6b7480'; g.font='16px '+FONT; g.textAlign='center'; g.fillText('A pálya rajza az első körök után jelenik meg.',W/2,Hh/2); }
+  // felhők: számuk és sűrűségük a felhősségtől, sodródásuk a széltől függ
+  const n=Math.round(4+felho*22), t=Date.now()/1000, v=Math.max(2,(szelKmh||8))*1.2, a=((szelIrany||90)-90)*Math.PI/180;
+  if(!wxFelhok||wxFelhok.length!==n) wxFelhok=Array.from({length:n},(_,i)=>({x:((i*137)%997)/997, y:((i*331)%991)/991, r:.08+((i*71)%100)/100*.14}));
+  for(const f of wxFelhok){ const x=((f.x*W+Math.cos(a)*v*t)%(W+200)+W+200)%(W+200)-100, y=((f.y*Hh+Math.sin(a)*v*t)%(Hh+200)+Hh+200)%(Hh+200)-100, r=f.r*Math.min(W,Hh);
+    const cg=g.createRadialGradient(x,y,0,x,y,r); const sot=eso>0.05; cg.addColorStop(0,`rgba(${sot?120:235},${sot?125:240},${sot?135:245},${.15+felho*.45})`); cg.addColorStop(1,'rgba(200,205,210,0)');
+    g.fillStyle=cg; g.beginPath(); g.arc(x,y,r,0,7); g.fill();
+    if(eso>0.02){ g.strokeStyle=`rgba(120,170,255,${.25+eso*.5})`; g.lineWidth=1; const db=Math.round(6+eso*30);
+      for(let k=0;k<db;k++){ const rx=x+(((k*53+Math.floor(t*20))%100)/100-.5)*r*1.4, ry=y+(((k*29+Math.floor(t*35))%100)/100-.5)*r*1.4; g.beginPath(); g.moveTo(rx,ry); g.lineTo(rx-2,ry+9); g.stroke(); } } }
+  $('wxMapInfo').textContent = `felhő ${Math.round(felho*100)}% · eső ${Math.round(eso*100)}%`+(szelKmh!=null?` · szél ${Math.round(szelKmh)} km/h`:'');
+}
 function drawWeather(st){
-  const s=st.session||{}, h=st.weatherHist||[];
+  let s=st.session||{}; const h=st.weatherHist||[];
   const card=(l,v,u,sub)=>`<div class="wx"><div class="l">${l}</div><div class="v">${v}<small>${u||''}</small></div><div class="s">${sub||''}</div></div>`;
   const tr=(k,unit)=>{ const t=trend(h,k,600); return t==null?'trend: gyűjtés…':`10 perc alatt: <b style="color:${t>0.05?'var(--orange)':t<-0.05?'#7fd0ff':'var(--txt)'}">${t>0?'+':''}${t.toFixed(1)}${unit}</b>`; };
   const pc=v=>v==null?'–':Math.round(v*100);
-  const wd=s.windDir; const dirs=['É','ÉK','K','DK','D','DNy','Ny','ÉNy'];
+  const dirs=['É','ÉK','K','DK','D','DNy','Ny','ÉNy'];
+  const terv=wxTerv(st.weatherRest), ap=wxAktPont(terv,s);
+  const gvw=st.garageRest&&st.garageRest['/rest/garage/UIScreen/CarSetupOverview']; const cw=gvw&&gvw.currentWeather;
+  // A játék memóriája felhőre és szélre gyakran 0-t ad, ilyenkor a REST-ből (aktuális időjárás / terv) pótoljuk.
+  let felho=s.cloud; if(!(felho>0) && cw && cw.cloudCoverage!=null) felho=cw.cloudCoverage; if(!(felho>0) && ap && ap.eg!=null) felho=Math.min(1,ap.eg/4);
+  let szelKmh=s.windSpeed>0?s.windSpeed*3.6:wxSzelKmh(ap); const iranyBetu=ap&&ap.iranyT?(IRANY_HU[ap.iranyT]||ap.iranyT):null;
+  const wd = s.windSpeed>0 ? s.windDir : (iranyBetu?dirs.indexOf(iranyBetu)*45:null);
+  s = {...s, cloud:felho, windSpeed: szelKmh!=null?szelKmh/3.6:s.windSpeed};
   $('wxState').textContent = wetText(s.wetAvg)+' · '+rainText(s.rain);
   $('wxGrid').innerHTML =
     card('Levegő', s.air!=null?s.air.toFixed(1):'–','°C', tr('air',' °C')) +
@@ -763,7 +830,9 @@ function drawWeather(st){
     const line=(k,col,Yf,w)=>{ g.strokeStyle=col; g.lineWidth=w; g.beginPath(); h.forEach((p,i)=>{ i?g.lineTo(X(p.t),Yf(p[k])):g.moveTo(X(p.t),Yf(p[k])); }); g.stroke(); };
     line('cloud','#9aa4ae',Yp,1.5); line('wet','#18d6c8',Yp,2); line('air','#7fd0ff',Y,2.5); line('track','#ff9a3c',Y,2.5);
   }
-  $('wxRest').innerHTML = forecastHtml(st.weatherRest) + treeHtml(st.weatherRest, 'Az LMU időjárás-terve csak akkor érhető el, ha a játék fut és a helyi REST API válaszol. (A fenti adatok a játék memóriájából jönnek, azok mindig élők.)');
+  drawWxMap(st, s.cloud||0, s.rain||0, s.windSpeed!=null?s.windSpeed*3.6:null, wd);
+  const th=wxTervHtml(terv,s);
+  $('wxRest').innerHTML = th ? th : forecastHtml(st.weatherRest) + treeHtml(st.weatherRest, 'Az LMU időjárás-terve csak akkor érhető el, ha a játék fut és a helyi REST API válaszol. (A fenti adatok a játék memóriájából jönnek, azok mindig élők.)');
 }
 
 // Időjárás-terv idővonal: megkeresi a REST-válaszban azokat a listákat, amelyek elemei
@@ -803,6 +872,37 @@ function treeHtml(obj, emptyMsg){
     out.push(`<div class="r"><span>${prettyKey(label)}</span><b>${fmtVal(x)}</b></div>`); n++; };
   walk(obj,'',0); return out.join('') || `<div class="empty">${emptyMsg}</div>`;
 }
+
+// ---------- LMU garázsbeállítás (REST: garage/UIScreen/CarSetupOverview → carSetup.garageValues) ----------
+function setupVals(gr){ const o=gr&&gr['/rest/garage/UIScreen/CarSetupOverview']; return (o&&o.carSetup&&o.carSetup.garageValues)||null; }
+const SETUP_SKIP=/^(N\/A|Non-adjustable|Detached|)$/i;
+function sv(gv,k){ const v=gv&&gv[k]; if(!v||typeof v!=='object'||v.available===false) return null; const t=String(v.stringValue??'').trim(); return SETUP_SKIP.test(t)?null:t; }
+const SETUP_GRP=[
+ ['Elektronika',[['VM_TRACTIONCONTROLMAP','TC'],['VM_TRACTIONCONTROLPOWERCUTMAP','TC cut (teljesítményvágás)'],['VM_TRACTIONCONTROLSLIPANGLEMAP','TC slip (csúszási szög)'],['VM_ANTILOCKBRAKESYSTEMMAP','ABS'],['VM_ENGINE_MIXTURE','Motortérkép'],['VM_ENGINE_BRAKEMAP','Motorfék'],['VM_REGEN_LEVEL','Visszatöltés'],['VM_ELECTRIC_MOTOR_MAP','Villanymotor-térkép'],['VM_REV_LIMITER','Fordulatszám-határ']]],
+ ['Fékek',[['VM_BRAKE_BALANCE','Fékerő-elosztás (első:hátsó)'],['VM_BRAKE_MIGRATION','Fékmigráció'],['VM_BRAKE_PRESSURE','Max. pedálerő'],['VM_BRAKE_DUCTS','Fékhűtés elöl'],['VM_BRAKE_DUCTS_REAR','Fékhűtés hátul']]],
+ ['Aerodinamika',[['VM_FRONT_WING','Első szárny / splitter'],['VM_REAR_WING','Hátsó szárny']]],
+ ['Futómű',[['VM_FRONT_ANTISWAY','Első stabilizátor'],['VM_REAR_ANTISWAY','Hátsó stabilizátor'],['VM_FRONT_TOEIN','Összetartás elöl'],['VM_REAR_TOEIN','Összetartás hátul'],['VM_FRONT_3RD_SPRING','3. rugó elöl'],['VM_REAR_3RD_SPRING','3. rugó hátul']]],
+ ['Differenciálmű',[['VM_DIFF_PRELOAD','Előfeszítés'],['VM_DIFF_POWER','Gyorsítás (power)'],['VM_DIFF_COAST','Lassítás (coast)'],['VM_FRONT_DIFF_PRELOAD','Első diff. előfeszítés']]],
+ ['Üzemanyag, hűtés, kormány',[['VM_FUEL_LEVEL','Tankolás (arány)'],['VM_FUEL_CAPACITY','Tankméret'],['VM_VIRTUAL_ENERGY','Virtuális energia'],['VM_NUM_PITSTOPS','Tervezett kiállások'],['VM_WATER_RADIATOR','Vízhűtő nyílás'],['VM_OIL_RADIATOR','Olajhűtő nyílás'],['VM_STEER_LOCK','Kormány-elfordulás'],['VM_RATIO_SET','Áttétel-készlet']]]];
+const SETUP_KEREK=[['PRESSURE','Guminyomás (hideg)'],['COMPOUND','Keverék'],['CAMBER','Dőlésszög'],['RIDEHEIGHT','Hasmagasság'],['SPRING','Rugó'],['TENDERSPRING','Segédrugó'],['PACKERS','Ütközőbetét'],['SLOWBUMP','Lassú nyomó'],['SLOWREBOUND','Lassú húzó'],['FASTBUMP','Gyors nyomó'],['FASTREBOUND','Gyors húzó'],['BRAKEDISC','Féktárcsa'],['BRAKEPAD','Fékbetét']];
+function setupHtml(gv){
+  const used=new Set(); const out=[];
+  for(const [cim,lista] of SETUP_GRP){ const sorok=lista.map(([k,n])=>{ used.add(k); const v=sv(gv,k); return v==null?'':`<div class="r"><span>${n}</span><b>${v}</b></div>`; }).join('');
+    if(sorok) out.push(`<div class="grp"><div class="h">${cim}</div>${sorok}</div>`); }
+  // fokozatok: ha mind fix, egy sorban
+  const g=Object.keys(gv).filter(k=>/^VM_GEAR_(\d|FINAL|REVERSE)/.test(k)); g.forEach(k=>used.add(k));
+  const gvals=g.map(k=>sv(gv,k)).filter(v=>v!=null);
+  if(gvals.length) out.push(`<div class="grp"><div class="h">Váltó</div><div class="r"><span>Áttételek</span><b>${gvals.every(v=>/^fixed$/i.test(v))?'fix (nem állítható)':gvals.join(' / ')}</b></div></div>`);
+  // kerekenkénti táblázat
+  const W=['FL','FR','RL','RR']; const rows=SETUP_KEREK.map(([k,n])=>{ const vs=W.map(w=>{ const kk=`WM_${k}-W_${w}`; used.add(kk); return sv(gv,kk); });
+      return vs.every(v=>v==null)?'':`<tr><td class="l small">${n}</td>${vs.map(v=>`<td>${v??'–'}</td>`).join('')}</tr>`; }).join('');
+  Object.keys(gv).filter(k=>/^WM_/.test(k)).forEach(k=>used.add(k));
+  if(rows) out.push(`<table><thead><tr><th class="l">KERÉK</th><th>BAL ELSŐ</th><th>JOBB ELSŐ</th><th>BAL HÁTSÓ</th><th>JOBB HÁTSÓ</th></tr></thead><tbody>${rows}</tbody></table>`);
+  // ami kimaradt, de állítható
+  const egyeb=Object.keys(gv).filter(k=>!used.has(k) && /^VM_/.test(k)).map(k=>[k,sv(gv,k)]).filter(x=>x[1]!=null && !/^(Standard|Available|Off|0|0%|Fixed)$/i.test(x[1]));
+  if(egyeb.length) out.push(`<div class="grp"><div class="h">Egyéb</div>${egyeb.map(([k,v])=>`<div class="r"><span>${prettyKey(k.replace(/^VM_/,'')).toLowerCase()}</span><b>${v}</b></div>`).join('')}</div>`);
+  return out.join('');
+}
 // Több REST-válasz közül azt választja, amelyikben a legtöbb beállítás-jellegű érték van.
 // A mentett setupfájlok listáját (created / modified / name) hátrébb sorolja.
 function pickGarage(all){
@@ -841,6 +941,12 @@ function drawGarage(st){
     if(lat('boost') && mech.boost) items.push(['Turbónyomás (abszolút)', f(mech.boost,2,' bar')]);
     if(mech.battery!=null) items.push(['Akkumulátor', f(mech.battery,0,' %')]);
     items.push(['Fokozatok', mech.gears||'–']);
+    const gv0=setupVals(st.garageRest);
+    if(gv0){ [['VM_TRACTIONCONTROLMAP','TC'],['VM_TRACTIONCONTROLPOWERCUTMAP','TC cut'],['VM_TRACTIONCONTROLSLIPANGLEMAP','TC slip'],['VM_ANTILOCKBRAKESYSTEMMAP','ABS'],
+             ['VM_BRAKE_MIGRATION','Fékmigráció'],['VM_ENGINE_MIXTURE','Motortérkép'],['VM_REAR_WING','Hátsó szárny'],['VM_FRONT_ANTISWAY','Első stabilizátor'],
+             ['VM_REAR_ANTISWAY','Hátsó stabilizátor'],['VM_DIFF_PRELOAD','Diff. előfeszítés'],['VM_BRAKE_DUCTS','Fékhűtés elöl/hátul'],['VM_WATER_RADIATOR','Hűtőnyílás víz/olaj']].forEach(([k,n])=>{
+        let v=sv(gv0,k); if(k==='VM_BRAKE_DUCTS'&&v) v=v+' / '+(sv(gv0,'VM_BRAKE_DUCTS_REAR')||'–'); if(k==='VM_WATER_RADIATOR'&&v) v=v+' / '+(sv(gv0,'VM_OIL_RADIATOR')||'–');
+        if(v!=null) items.push([n,v]); }); }
     $('garGrid').innerHTML = items.map(x=>nb(x[0],x[1])).join('');
     const w=mech.wheels||[], t=m.tyres||[];
     const row=(l,fn,key)=>{ if(key && !lat(key)) return ''; return `<tr><td class="l small">${l}</td>${[0,1,2,3].map(i=>`<td>${w[i]?fn(w[i],t[i]||{}):'–'}</td>`).join('')}</tr>`; };
@@ -849,6 +955,8 @@ function drawGarage(st){
       row('Kerékterhelés',x=>f(x.load,0,' N'),'load') + row('Csúszás',x=>f(x.slide,0,' %'),'slide') + row('Rugóút',x=>f(x.susp,0,' mm'),'susp') +
       row('Guminyomás',(x,ty)=>f(ty.press,0,' kPa')) + row('Gumiváz',(x,ty)=>ty.carcass!=null?f(ty.carcass,0,' °C'):'–');
   }
+  const gv=setupVals(st.garageRest);
+  if(gv){ $('garSrc').textContent='a nem állítható és üres tételek elrejtve'; $('garBody').innerHTML=setupHtml(gv)||'<div class="empty">Nincs állítható érték.</div>'; return; }
   const g=pickGarage(st.garageRest);
   $('garSrc').textContent = g? ('forrás: '+g.src+(g.files?' · (csak setupfájl-lista érkezett)':'')) : '';
   $('garBody').innerHTML = treeHtml(g&&g.data, 'Az autó teljes beállítását (szárnyak, rugók, csillapítók, stabilizátorok stb.) az LMU helyi REST API-ja adja, ami csak akkor érhető el, ha a játék fut. Ha itt semmi nem jelenik meg játék közben, szólj, és a formátumhoz igazítom.');
@@ -905,6 +1013,9 @@ const nt=c=>c&&c.num?('#'+c.num+' '):'';   // rajtszám, ha van valódi (egyedi 
 function post(url, body){ return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}).then(r=>r.json()).catch(()=>({})); }
 function kerKiertekeles(){ post('/mernok/elemzes'); }
 document.addEventListener('DOMContentLoaded',()=>{
+  // az API-kulcs mezőt csak a PC-n mutatjuk (tévén / telefonon nincs értelme, ott a szerver el sem fogadná)
+  $('keyRow').style.display='none';
+  fetch('/helyi').then(r=>r.json()).then(j=>{ if(j&&j.helyi) $('keyRow').style.display=''; }).catch(()=>{});
   $('bDeb').onclick=kerKiertekeles;
   $('bLang').onclick=()=>post('/beallitas',{nyelv:curLang==='en'?'hu':'en'});
   $('bVoice').onclick=()=>{ const off=localVoice; localVoice=!off; try{ localStorage.setItem('rdVoice', off?'0':'1'); }catch(e){} if(off) stopSpeak(); if(lastSt) drawEngineer(lastSt); };
