@@ -28,3 +28,15 @@ Beállítások: `RaceDesk_adatok\beallitasok.json` (port, boxveszteség másodpe
 Kipróbálás játék nélkül: `RaceDesk-Engineer.exe --demo`.
 
 Előfeltétel: az LMU `Plugins` mappájában az `rFactor2SharedMemoryMapPlugin64.dll` legyen bekapcsolva (a SimHub általában felteszi; az LMU Adatolvasó 1-es menüpontja ellenőrzi és be is kapcsolja).
+
+### Menetrögzítés és visszajátszás
+
+A PC-s program élő LMU-menet közben automatikusan rögzíti a boxfalra küldött adatokat. A fájlok a `RaceDesk_adatok\menetek` mappában készülnek. Egy új pálya, szakasz vagy újraindított menet új fájlt kap. A demó nem készít felvételt. A JSONL fájl minden sora egy időbélyeggel ellátott adatcsomag, így megszakítás után az ép sorok lejátszhatók. Hosszabb meneteknél a fájlok jelentős helyet foglalhatnak.
+
+Visszajátszáshoz zárd be az élő adatküldőt, és indítsd el a programot az alábbi paranccsal (a fájlnevet cseréld a mentés nevére).
+
+```powershell
+.\RaceDesk-Engineer.exe --visszajatszas ".\RaceDesk_adatok\menetek\menet.jsonl"
+```
+
+Nyisd meg a boxfalat a böngészőben vagy az iPhone-appban. A lejátszás az első kijelző csatlakozásakor indul. A felület külön jelzi a visszajátszást, az elavult élő adatot és a megszakadt kapcsolatot.
