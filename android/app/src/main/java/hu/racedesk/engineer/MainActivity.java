@@ -303,6 +303,11 @@ public class MainActivity extends Activity {
                 case KeyEvent.KEYCODE_DPAD_DOWN:
                     web.evaluateJavascript("window.pitwallSel && pitwallSel(1)", null);
                     return true;
+                case KeyEvent.KEYCODE_DPAD_CENTER:
+                case KeyEvent.KEYCODE_ENTER:
+                case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                    web.evaluateJavascript("window.pitwallOk && pitwallOk()", null);
+                    return true;
                 case KeyEvent.KEYCODE_MENU:
                     showSearch("Másik gép keresése…", true);
                     return true;

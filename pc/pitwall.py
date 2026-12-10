@@ -38,7 +38,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "2.4"
+VERZIO = "2.5"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -86,6 +86,14 @@ VB = ctypes.sizeof(rF2MappedBufferVersionBlock)
 PUFFEREK = {"telemetria": ("$rFactor2SMMP_Telemetry$", rF2Telemetry),
             "allas": ("$rFactor2SMMP_Scoring$", rF2Scoring)}
 
+
+def autokep_fajl():
+    """A feltöltött felülnézeti autókép útvonala (vagy None)."""
+    for k in ("autokep.png", "autokep.jpg"):
+        f = os.path.join(adatmappa(), k)
+        if os.path.exists(f):
+            return f
+    return None
 
 class MegosztottMemoria:
     FILE_MAP_READ = 0x0004
@@ -408,6 +416,36 @@ class Feldolgozo:
         except OSError:
             pass
 
+    def serules_friss(self, en, autok):
+        """A REST "wearables" a játék javító-menüjének adata, és javítás után nem mindig frissül.
+        Ha a boxban javítottak (a karosszéria-sérülés csökkent / a levált rész visszakerült), vagy a boxkiállás óta
+        a REST-érték változatlan, a régi (javítás előtti) futómű/aero sérülést nem mutatjuk tovább."""
+        w = self.serules_rest
+        if not isinstance(w, dict) or not en:
+            return w
+        sajat = next((a for a in autok if a.get("me")), {})
+        bent, kiall = bool(sajat.get("inPit")), sajat.get("pits", 0)
+        d = en.get("damage") or {}
+        dent = sum(d.get("dent") or []) + (5 if d.get("detached") else 0)
+        lenyomat = json.dumps({k: w.get(k) for k in ("suspension", "body")}, sort_keys=True)
+        allapot = getattr(self, "_jav", None)
+        if allapot is None:
+            allapot = self._jav = {"pits": kiall, "dent": dent, "boxban": bent, "regi": None}
+        javitas = dent < allapot["dent"]                                  # a karosszéria-sérülés csak javítással csökken
+        if javitas or (dent == 0 and ((allapot["boxban"] and not bent) or kiall > allapot["pits"])):
+            # boxkiállás vége / javítás: az addigi REST-értéket "régi"-nek jelöljük, amíg a játék nem ad újat
+            allapot["regi"] = lenyomat
+        allapot.update(pits=kiall, dent=dent, boxban=bent)
+        if allapot["regi"] is not None and lenyomat != allapot["regi"]:
+            allapot["regi"] = None                                        # a játék frissítette: ismét megbízható
+        if allapot["regi"] is not None and lenyomat == allapot["regi"] and not bent:
+            w = dict(w)
+            w["suspension"] = [0.0, 0.0, 0.0, 0.0] if isinstance(w.get("suspension"), list) else w.get("suspension")
+            if isinstance(w.get("body"), dict):
+                w["body"] = dict(w["body"], aero=0.0)
+            w["javitva"] = True
+        return w
+
     def beall_serules(self):
         """A REST sérülés-lekérdezés kikapcsolható (beallitasok.json: serules_rest = false), ha a pit-menü villogna."""
         try:
@@ -624,7 +662,9 @@ class Feldolgozo:
         if kuld_nyomvonal:
             ki["weatherHist"] = self.idojaras
             ki["garageRest"] = self.garazs_rest
-            ki["damageRest"] = self.serules_rest
+            ki["damageRest"] = self.serules_friss(en, autok)
+            f = autokep_fajl()
+            ki["carImg"] = int(os.path.getmtime(f)) if f else None
             ki["sat"] = {"fit": MUHOLD.eredmeny, "state": MUHOLD.allapot} if MUHOLD is not None else None
             ki["weatherRest"] = self.idojaras_rest
             ki["trackPartial"] = False
@@ -797,6 +837,13 @@ def rest_szal(fd):
                     with open(os.path.join(adatmappa(), "serules_minta.json"), "w", encoding="utf-8") as f:
                         json.dump(v, f, ensure_ascii=False, indent=1)
                     fd.serules_minta_mentve = True
+                lny = json.dumps(fd.serules_rest, sort_keys=True)
+                if fd.serules_rest is not None and lny != getattr(fd, "serules_utolso", None):   # változásnapló (javítás utáni frissülés vizsgálatához)
+                    fd.serules_utolso = lny
+                    naplo = os.path.join(adatmappa(), "serules_naplo.jsonl")
+                    if not os.path.exists(naplo) or os.path.getsize(naplo) < 2_000_000:
+                        with open(naplo, "a", encoding="utf-8") as f:
+                            f.write(json.dumps({"ido": time.strftime("%H:%M:%S"), "w": fd.serules_rest}, ensure_ascii=False) + "\n")
             except Exception:
                 fd.serules_rest = None
         szamlalo += 1
@@ -853,6 +900,12 @@ class Kezelo(BaseHTTPRequestHandler):
         ut = self.path.split("?", 1)[0]
         if ut == "/ws" and self.headers.get("Upgrade", "").lower() == "websocket":
             return self._websocket()
+        if ut == "/autokep":
+            f = autokep_fajl()
+            if not f:
+                return self._kuld(404, "text/plain", b"nincs")
+            with open(f, "rb") as fh:
+                return self._kuld(200, "image/png" if f.endswith(".png") else "image/jpeg", fh.read())
         if ut == "/ping":
             return self._kuld(200, "text/plain; charset=utf-8", f"PITWALL {VERZIO} {socket.gethostname()}".encode())
         if ut == "/allapot.json":
@@ -919,6 +972,27 @@ class Kezelo(BaseHTTPRequestHandler):
             adat = json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n else {}
         except ValueError:
             adat = {}
+        if ut == "/autokep" and self._helyi():
+            # a sérülés-ábra háttere: felülnézeti autókép (csak erről a gépről tölthető fel)
+            try:
+                fej, b64 = str(adat.get("kep", "")).split(",", 1)
+                nyers = base64.b64decode(b64)
+                if adat.get("torol"):
+                    nyers = b""
+            except Exception:
+                nyers = b"" if adat.get("torol") else None
+            if nyers is None or len(nyers) > 8_000_000:
+                return self._kuld(400, "application/json", b'{"ok":false}')
+            for k in ("autokep.png", "autokep.jpg"):
+                try:
+                    os.remove(os.path.join(adatmappa(), k))
+                except OSError:
+                    pass
+            if nyers:
+                kit = ".png" if nyers[:8] == b"\x89PNG\r\n\x1a\n" else ".jpg"
+                with open(os.path.join(adatmappa(), "autokep" + kit), "wb") as fh:
+                    fh.write(nyers)
+            return self._kuld(200, "application/json", b'{"ok":true}')
         if ut == "/mernok/elemzes" and MERNOK is not None:
             ok = MERNOK.kiertekeles_kerese("kérés")
             return self._kuld(200, "application/json", json.dumps({"ok": ok, "err": MERNOK.kiertekeles.get("err")}).encode())

@@ -455,20 +455,41 @@ class Mernok:
             d += 50
         return out
 
-    def _api(self, modell, rendszer, uzenet, max_tokens):
-        test = {"model": modell, "max_tokens": max_tokens,
-                "system": [{"type": "text", "text": rendszer[0], "cache_control": {"type": "ephemeral"}},
-                           {"type": "text", "text": rendszer[1]}],
-                "messages": [{"role": "user", "content": uzenet}]}
-        req = urllib.request.Request(API_URL, data=json.dumps(test).encode("utf-8"), method="POST",
-                                     headers={"x-api-key": self.api_kulcs(), "anthropic-version": "2023-06-01",
-                                              "content-type": "application/json"})
-        with urllib.request.urlopen(req, timeout=150) as r:
-            v = json.loads(r.read().decode("utf-8"))
-        szoveg = "".join(b.get("text", "") for b in v.get("content", []) if b.get("type") == "text").strip()
-        if v.get("stop_reason") == "max_tokens":
-            szoveg += "\n\n(…a válasz itt a hosszkorlát miatt megszakadt)"
-        return szoveg
+    def _api(self, modell, rendszer, uzenet, max_tokens, folytatas=0):
+        """Claude-hívás. Ha a válasz elérné a hosszkorlátot, legfeljebb `folytatas` alkalommal tovább kéri;
+        a végén a félbemaradt mondatot levágja (a rádió soha nem mond ki technikai megjegyzést)."""
+        uzenetek = [{"role": "user", "content": uzenet}]
+        szoveg = ""
+        for kor in range(folytatas + 1):
+            test = {"model": modell, "max_tokens": max_tokens,
+                    "system": [{"type": "text", "text": rendszer[0], "cache_control": {"type": "ephemeral"}},
+                               {"type": "text", "text": rendszer[1]}],
+                    "messages": uzenetek}
+            req = urllib.request.Request(API_URL, data=json.dumps(test).encode("utf-8"), method="POST",
+                                         headers={"x-api-key": self.api_kulcs(), "anthropic-version": "2023-06-01",
+                                                  "content-type": "application/json"})
+            with urllib.request.urlopen(req, timeout=150) as r:
+                v = json.loads(r.read().decode("utf-8"))
+            resz = "".join(b.get("text", "") for b in v.get("content", []) if b.get("type") == "text")
+            szoveg += resz
+            if v.get("stop_reason") != "max_tokens":
+                return szoveg.strip()
+            if kor < folytatas:
+                uzenetek = [{"role": "user", "content": uzenet},
+                            {"role": "assistant", "content": szoveg.rstrip()},
+                            {"role": "user", "content": "Folytasd pontosan ott, ahol abbahagytad, ismétlés nélkül, és fejezd be röviden."}]
+                if not szoveg.endswith((" ", "\n")):
+                    szoveg += " "
+        return self.mondat_vege(szoveg)
+
+    @staticmethod
+    def mondat_vege(szoveg):
+        """Félbemaradt szövegből az utolsó teljes mondatig tartó rész."""
+        szoveg = szoveg.strip()
+        m = max(szoveg.rfind(j) for j in (". ", "! ", "? ", ".\n", "!\n", "?\n"))
+        if szoveg.endswith((".", "!", "?")):
+            return szoveg
+        return szoveg[:m + 1].strip() if m > len(szoveg) * 0.3 else szoveg + "…"
 
     def _rendszer(self):
         nyelv = SZOVEG[self.nyelv]
@@ -498,7 +519,7 @@ class Mernok:
                           "\n\nAdj EGY rövid rádióüzenetet (legfeljebb 20 szó) a pilótának, ami ÚJ és hasznos "
                           "(stratégia, gumi, tempó, ellenfél, technika). Az 'eddigi_radio' tartalmát ne ismételd. "
                           "Ha nincs érdemi új mondanivaló, válaszolj pontosan ezzel: -")
-                    v = self._api(self.beall.get("mernok_modell_radio", "claude-haiku-5-5"), self._rendszer(), uz, 120)
+                    v = self._api(self.beall.get("mernok_modell_radio", "claude-haiku-5-5"), self._rendszer(), uz, 400)
                     v = v.strip().strip('"')
                     if v and v != "-" and len(v) > 2:
                         self.mond(v, "engineer")
@@ -517,7 +538,7 @@ class Mernok:
                           "3) Gumik, fékek, hőmérsékletek értékelése 4) Max. 3 setup-javaslat prioritással, indoklással "
                           "5) Terv a következő futásra. Tömören, pontokba szedve, legfeljebb kb. 350 szóban, a végén egy rövid lezáró mondattal. "
                           "A setup-javaslatoknál a 'setup' részben kapott jelenlegi értékekből indulj ki.")
-                    v = self._api(self.beall.get("mernok_modell_elemzes", "claude-sonnet-5-5"), self._rendszer(), uz, 8000)
+                    v = self._api(self.beall.get("mernok_modell_elemzes", "claude-sonnet-5-5"), self._rendszer(), uz, 8000, folytatas=2)
                     self.kiertekeles.update({"text": v, "t": time.time(), "busy": False, "err": ""})
                     self.llm_allapot = "ok"
             except urllib.error.HTTPError as e:
