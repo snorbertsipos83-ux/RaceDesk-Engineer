@@ -36,8 +36,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from rf2_structs import rF2MappedBufferVersionBlock, rF2Scoring, rF2Telemetry
 from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
+from muhold import Muhold
 
-VERZIO = "2.0"
+VERZIO = "2.1"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -624,10 +625,13 @@ class Feldolgozo:
             ki["weatherHist"] = self.idojaras
             ki["garageRest"] = self.garazs_rest
             ki["damageRest"] = self.serules_rest
+            ki["sat"] = {"fit": MUHOLD.eredmeny, "state": MUHOLD.allapot} if MUHOLD is not None else None
             ki["weatherRest"] = self.idojaras_rest
             ki["trackPartial"] = False
             if self.palya:
                 ki["track"] = self.palya
+                if MUHOLD is not None:
+                    MUHOLD.frissit(szoveg(si.mTrackName), self.palya)
             elif len(self.racs) > 5:
                 # részleges rajz: ahol hiányzik egy szakasz, ott null -> a képernyő ott megszakítja a vonalat
                 pts, elozo = [], None
@@ -877,6 +881,21 @@ class Kezelo(BaseHTTPRequestHandler):
                 return self._kuld(503, "text/plain", b"nincs hang")
             with open(fajl, "rb") as f:
                 return self._kuld(200, "audio/mpeg", f.read())
+        if ut.startswith("/muhold/") and MUHOLD is not None:
+            try:
+                z, x, y = (int(v) for v in ut[len("/muhold/"):].replace(".jpg", "").split("/"))
+                adat = MUHOLD.csempe(z, x, y)
+            except Exception:
+                adat = None
+            if not adat:
+                return self._kuld(404, "text/plain", b"nincs")
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(adat)))
+            self.send_header("Cache-Control", "max-age=604800")
+            self.end_headers()
+            self.wfile.write(adat)
+            return
         if ut == "/tts/hangok" and HANG is not None:
             if not self._helyi():
                 return self._kuld(403, "text/plain", b"csak a gepen")
@@ -973,6 +992,7 @@ def helyi_ipk():
 # ---------------------------------------------------------------------------
 MERNOK = None
 HANG = None
+MUHOLD = None
 
 
 def hang_elokeszit():
@@ -1058,6 +1078,8 @@ def main():
     MERNOK = Mernok(beall, adatmappa())
     global HANG
     HANG = Hang(beall, adatmappa())
+    global MUHOLD
+    MUHOLD = Muhold(adatmappa())
     threading.Thread(target=hang_elokeszit, daemon=True).start()
     if not args.demo:
         threading.Thread(target=rest_szal, args=(fd,), daemon=True).start()
