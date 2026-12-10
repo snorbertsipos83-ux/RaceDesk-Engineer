@@ -31,6 +31,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from rf2_structs import rF2MappedBufferVersionBlock, rF2Scoring, rF2Telemetry
@@ -117,6 +118,7 @@ class MegosztottMemoria:
         self.Map.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_size_t]
         self.Map.restype = ctypes.c_void_p
         self.nezetek = {}
+        self.frissult = {}
 
     def csatlakozas(self):
         for nev, (fajl, tipus) in PUFFEREK.items():
@@ -144,8 +146,15 @@ class MegosztottMemoria:
                 continue
             adat = tipus.from_buffer_copy(ctypes.string_at(cim + VB, meret))
             if vb.mVersionUpdateBegin == eleje and vb.mVersionUpdateEnd == eleje:
+                elozo = self.frissult.get(nev)
+                if elozo is None or elozo[0] != eleje:
+                    self.frissult[nev] = (eleje, time.monotonic())
                 return adat
-        return adat or tipus.from_buffer_copy(ctypes.string_at(cim + VB, meret))
+        return None
+
+    def adatkor(self, nev):
+        elozo = self.frissult.get(nev)
+        return round(time.monotonic() - elozo[1], 2) if elozo else None
 
 
 # ---------------------------------------------------------------------------
@@ -1108,6 +1117,8 @@ class Kezelo(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.flush()
         self.connection.settimeout(10)
+        if VISSZAJATSZAS_INDIT is not None:
+            VISSZAJATSZAS_INDIT.set()
         utolso = -1
         elso = True
         try:
@@ -1148,6 +1159,7 @@ def helyi_ipk():
 MERNOK = None
 HANG = None
 MUHOLD = None
+VISSZAJATSZAS_INDIT = None
 FD = None          # a futó Feldolgozo (a legjobb kör mentéséhez)
 
 
@@ -1167,17 +1179,71 @@ def hang_elokeszit():
     HANG.elore(mern, HANG.hang_id("mernok"))
 
 
-def fo_ciklus(mem, fd, hz):
+class MenetRogzito:
+    """Sorfolytonos felvétel: megszakítás után az ép sorok lejátszhatók."""
+
+    def __init__(self, mappa):
+        self.mappa = mappa
+        self.fajl = None
+        self.szakasz = None
+        self.ora = None
+        self.ujra = 0.0
+        self.hiba = False
+        self.utolso_varakozas = None
+
+    def rogzit(self, adat, extra):
+        szakasz = adat.get("session")
+        if not szakasz:
+            ok = adat.get("waiting")
+            if self.fajl is None or ok == self.utolso_varakozas:
+                return
+            self.utolso_varakozas = ok
+        else:
+            kulcs = (szakasz["track"], szakasz["name"], (extra or {}).get("session"))
+            ora = szakasz["elapsed"]
+            if self.fajl and (kulcs != self.szakasz or ora < self.ora - 2):
+                self.bezar()
+            self.szakasz, self.ora = kulcs, ora
+            self.utolso_varakozas = None
+
+        most = time.monotonic()
+        if most < self.ujra:
+            return
+        try:
+            if self.fajl is None:
+                os.makedirs(self.mappa, exist_ok=True)
+                ido = time.strftime("%Y-%m-%d_%H%M%S")
+                nev = f"{ido}_{uuid.uuid4().hex[:12]}.jsonl"
+                self.fajl = open(os.path.join(self.mappa, nev), "x", encoding="utf-8", buffering=1)
+            sor = {"format": 1, "ms": round(time.time() * 1000), "state": adat, "events": extra}
+            self.fajl.write(json.dumps(sor, ensure_ascii=False, separators=(",", ":")) + "\n")
+            self.hiba = False
+        except OSError as e:
+            self.bezar()
+            self.ujra = most + 10
+            if not self.hiba:
+                print(f"  Menetrögzítés: {e}", file=sys.stderr)
+            self.hiba = True
+
+    def bezar(self):
+        if self.fajl is not None:
+            try:
+                self.fajl.close()
+            except OSError:
+                pass
+            finally:
+                self.fajl = None
+
+
+def fo_ciklus(mem, fd, hz, rogzito):
     lepes = 1.0 / hz
     i = 0
-    nincs_jatek_ota = 0
     while True:
         t0 = time.time()
-        uzenet = None
+        extra = None
+        teljes = None
         if not mem.csatlakozas():
-            nincs_jatek_ota += 1
             uzenet = {"waiting": "Nem fut a Le Mans Ultimate, vagy nincs bekapcsolva az rF2 Shared Memory plugin."}
-            time.sleep(1.0)
         else:
             sc = mem.olvas("allas")
             tel = mem.olvas("telemetria")
@@ -1185,6 +1251,10 @@ def fo_ciklus(mem, fd, hz):
                 kuld = (i % max(1, hz // 2) == 0)
                 uzenet = fd.feldolgoz(sc, tel, kuld) if sc is not None else {"waiting": "Nincs futamadat."}
                 extra = uzenet.pop("_extra", None)
+                if isinstance(mem, MegosztottMemoria):
+                    uzenet["sourceAge"] = {"scoring": mem.adatkor("allas"), "telemetry": mem.adatkor("telemetria")}
+                    if tel is None:
+                        uzenet["sourceAge"]["telemetry"] = None
                 if MERNOK is not None and extra is not None and "waiting" not in uzenet:
                     uzenet["hr"] = pulzus_allapot()
                     teljes_allapot = getattr(MERNOK, "utolso_allapot", None) or {}
@@ -1202,8 +1272,7 @@ def fo_ciklus(mem, fd, hz):
                 uzenet["hr"] = pulzus_allapot()
                 if "waiting" not in uzenet and kuld:
                     teljes = json.dumps(uzenet, separators=(",", ":"))
-                    with ALLAPOT.lock:
-                        ALLAPOT.teljes = teljes
+
             except Exception as e:  # sose álljon le a küldés
                 uzenet = {"waiting": f"Feldolgozási hiba: {e}"}
         szoveg_ = json.dumps(uzenet, separators=(",", ":"))
@@ -1211,9 +1280,53 @@ def fo_ciklus(mem, fd, hz):
             ALLAPOT.uzenet = szoveg_
             if "waiting" in uzenet:
                 ALLAPOT.teljes = szoveg_
+            elif teljes is not None:
+                ALLAPOT.teljes = teljes
             ALLAPOT.sorszam += 1
+        if rogzito is not None:
+            rogzito.rogzit(uzenet, extra)
         i += 1
         time.sleep(max(0.0, lepes - (time.time() - t0)))
+
+
+def visszajatszas(ut):
+    """Egy mentett menetet a normál boxfal-adatfolyamon játszik vissza."""
+    VISSZAJATSZAS_INDIT.wait()
+    utolso_ms = None
+    teljes = {}
+    try:
+        # Bináris olvasás: az utolsó sor akár fél UTF-8-karakternél is megszakadhatott.
+        with open(ut, "rb") as fajl:
+            for sor in fajl:
+                try:
+                    rekord = json.loads(sor)
+                    adat = rekord["state"]
+                    ms = rekord["ms"]
+                    if rekord["format"] != 1 or not isinstance(adat, dict) or type(ms) is not int:
+                        continue
+                except (ValueError, KeyError, TypeError):
+                    continue
+                if utolso_ms is not None:
+                    time.sleep(max(0, (ms - utolso_ms) / 1000))
+                utolso_ms = ms
+                adat["replay"] = True
+                uzenet = json.dumps(adat, separators=(",", ":"))
+                if "cars" in adat:
+                    teljes.update(adat)
+                with ALLAPOT.lock:
+                    ALLAPOT.uzenet = uzenet
+                    ALLAPOT.teljes = json.dumps(teljes, separators=(",", ":")) if teljes else uzenet
+                    ALLAPOT.sorszam += 1
+    except OSError as e:
+        print(f"  Visszajátszás: {e}", file=sys.stderr)
+    veg = json.dumps({"waiting": "A visszajátszás véget ért." if teljes else "Nincs lejátszható adat.",
+                      "replay": True, "replayEnded": True})
+    if teljes:
+        veg = json.dumps(dict(teljes, replayEnded=True), separators=(",", ":"))
+    with ALLAPOT.lock:
+        ALLAPOT.uzenet = veg
+        ALLAPOT.teljes = veg
+        ALLAPOT.sorszam += 1
 
 
 def main():
@@ -1226,31 +1339,47 @@ def main():
     ap.add_argument("--demo", action="store_true", help="kitalált adatokkal, játék nélkül")
     ap.add_argument("--gyorsitas", type=float, default=1.0, help="demó: az idő gyorsítása (teszthez)")
     ap.add_argument("--port", type=int)
+    ap.add_argument("--visszajatszas", metavar="JSONL", help="mentett menet megnyitása a boxfalon")
     args = ap.parse_args()
     beall = beallitasok()
     port = args.port or int(beall.get("port", ALAP_PORT))
-    if args.demo:
+    if args.visszajatszas:
+        if args.demo:
+            ap.error("a --demo és a --visszajatszas nem használható együtt")
+        try:
+            with open(args.visszajatszas, "rb"):
+                pass
+        except OSError as e:
+            ap.error(str(e))
+    elif args.demo:
         mem = DemoMemoria(args.gyorsitas)
     elif os.name == "nt":
         mem = MegosztottMemoria()
     else:
         raise SystemExit("A játék adatai csak Windowson érhetők el. Kipróbáláshoz: --demo")
     global FD
-    fd = FD = Feldolgozo(beall)
     global MERNOK
-    MERNOK = Mernok(beall, adatmappa())
     global HANG
-    HANG = Hang(beall, adatmappa())
     global MUHOLD
-    MUHOLD = Muhold(adatmappa())
-    threading.Thread(target=hang_elokeszit, daemon=True).start()
-    if not args.demo:
-        threading.Thread(target=rest_szal, args=(fd,), daemon=True).start()
-    threading.Thread(target=fo_ciklus, args=(mem, fd, int(beall.get("frissites_hz", 10))), daemon=True).start()
+    global VISSZAJATSZAS_INDIT
+    if args.visszajatszas:
+        VISSZAJATSZAS_INDIT = threading.Event()
+        threading.Thread(target=visszajatszas, args=(args.visszajatszas,), daemon=True).start()
+    else:
+        fd = FD = Feldolgozo(beall)
+        MERNOK = Mernok(beall, adatmappa())
+        HANG = Hang(beall, adatmappa())
+        MUHOLD = Muhold(adatmappa())
+        threading.Thread(target=hang_elokeszit, daemon=True).start()
+        if not args.demo:
+            threading.Thread(target=rest_szal, args=(fd,), daemon=True).start()
+        rogzito = None if args.demo else MenetRogzito(os.path.join(adatmappa(), "menetek"))
+        threading.Thread(target=fo_ciklus, args=(mem, fd, int(beall.get("frissites_hz", 10)), rogzito), daemon=True).start()
     srv = ThreadingHTTPServer(("0.0.0.0", port), Kezelo)
     srv.daemon_threads = True
     print("=" * 56)
-    print(f"  RACEDESK ENGINEER {VERZIO}  –  {'DEMÓ mód' if args.demo else 'Le Mans Ultimate'}")
+    mod = "Visszajátszás" if args.visszajatszas else "DEMÓ mód" if args.demo else "Le Mans Ultimate"
+    print(f"  RACEDESK ENGINEER {VERZIO}  –  {mod}")
     print("=" * 56)
     print("  A tévés / telefonos app magától megtalálja ezt a gépet.")
     print("  Böngészőből is megnyitható:")

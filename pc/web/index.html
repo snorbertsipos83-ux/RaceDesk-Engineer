@@ -1342,7 +1342,7 @@ window.pitwallKey = d => setPage(page+d); // az Android alkalmazás is hívhatja
 function render(st){
   lastSt=st;
   process(st);
-  radioCheck(st);
+  if(!st.replay) radioCheck(st);
   drawHdr(st);
   if(page===0){ const S=strategy(st); drawTower(st,S&&S.rejoin); drawGap(st); drawStrategy(st,S); drawEvents(st); }
   else if(page===1){ const segs=segments(st); drawTele(st,segs); const [g,W,Hh]=cv('mapC');
@@ -1436,25 +1436,86 @@ const Demo=(()=>{
 // Élő adat a gépről (WebSocket); ha nincs, demó
 // =====================================================================
 let live=null, lastLive=0, ws=null;
+let streamState=null, streamMessage=0, replaying=false, replayEnded=false;
 const params=new URLSearchParams(location.search);
 const forceDemo=params.has('demo') || location.protocol==='file:';
+const retainedKeys=['track','trackPartial','lapTrace','bestTrace','weatherHist','garageRest','weatherRest','damageRest','sat','carImg'];
+
+function mergeFrame(frame, previous){
+  if(frame.cars && previous){
+    for(const key of retainedKeys){
+      if(frame[key]===undefined && previous[key]!==undefined) frame[key]=previous[key];
+    }
+  }
+  return frame;
+}
+
 function connect(){
   if(forceDemo) return;
-  try{ ws=new WebSocket('ws://'+location.host+'/ws'); }catch(e){ return setTimeout(connect,2000); }
-  ws.onmessage=e=>{ try{ const d=JSON.parse(e.data);
-      if(d.cars){ for(const k of ['track','trackPartial','lapTrace','bestTrace','weatherHist','garageRest','weatherRest','damageRest','sat','carImg']){ if(d[k]===undefined && live && live[k]!==undefined) d[k]=live[k]; } }
-      live=d; lastLive=Date.now(); }catch(_){} };
-  ws.onclose=()=>{ ws=null; setTimeout(connect,2000); };
-  ws.onerror=()=>{ try{ws.close();}catch(_){} };
+  const protocol=location.protocol==='https:'?'wss:':'ws:';
+  let socket;
+  try{ socket=new WebSocket(protocol+'//'+location.host+'/ws'); }catch(e){ return setTimeout(connect,2000); }
+  ws=socket;
+  socket.onmessage=e=>{
+    try{
+      const data=JSON.parse(e.data);
+      streamMessage=performance.now();
+      replaying=data.replay===true;
+      replayEnded=data.replayEnded===true;
+      streamState=typeof data.waiting==='string'?data.waiting:null;
+      if(data.cars && data.cars.length){
+        live=mergeFrame(data,live);
+        lastLive=streamMessage;
+      }
+    }catch(_){}
+  };
+  socket.onclose=()=>{ ws=null; streamMessage=0; tick(); setTimeout(connect,2000); };
+  socket.onerror=()=>{ socket.close(); };
 }
+
+function connectionMode(now, socket, messageAt, waiting, frame){
+  if(!socket || socket.readyState!==WebSocket.OPEN) return 'offline';
+  if(replayEnded) return 'replayEnded';
+  if(replaying) return frame?'replay':'waiting';
+  if(!messageAt || now-messageAt>=3000) return 'stale';
+  if(waiting!==null) return 'waiting';
+  if(!frame) return 'waiting';
+  const ages=frame.sourceAge;
+  if(ages && (ages.scoring===null || ages.telemetry===null || Math.max(ages.scoring,ages.telemetry)>=3)) return 'stale';
+  return 'live';
+}
+
 function tick(){
-  let st, mode;
-  if(live && Date.now()-lastLive<3000 && live.cars && live.cars.length){ st=live; mode='ÉLŐ'; $('wait').style.display='none'; }
-  else { st=Demo.state(); mode = forceDemo?'DEMÓ':(ws?'NINCS JÁTÉK':'NINCS KAPCSOLAT');
-    if(!forceDemo){ $('wait').style.display='flex'; $('waitSub').textContent = (live&&live.waiting) || (ws?'A gépen fut a program, de még nincs autó a pályán.':'Kapcsolódás a géphez…'); } }
-  if(mode!==lastMode){ H=newH(); lastMode=mode; } // élő és demó adat soha ne keveredjen
-  $('hConn').innerHTML='<span class="dot" style="background:'+(mode==='ÉLŐ'?'var(--green)':mode==='DEMÓ'?'var(--yellow)':'var(--red)')+'"></span>'+mode+(st&&st.engineer&&st.ver?' <small style="opacity:.6">v'+st.ver+'</small>':'');
-  try{ render(st); }catch(err){ console.error(err); }
+  const now=performance.now();
+  const mode=forceDemo?'demo':connectionMode(now,ws,streamMessage,streamState,live);
+  const en=curLang==='en';
+  const label={
+    demo:en?'DEMO':'DEMÓ', live:en?'LIVE':'ÉLŐ',
+    offline:en?'OFFLINE':'NINCS KAPCSOLAT', stale:en?'STALE DATA':'ELAVULT ADAT',
+    waiting:en?'WAITING FOR LMU':'VÁRAKOZÁS AZ LMU-RA',
+    replay:en?'REPLAY':'VISSZAJÁTSZÁS', replayEnded:en?'REPLAY ENDED':'VISSZAJÁTSZÁS VÉGE'
+  }[mode];
+  const st=forceDemo?Demo.state():live;
+  if(st && ['demo','live','replay','replayEnded'].includes(mode)){
+    if(lastMode===null || (mode==='replay' && lastMode!=='replay')) H=newH();
+    try{ render(st); }catch(err){ console.error(err); }
+  }
+  lastMode=mode;
+  const wait=$('wait');
+  wait.style.display=mode==='live'||mode==='demo'||live?'none':'flex';
+  $('waitSub').textContent=streamState || (en?'Waiting for data…':'Várakozás az adatokra…');
+  const sourceAge=mode==='stale' && now-streamMessage<3000 && live?.sourceAge;
+  const knownAges=sourceAge?Object.values(sourceAge).filter(Number.isFinite):[];
+  const age=Math.max(lastLive?(now-lastLive)/1000:0,...knownAges);
+  const showAge=live && ['offline','stale','waiting'].includes(mode);
+  const color=mode==='live'?'green':['demo','waiting','replay','replayEnded'].includes(mode)?'yellow':'red';
+  const conn=$('hConn');
+  conn.replaceChildren();
+  const dot=document.createElement('span');
+  dot.className='dot';
+  dot.style.background='var(--'+color+')';
+  conn.append(dot,label+(showAge?' · '+age.toFixed(1)+' s':''));
+  if(st?.ver){ const version=document.createElement('small'); version.textContent=' v'+st.ver; conn.append(version); }
 }
 function fit(){ const b=document.body; const por=innerHeight>innerWidth*1.05; b.classList.toggle('portrait',por);
   const W=por?1080:1920, Hh=por?1920:1080; const sc=Math.min(innerWidth/W, innerHeight/Hh);
