@@ -38,7 +38,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "2.5"
+VERZIO = "2.6"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -912,6 +912,11 @@ class Kezelo(BaseHTTPRequestHandler):
             with ALLAPOT.lock:
                 adat = ALLAPOT.teljes.encode()
             return self._kuld(200, "application/json; charset=utf-8", adat)
+        if re.fullmatch(r"/auto_[a-z0-9_]+\.png", ut):          # beépített autóképek (sérülés-ábra)
+            f = eroforras(os.path.join("web", ut[1:]))
+            if os.path.exists(f):
+                with open(f, "rb") as fh:
+                    return self._kuld(200, "image/png", fh.read())
         if ut in ("/", "/index.html"):
             with open(eroforras(os.path.join("web", "index.html")), "rb") as f:
                 return self._kuld(200, "text/html; charset=utf-8", f.read())

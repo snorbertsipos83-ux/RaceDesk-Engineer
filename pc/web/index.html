@@ -753,15 +753,21 @@ function wearHtml(w){ // REST "wearables" (RepairAndRefuel): suspension és body
   if(Array.isArray(w.brakes)&&w.brakes.length===4) out.push(`<div>Fékbetét (maradék): <b>${w.brakes.map(v=>(v*1000).toFixed(1)).join(' / ')} mm</b></div>`);
   if(w.javitva) out.push(`<div style="color:var(--green)">${curLang==='en'?'Repaired in the pits':'Javítva a boxban'}</div>`);
   return out.join(''); }
+const KEP_AR={};
 function drawDamage(st){
   const d=(st.me||{}).damage; if(!d){ $('dmgBox').innerHTML=''; return; }
   const dent=d.dent||[0,0,0,0,0,0,0,0], w=d.wheels||[];
   const kerek=[[8,30],[124,30],[8,150],[124,150]];
-  const kep=st.carImg;   // feltöltött autókép: rajta csak a sérült zónák látszanak áttetsző színnel
-  const svg=`<svg viewBox="0 0 150 206" width="${kep?190:150}" height="${kep?254:200}">`+(kep?`<image href="/autokep?v=${kep}" x="14" y="2" width="122" height="202" preserveAspectRatio="xMidYMid meet"/>`:`<rect x="18" y="6" width="114" height="194" rx="26" fill="#11161c" stroke="#3a4148"/>`)+
-    DMG_POLY.map((p,i)=>`<polygon points="${p.map(q=>q.join(',')).join(' ')}" fill="${kep?(dent[i]>0?dmgSzin(dent[i]):'none'):dmgSzin(dent[i])}" fill-opacity="${kep?0.6:1}" stroke="${kep?(dent[i]>0?'#fff':'none'):'#0a0d11'}" stroke-width="1.5"/>`).join('')+
-    kerek.map((k,i)=>{ const x=w[i]||{}; const c=x.detached?'#ff4d4d':x.flat?'#ff9a3c':'#59636e'; return `<rect x="${k[0]}" y="${k[1]}" width="18" height="30" rx="4" fill="${x.detached?'none':c}" stroke="${c}" stroke-width="${x.detached||x.flat?3:1}" stroke-dasharray="${x.detached?'4 3':''}"/>`; }).join('')+
-    `<text x="75" y="105" fill="#6b7480" font-size="11" text-anchor="middle">ELÖL ↑</text></svg>`;
+  // autókép: feltöltött (PC) vagy beépített modell (BMW M4 GT3 – a GLB-ből renderelt felülnézet); rajta csak a sérült zónák színesek
+  const kep=st.carImg?'/autokep?v='+st.carImg:(/BMW.*M4|M4.*GT3/i.test((st.me||{}).carName||'')?'/auto_bmw_m4_gt3.png':null);
+  let ar=0.43; if(kep){ if(KEP_AR[kep]) ar=KEP_AR[kep]; else if(!KEP_AR['_'+kep]){ KEP_AR['_'+kep]=1; const im=new Image(); im.onload=()=>{ KEP_AR[kep]=im.naturalWidth/im.naturalHeight; }; im.src=kep; } }
+  const kh=202, kw=Math.min(122,kh*ar), kx=75-kw/2, ky=2;
+  const zonaG=kep?`<g transform="translate(${kx},${ky}) scale(${kw/114},${kh/194}) translate(-18,-6)">`:'<g>';
+  const kerekK=kep?[[kx-14,ky+kh*0.16],[kx+kw-4,ky+kh*0.16],[kx-14,ky+kh*0.72],[kx+kw-4,ky+kh*0.72]]:kerek;
+  const svg=`<svg viewBox="0 0 150 206" width="150" height="200">`+(kep?`<image href="${kep}" x="${kx}" y="${ky}" width="${kw}" height="${kh}" preserveAspectRatio="none"/>`:`<rect x="18" y="6" width="114" height="194" rx="26" fill="#11161c" stroke="#3a4148"/>`)+zonaG+
+    DMG_POLY.map((p,i)=>`<polygon points="${p.map(q=>q.join(',')).join(' ')}" fill="${kep?(dent[i]>0?dmgSzin(dent[i]):'none'):dmgSzin(dent[i])}" fill-opacity="${kep?0.55:1}" stroke="${kep?(dent[i]>0?'#fff':'none'):'#0a0d11'}" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`).join('')+'</g>'+
+    kerekK.map((k,i)=>{ const x=w[i]||{}; const c=x.detached?'#ff4d4d':x.flat?'#ff9a3c':'#59636e'; if(kep&&!x.detached&&!x.flat) return ''; return `<rect x="${k[0]}" y="${k[1]}" width="${kep?14:18}" height="${kep?26:30}" rx="4" fill="${x.detached?'none':c}" stroke="${c}" stroke-width="${x.detached||x.flat?3:1}" stroke-dasharray="${x.detached?'4 3':''}"/>`; }).join('')+
+    (kep?`<text x="75" y="10" fill="#6b7480" font-size="9" text-anchor="middle"> </text></svg>`:`<text x="75" y="105" fill="#6b7480" font-size="11" text-anchor="middle">ELÖL ↑</text></svg>`);
   const ossz=Math.round(dent.reduce((a,b)=>a+Math.min(2,b),0)/16*100);
   const zonak=dent.map((v,i)=>v>0?`${DMG_ZONA[i]} (${v>=2?'erős':'enyhe'})`:null).filter(Boolean);
   const KN=['bal első','jobb első','bal hátsó','jobb hátsó'];
