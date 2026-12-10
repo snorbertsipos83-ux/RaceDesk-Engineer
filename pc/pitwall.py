@@ -38,7 +38,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "2.2"
+VERZIO = "2.3"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -865,9 +865,12 @@ class Kezelo(BaseHTTPRequestHandler):
         if ut == "/tts" and HANG is not None and MERNOK is not None:
             q = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
             ny = "en" if q.get("l", ["hu"])[0] == "en" else "hu"
-            szoveg = None
+            szoveg, hang = None, None
             if q.get("proba"):
                 szoveg = "Radio check. Loud and clear." if ny == "en" else "Rádiópróba. Tisztán hallak."
+                v = q.get("v", [""])[0]
+                if v and any(h["id"] == v for h in HANG.hangok):      # csak a fiók saját hangjai
+                    hang = v
             else:
                 try:
                     mid = int(q.get("id", ["-1"])[0])
@@ -876,7 +879,8 @@ class Kezelo(BaseHTTPRequestHandler):
                 m = next((u for u in MERNOK.uzenetek if u["id"] == mid), None)   # csak létező rádióüzenetet mondunk ki
                 if m:
                     szoveg = m.get(ny) or m["text"]
-            fajl = HANG.fajl(szoveg, ny) if szoveg else None
+                    hang = HANG.hang_id("spotter" if m.get("kind") == "spot" else "mernok")
+            fajl = HANG.fajl(szoveg, ny, hang) if szoveg else None
             if not fajl:
                 return self._kuld(503, "text/plain", b"nincs hang")
             with open(fajl, "rb") as f:
@@ -899,7 +903,8 @@ class Kezelo(BaseHTTPRequestHandler):
         if ut == "/tts/hangok" and HANG is not None:
             if not self._helyi():
                 return self._kuld(403, "text/plain", b"csak a gepen")
-            return self._kuld(200, "application/json", json.dumps({"voices": HANG.hangok, "voice": HANG.hang_id(), "err": HANG.hiba}, ensure_ascii=False).encode())
+            return self._kuld(200, "application/json", json.dumps({"voices": HANG.hangok, "voice": HANG.hang_id("mernok"),
+                                                                   "spotter": HANG.hang_id("spotter"), "err": HANG.hiba}, ensure_ascii=False).encode())
         if ut == "/helyi":   # ez a gép-e a kérő (csak itt lehet API-kulcsot beírni)
             return self._kuld(200, "application/json", json.dumps({"helyi": self._helyi()}).encode())
         if ut == "/favicon.ico":
@@ -923,6 +928,9 @@ class Kezelo(BaseHTTPRequestHandler):
             if "mernok_hang" in adat:
                 b["mernok_hang"] = bool(adat["mernok_hang"])
             # API-kulcsot csak erről a gépről lehet beállítani
+            if self._helyi() and "elevenlabs_hang_spotter" in adat:
+                b["elevenlabs_hang_spotter"] = str(adat["elevenlabs_hang_spotter"]).strip()
+                threading.Thread(target=hang_elokeszit, daemon=True).start()
             if self._helyi() and ("elevenlabs_api_kulcs" in adat or "elevenlabs_hang" in adat):
                 if "elevenlabs_api_kulcs" in adat:
                     b["elevenlabs_api_kulcs"] = str(adat["elevenlabs_api_kulcs"]).strip()
@@ -1000,12 +1008,15 @@ def hang_elokeszit():
     if HANG is None or not HANG.kulcs():
         return
     HANG.hangok_frissit()
-    mondatok = []
+    spot, mern = [], []
     for ny in ("hu", "en"):
         for k, v in MERNOK_SZOVEG[ny].items():
-            if k.startswith("sp_") or k in ("fcy", "green", "red", "blue"):
-                mondatok.append((v, ny))
-    HANG.elore(mondatok)
+            if k.startswith("sp_"):
+                spot.append((v, ny))
+            elif k in ("fcy", "green", "red", "blue"):
+                mern.append((v, ny))
+    HANG.elore(spot, HANG.hang_id("spotter"))
+    HANG.elore(mern, HANG.hang_id("mernok"))
 
 
 def fo_ciklus(mem, fd, hz):

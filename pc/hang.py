@@ -37,8 +37,10 @@ class Hang:
     def aktiv(self):
         return bool(self.kulcs()) and self.beall.get("elevenlabs", True)
 
-    def hang_id(self):
-        v = (self.beall.get("elevenlabs_hang") or "").strip()
+    def hang_id(self, szerep="mernok"):
+        """A mérnök és a spotter külön hangot kaphat; ha a spotteré nincs megadva, a mérnökét használja."""
+        v = (self.beall.get("elevenlabs_hang_spotter") or "").strip() if szerep == "spotter" else ""
+        v = v or (self.beall.get("elevenlabs_hang") or "").strip()
         if not v and self.hangok:
             v = self.hangok[0]["id"]
         return v
@@ -47,8 +49,7 @@ class Hang:
         return self.beall.get("elevenlabs_modell") or ALAP_MODELL
 
     def allapot(self):
-        return {"tts": self.aktiv() and bool(self.hang_id()), "ttsVoice": self.hang_id(), "ttsVoices": self.hangok[:40],
-                "ttsErr": self.hiba}
+        return {"tts": self.aktiv() and bool(self.hang_id()), "ttsErr": self.hiba}
 
     # ---------------- hanglista ----------------
     def hangok_frissit(self):
@@ -67,15 +68,16 @@ class Hang:
             self.hiba = f"ElevenLabs nem érhető el: {e.__class__.__name__}"
 
     # ---------------- generálás ----------------
-    def _kulcs_fajl(self, szoveg, nyelv):
-        h = hashlib.sha1(f"{self.modell()}|{self.hang_id()}|{nyelv}|{szoveg}".encode("utf-8")).hexdigest()
+    def _kulcs_fajl(self, szoveg, nyelv, hang):
+        h = hashlib.sha1(f"{self.modell()}|{hang}|{nyelv}|{szoveg}".encode("utf-8")).hexdigest()
         return os.path.join(self.mappa, h + ".mp3")
 
-    def fajl(self, szoveg, nyelv, varj=6.0):
+    def fajl(self, szoveg, nyelv, hang=None, varj=12.0):
         """A mondat mp3 fájlja (ha kell, legenerálja). None, ha nem sikerült."""
-        if not self.aktiv() or not self.hang_id() or not szoveg:
+        hang = hang or self.hang_id()
+        if not self.aktiv() or not hang or not szoveg:
             return None
-        ut = self._kulcs_fajl(szoveg, nyelv)
+        ut = self._kulcs_fajl(szoveg, nyelv, hang)
         if os.path.exists(ut):
             return ut
         with self.lock:
@@ -83,28 +85,29 @@ class Hang:
             if ev is None:
                 ev = threading.Event()
                 self.folyamatban[ut] = ev
-                self.q.put((szoveg, nyelv, ut, ev))
+                self.q.put((szoveg, nyelv, ut, ev, hang))
         ev.wait(varj)
         return ut if os.path.exists(ut) else None
 
-    def elore(self, mondatok):
+    def elore(self, mondatok, hang=None):
         """Rövid, gyakori mondatok előre legenerálása (pl. spotter), hogy azonnal szóljanak."""
+        hang = hang or self.hang_id()
         for szoveg, nyelv in mondatok:
-            ut = self._kulcs_fajl(szoveg, nyelv)
+            ut = self._kulcs_fajl(szoveg, nyelv, hang)
             if not os.path.exists(ut):
                 with self.lock:
                     if ut not in self.folyamatban:
                         ev = threading.Event()
                         self.folyamatban[ut] = ev
-                        self.q.put((szoveg, nyelv, ut, ev))
+                        self.q.put((szoveg, nyelv, ut, ev, hang))
 
     def _szal(self):
         while True:
-            szoveg, nyelv, ut, ev = self.q.get()
+            szoveg, nyelv, ut, ev, hang = self.q.get()
             try:
                 test = {"text": szoveg, "model_id": self.modell(), "language_code": nyelv,
                         "voice_settings": {"stability": 0.55, "similarity_boost": 0.75, "speed": 1.08}}
-                req = urllib.request.Request(f"{API}/text-to-speech/{self.hang_id()}?output_format=mp3_44100_64",
+                req = urllib.request.Request(f"{API}/text-to-speech/{hang}?output_format=mp3_44100_64",
                                              data=json.dumps(test).encode("utf-8"), method="POST",
                                              headers={"xi-api-key": self.kulcs(), "content-type": "application/json",
                                                       "accept": "audio/mpeg"})
