@@ -33,6 +33,10 @@ SZOVEG = {
         "blue_car": "Kék zászló: közeledik mögötted {cnev} {cls}, rajtszám {num}, {gap} másodperc.",
         "blue_car_nev": "Kék zászló: közeledik mögötted {cnev} {cls}, {nev}, {gap} másodperc.",
         "dmg": "Kontakt! Sérülés: {hol}.",
+        "sp_left": "Autó balról!", "sp_right": "Autó jobbról!", "sp_three": "Három széles, középen vagy!",
+        "sp_clear_left": "Tiszta balra.", "sp_clear_right": "Tiszta jobbra.", "sp_clear": "Tiszta.",
+        "sp_behind": "Autó szorosan mögötted.", "sp_off": "Lecsúsztál! Óvatosan vissza a pályára.",
+        "sp_spin": "Megpördültél! Nézz körül, mielőtt visszaállsz.", "sp_slow": "Lassú autó előtted, vigyázz!",
         "flat": "Defekt: {hol} kerék. Gyere be a boxba!",
         "detached": "Levált egy alkatrész. Figyelj az autóra, nézzük a tempót.",
         "blue": "Kék zászló, engedd el a gyorsabb autót.",
@@ -58,6 +62,10 @@ SZOVEG = {
         "blue_car": "Blue flag: car {num}, {cls}, closing behind, {gap} seconds.",
         "blue_car_nev": "Blue flag: {nev}, {cls}, closing behind, {gap} seconds.",
         "dmg": "Contact! Damage: {hol}.",
+        "sp_left": "Car left!", "sp_right": "Car right!", "sp_three": "Three wide, you're in the middle!",
+        "sp_clear_left": "Clear left.", "sp_clear_right": "Clear right.", "sp_clear": "Clear.",
+        "sp_behind": "Car close behind.", "sp_off": "You're off! Rejoin carefully.",
+        "sp_spin": "You spun! Look before you rejoin.", "sp_slow": "Slow car ahead, careful!",
         "flat": "Puncture: {hol} tyre. Box, box!",
         "detached": "A part came off. Watch the car, we'll check the pace.",
         "blue": "Blue flag, let the faster car through.",
@@ -129,6 +137,7 @@ class Mernok:
         self.utoljara = {}          # kulcs -> idő (ismétlés-gátlás)
         self.elozo = None
         self.fuggo_kor = None       # kör vége, aminek az ideje még nem érkezett meg (a játék késve írja be)
+        self.spot = {"bal": False, "jobb": False, "valt": 0.0, "off": False, "mogott": False}
         self.korok = []             # saját körök összefoglalója (kiértékeléshez)
         self.kiertekeles = {"text": "", "t": 0, "busy": False, "err": ""}
         self.llm_allapot = ""
@@ -215,6 +224,8 @@ class Mernok:
                     self.mond(self.T("sector_yellow", s=szektor_nev(i)), "flag", f"y{i}", 3)
                 elif sz_flag[i] != 1 and e["sectorFlags"][i] == 1:
                     self.mond(self.T("sector_clear", s=szektor_nev(i)), "flag", f"c{i}", 3)
+            # --- spotter ---
+            self._spotter(extra.get("spot"))
             # --- sérülés ---
             self._serules(st["me"].get("damage"), e["me"].get("damage"))
             # --- kék zászló / közeledő gyorsabb autó ---
@@ -235,6 +246,52 @@ class Mernok:
                 self.mond(self.T("pos", pos=me_car["pos"]), "pos", "pos", 8)
         self.elozo = {"phase": fazis, "sectorFlags": list(sz_flag), "me": dict(st["me"]), "pos": me_car["pos"]}
 
+    def _spotter(self, sp):
+        """Helyi spotter (felhő nélkül): mellettem lévő autók, tiszta, három széles, pályaelhagyás, pörgés, lassú autó."""
+        if not sp or not self.beall.get("spotter", True):
+            return
+        most = time.time()
+        sajat_seb = sp.get("spd", 0)
+        S = self.spot
+        if sajat_seb < 25:          # boxban / álló autónál nem spotterezünk
+            S.update({"bal": False, "jobb": False})
+            return
+        bal = jobb = mogott = False
+        tart = S["bal"] or S["jobb"]
+        for c in sp.get("cars", []):
+            x, z = c["x"], c["z"]                                  # x: balra +, z: hátra +
+            if abs(z) < (5.2 if tart else 4.6) and 1.2 < abs(x) < (7.0 if tart else 5.5):
+                if x > 0:
+                    bal = True
+                else:
+                    jobb = True
+            if 4.6 <= z < 9 and abs(x) < 1.6 and c["spd"] > sajat_seb - 5:
+                mogott = True
+            if -120 < z < -15 and abs(x) < 6 and c["spd"] < 50 and sajat_seb > 90:
+                self.mond(self.T("sp_slow"), "spot", "sp_slow", 15)
+        if (bal, jobb) != (S["bal"], S["jobb"]) and most - S["valt"] > 0.25:
+            if bal and jobb:
+                self.mond(self.T("sp_three"), "spot")
+            elif bal and not S["bal"]:
+                self.mond(self.T("sp_left"), "spot")
+            elif jobb and not S["jobb"]:
+                self.mond(self.T("sp_right"), "spot")
+            elif not bal and not jobb:
+                self.mond(self.T("sp_clear_left" if S["bal"] and not S["jobb"] else
+                                 "sp_clear_right" if S["jobb"] and not S["bal"] else "sp_clear"), "spot")
+            else:   # háromból kettő: az egyik oldal kitisztult
+                self.mond(self.T("sp_clear_right" if bal else "sp_clear_left"), "spot")
+            S.update({"bal": bal, "jobb": jobb, "valt": most})
+        if mogott and not S["mogott"]:
+            self.mond(self.T("sp_behind"), "spot", "sp_behind", 20)
+        S["mogott"] = mogott
+        off = sum(1 for f in sp.get("surf", []) if f in (2, 3, 4)) >= 2   # fű / föld / kavics
+        if off and not S["off"]:
+            self.mond(self.T("sp_off"), "spot", "sp_off", 8)
+        S["off"] = off
+        if abs(sp.get("yaw", 0)) > 1.6 and sajat_seb < 120:
+            self.mond(self.T("sp_spin"), "spot", "sp_spin", 10)
+
     def _serules(self, d, elozo):
         if not d or not elozo:
             return
@@ -250,6 +307,10 @@ class Mernok:
             self.mond(self.T("detached"), "dmg", "detached", 30)
 
     def _kek(self, st, me_car, blue_jatek):
+        # boxban, garázsban vagy állva (nem ülsz az autóban) nincs kék zászló
+        if me_car.get("inPit") or (st["me"].get("speed") or 0) < 30:
+            self.mogotte_tav.clear()
+            return
         L = st.get("trackLen") or 1
         seb = max(20.0, (st["me"].get("speed") or 0) / 3.6)
         sajat_rang = OSZTALY_RANG.get(me_car["cls"], 9)

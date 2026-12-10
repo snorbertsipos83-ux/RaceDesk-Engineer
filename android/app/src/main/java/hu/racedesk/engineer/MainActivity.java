@@ -89,7 +89,7 @@ public class MainActivity extends Activity {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
-        s.setMediaPlaybackRequiresUserGesture(true);
+        s.setMediaPlaybackRequiresUserGesture(false);   // az ElevenLabs hang érintés nélkül is szóljon
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         web.setBackgroundColor(Color.rgb(6, 8, 11));
         web.setFocusable(true);

@@ -1,0 +1,130 @@
+"""
+ElevenLabs hang a versenymérnökhöz és a spotterhez.
+
+A PC-n futó szerver kéri le a hangot az ElevenLabs-tól (a kulcs csak a gépen van), és fájlba menti
+(RaceDesk_adatok/hang). Az eszközök (tévé, telefon, PC böngésző) a /tts címről játsszák le.
+Ugyanazt a mondatot csak egyszer kell legenerálni, a spotter rövid mondatai előre elkészülnek,
+így azok azonnal szólnak.
+"""
+import hashlib
+import json
+import os
+import queue
+import threading
+import urllib.error
+import urllib.request
+
+API = os.environ.get("RACEDESK_EL_API", "https://api.elevenlabs.io/v1")   # teszthez felülírható
+ALAP_MODELL = "eleven_flash_v2_5"   # ~100 ms, magyarul is beszél
+
+
+class Hang:
+    def __init__(self, beall, adatmappa):
+        self.beall = beall
+        self.mappa = os.path.join(adatmappa, "hang")
+        os.makedirs(self.mappa, exist_ok=True)
+        self.hangok = []            # [{"id", "name"}] a fiókban elérhető hangok
+        self.hiba = ""
+        self.q = queue.Queue()
+        self.folyamatban = {}       # kulcs -> threading.Event
+        self.lock = threading.Lock()
+        threading.Thread(target=self._szal, daemon=True).start()
+
+    # ---------------- beállítások ----------------
+    def kulcs(self):
+        return (self.beall.get("elevenlabs_api_kulcs") or os.environ.get("ELEVENLABS_API_KEY") or "").strip()
+
+    def aktiv(self):
+        return bool(self.kulcs()) and self.beall.get("elevenlabs", True)
+
+    def hang_id(self):
+        v = (self.beall.get("elevenlabs_hang") or "").strip()
+        if not v and self.hangok:
+            v = self.hangok[0]["id"]
+        return v
+
+    def modell(self):
+        return self.beall.get("elevenlabs_modell") or ALAP_MODELL
+
+    def allapot(self):
+        return {"tts": self.aktiv() and bool(self.hang_id()), "ttsVoice": self.hang_id(), "ttsVoices": self.hangok[:40],
+                "ttsErr": self.hiba}
+
+    # ---------------- hanglista ----------------
+    def hangok_frissit(self):
+        if not self.kulcs():
+            self.hangok = []
+            return
+        try:
+            req = urllib.request.Request(API + "/voices", headers={"xi-api-key": self.kulcs()})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                v = json.loads(r.read().decode("utf-8"))
+            self.hangok = [{"id": h.get("voice_id"), "name": h.get("name", "?")} for h in v.get("voices", []) if h.get("voice_id")]
+            self.hiba = "" if self.hangok else "a fiókban nincs hang"
+        except urllib.error.HTTPError as e:
+            self.hiba = f"ElevenLabs hiba ({e.code})"
+        except Exception as e:  # hálózat
+            self.hiba = f"ElevenLabs nem érhető el: {e.__class__.__name__}"
+
+    # ---------------- generálás ----------------
+    def _kulcs_fajl(self, szoveg, nyelv):
+        h = hashlib.sha1(f"{self.modell()}|{self.hang_id()}|{nyelv}|{szoveg}".encode("utf-8")).hexdigest()
+        return os.path.join(self.mappa, h + ".mp3")
+
+    def fajl(self, szoveg, nyelv, varj=6.0):
+        """A mondat mp3 fájlja (ha kell, legenerálja). None, ha nem sikerült."""
+        if not self.aktiv() or not self.hang_id() or not szoveg:
+            return None
+        ut = self._kulcs_fajl(szoveg, nyelv)
+        if os.path.exists(ut):
+            return ut
+        with self.lock:
+            ev = self.folyamatban.get(ut)
+            if ev is None:
+                ev = threading.Event()
+                self.folyamatban[ut] = ev
+                self.q.put((szoveg, nyelv, ut, ev))
+        ev.wait(varj)
+        return ut if os.path.exists(ut) else None
+
+    def elore(self, mondatok):
+        """Rövid, gyakori mondatok előre legenerálása (pl. spotter), hogy azonnal szóljanak."""
+        for szoveg, nyelv in mondatok:
+            ut = self._kulcs_fajl(szoveg, nyelv)
+            if not os.path.exists(ut):
+                with self.lock:
+                    if ut not in self.folyamatban:
+                        ev = threading.Event()
+                        self.folyamatban[ut] = ev
+                        self.q.put((szoveg, nyelv, ut, ev))
+
+    def _szal(self):
+        while True:
+            szoveg, nyelv, ut, ev = self.q.get()
+            try:
+                test = {"text": szoveg, "model_id": self.modell(), "language_code": nyelv,
+                        "voice_settings": {"stability": 0.55, "similarity_boost": 0.75, "speed": 1.08}}
+                req = urllib.request.Request(f"{API}/text-to-speech/{self.hang_id()}?output_format=mp3_44100_64",
+                                             data=json.dumps(test).encode("utf-8"), method="POST",
+                                             headers={"xi-api-key": self.kulcs(), "content-type": "application/json",
+                                                      "accept": "audio/mpeg"})
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    adat = r.read()
+                if len(adat) > 500:
+                    with open(ut + ".tmp", "wb") as f:
+                        f.write(adat)
+                    os.replace(ut + ".tmp", ut)
+                    self.hiba = ""
+            except urllib.error.HTTPError as e:
+                try:
+                    uz = json.loads(e.read().decode("utf-8")).get("detail", {})
+                    uz = uz.get("message", "") if isinstance(uz, dict) else str(uz)
+                except Exception:
+                    uz = ""
+                self.hiba = f"ElevenLabs hiba ({e.code}) {uz}"[:160]
+            except Exception as e:
+                self.hiba = f"ElevenLabs nem érhető el: {e.__class__.__name__}"
+            finally:
+                ev.set()
+                with self.lock:
+                    self.folyamatban.pop(ut, None)

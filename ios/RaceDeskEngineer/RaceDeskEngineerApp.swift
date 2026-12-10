@@ -1,6 +1,7 @@
 import SwiftUI
 import WebKit
 import Darwin
+import AVFoundation
 
 // RaceDesk Engineer – iPhone
 // Megkeresi a helyi hálózaton a gépen futó RaceDesk-Engineer programot (http://IP:8765/ping),
@@ -10,7 +11,12 @@ let pitwallPort = 8765
 
 @main
 struct RaceDeskEngineerApp: App {
-    init() { UIApplication.shared.isIdleTimerDisabled = true }
+    init() {
+        UIApplication.shared.isIdleTimerDisabled = true
+        // a mérnök / spotter hangja a némító kapcsoló mellett is szóljon, és ne állítsa le a zenét
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.mixWithOthers, .duckOthers])
+        try? AVAudioSession.sharedInstance().setActive(true)
+    }
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -174,6 +180,7 @@ struct PitWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
+        cfg.mediaTypesRequiringUserActionForPlayback = []   // az ElevenLabs hang érintés nélkül is szóljon
         let w = WKWebView(frame: .zero, configuration: cfg)
         w.isOpaque = false
         w.backgroundColor = UIColor(red: 6/255, green: 8/255, blue: 11/255, alpha: 1)

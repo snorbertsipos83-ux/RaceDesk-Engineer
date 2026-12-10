@@ -29,13 +29,15 @@ import struct
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from rf2_structs import rF2MappedBufferVersionBlock, rF2Scoring, rF2Telemetry
-from mernok import Mernok
+from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
+from hang import Hang
 
-VERZIO = "1.9"
+VERZIO = "2.0"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -412,6 +414,29 @@ class Feldolgozo:
         except Exception:
             return True
 
+    def spotter_adat(self, tel, t, sc, n, jv):
+        """A közeli autók helyzete a saját autóhoz képest (méter): x = balra +, z = hátra + (rF2 helyi koordináták)."""
+        if tel is None or t is None:
+            return None
+        o = t.mOri
+        bent = {sc.mVehicles[i].mID: bool(sc.mVehicles[i].mInPits) for i in range(n)}
+        szam = {sc.mVehicles[i].mID: szoveg(sc.mVehicles[i].mVehicleName) for i in range(n)}
+        kozel = []
+        for i in range(max(0, min(tel.mNumVehicles, 128))):
+            v = tel.mVehicles[i]
+            if v.mID == jv.mID or bent.get(v.mID):
+                continue
+            dx, dy, dz = v.mPos.x - t.mPos.x, v.mPos.y - t.mPos.y, v.mPos.z - t.mPos.z
+            if dx * dx + dz * dz > 60 * 60:
+                continue
+            lx = o[0].x * dx + o[1].x * dy + o[2].x * dz
+            lz = o[0].z * dx + o[1].z * dy + o[2].z * dz
+            vsp = math.sqrt(v.mLocalVel.x ** 2 + v.mLocalVel.z ** 2) * 3.6
+            kozel.append({"id": v.mID, "x": round(lx, 2), "z": round(lz, 2), "spd": round(vsp, 1)})
+        felulet = [int(t.mWheels[k].mSurfaceType) for k in range(4)]
+        return {"cars": kozel, "spd": round(math.sqrt(t.mLocalVel.x ** 2 + t.mLocalVel.z ** 2) * 3.6, 1),
+                "yaw": round(t.mLocalRot.y, 3), "surf": felulet, "t": round(t.mElapsedTime, 2)}
+
     def rest_szam(self, vid, nev):
         """Ha a járműnévben nincs valódi rajtszám (egyedi csapat), a REST állásból próbáljuk."""
         # elsőként név szerint (biztos egyezés); slot szerint csak akkor, ha a név nem mond ellent
@@ -460,7 +485,8 @@ class Feldolgozo:
                 else (v.mLastSector2 - v.mLastSector1 if v.mLastSector2 > 0 and v.mLastSector1 > 0 else 0)
             ls3 = v.mLastLapTime - v.mLastSector2 if v.mLastLapTime > 0 and v.mLastSector2 > 0 else 0
             autok.append({
-                "id": vid, "cls": cls, "num": rajtszam(m) or self.rest_szam(vid, szoveg(v.mDriverName)), "name": szoveg(v.mDriverName),
+                "id": vid, "cls": cls, "num": rajtszam(m) or self.rest_szam(vid, szoveg(v.mDriverName)) or (str(self.beall.get("sajat_rajtszam") or "") if v.mIsPlayer else ""),
+                "name": szoveg(v.mDriverName),
                 "me": bool(v.mIsPlayer), "pos": v.mPlace, "laps": v.mTotalLaps, "lapDist": v.mLapDist,
                 "total": v.mTotalLaps * hossz + v.mLapDist, "x": v.mPos.x, "z": v.mPos.z,
                 "last": v.mLastLapTime if v.mLastLapTime > 0 else 0, "best": v.mBestLapTime if v.mBestLapTime > 0 else 0,
@@ -526,7 +552,7 @@ class Feldolgozo:
             kerekek = []
             for k in range(4):
                 w = t.mWheels[k]
-                kerekek.append({"temps": [round(w.mTemperature[j] - 273.15, 1) for j in range(3)],
+                kerekek.append({"temps": [round(w.mTemperature[j] - 273.15, 1) if w.mTemperature[j] > 200 else None for j in range(3)],
                                 "carcass": round(w.mTireCarcassTemperature - 273.15, 1) if w.mTireCarcassTemperature > 0 else None,
                                 "inner": [round(w.mTireInnerLayerTemperature[j] - 273.15, 1) for j in range(3)] if w.mTireInnerLayerTemperature[1] > 0 else None,
                                 "wear": round(w.mWear, 4), "press": round(w.mPressure, 1),
@@ -577,7 +603,7 @@ class Feldolgozo:
             "sectors": [s for s in self.szektorhatar if s],
             "me": en or None,
             "_extra": {"phase": si.mGamePhase, "sectorFlags": [int(si.mSectorFlag[i]) for i in range(3)],
-                       "blue": bool(jv.mFlag == 6), "session": si.mSession},
+                       "blue": bool(jv.mFlag == 6), "session": si.mSession, "spot": self.spotter_adat(tel, t, sc, n, jv)},
         }
         kesz = False
         if not self.palya and len(self.racs) >= 0.6 * nracs:
@@ -747,7 +773,8 @@ def rest_szal(fd):
             try:
                 v = rest_json("/rest/watch/standings", 2.0)
                 fd.allas_rest = allas_feldolgoz(v)
-                fd.allas_minta = (v[:4] if isinstance(v, list) else v) if v else None
+                fd.allas_minta = [{k: e.get(k) for k in ("slotID", "carNumber", "driverName", "fullTeamName", "vehicleName", "vehicleFilename", "player")}
+                                  for e in v] if isinstance(v, list) else v
             except Exception:
                 fd.allas_rest = {}
             # minta mentése (pályánként egyszer), hogy a pontos formátum alapján lehessen finomítani
@@ -831,6 +858,29 @@ class Kezelo(BaseHTTPRequestHandler):
         if ut in ("/", "/index.html"):
             with open(eroforras(os.path.join("web", "index.html")), "rb") as f:
                 return self._kuld(200, "text/html; charset=utf-8", f.read())
+        if ut == "/tts" and HANG is not None and MERNOK is not None:
+            q = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            ny = "en" if q.get("l", ["hu"])[0] == "en" else "hu"
+            szoveg = None
+            if q.get("proba"):
+                szoveg = "Radio check. Loud and clear." if ny == "en" else "Rádiópróba. Tisztán hallak."
+            else:
+                try:
+                    mid = int(q.get("id", ["-1"])[0])
+                except ValueError:
+                    mid = -1
+                m = next((u for u in MERNOK.uzenetek if u["id"] == mid), None)   # csak létező rádióüzenetet mondunk ki
+                if m:
+                    szoveg = m.get(ny) or m["text"]
+            fajl = HANG.fajl(szoveg, ny) if szoveg else None
+            if not fajl:
+                return self._kuld(503, "text/plain", b"nincs hang")
+            with open(fajl, "rb") as f:
+                return self._kuld(200, "audio/mpeg", f.read())
+        if ut == "/tts/hangok" and HANG is not None:
+            if not self._helyi():
+                return self._kuld(403, "text/plain", b"csak a gepen")
+            return self._kuld(200, "application/json", json.dumps({"voices": HANG.hangok, "voice": HANG.hang_id(), "err": HANG.hiba}, ensure_ascii=False).encode())
         if ut == "/helyi":   # ez a gép-e a kérő (csak itt lehet API-kulcsot beírni)
             return self._kuld(200, "application/json", json.dumps({"helyi": self._helyi()}).encode())
         if ut == "/favicon.ico":
@@ -854,6 +904,14 @@ class Kezelo(BaseHTTPRequestHandler):
             if "mernok_hang" in adat:
                 b["mernok_hang"] = bool(adat["mernok_hang"])
             # API-kulcsot csak erről a gépről lehet beállítani
+            if self._helyi() and ("elevenlabs_api_kulcs" in adat or "elevenlabs_hang" in adat):
+                if "elevenlabs_api_kulcs" in adat:
+                    b["elevenlabs_api_kulcs"] = str(adat["elevenlabs_api_kulcs"]).strip()
+                if "elevenlabs_hang" in adat:
+                    b["elevenlabs_hang"] = str(adat["elevenlabs_hang"]).strip()
+                threading.Thread(target=hang_elokeszit, daemon=True).start()
+            if "sajat_rajtszam" in adat and self._helyi():
+                b["sajat_rajtszam"] = re.sub(r"\D", "", str(adat["sajat_rajtszam"]))[:4]
             if "anthropic_api_kulcs" in adat and self._helyi():
                 b["anthropic_api_kulcs"] = str(adat["anthropic_api_kulcs"]).strip()
             beallitas_ment(b)
@@ -914,6 +972,20 @@ def helyi_ipk():
 # Fő ciklus
 # ---------------------------------------------------------------------------
 MERNOK = None
+HANG = None
+
+
+def hang_elokeszit():
+    """ElevenLabs: hanglista + a spotter / zászló rövid mondatainak előre generálása (mindkét nyelven)."""
+    if HANG is None or not HANG.kulcs():
+        return
+    HANG.hangok_frissit()
+    mondatok = []
+    for ny in ("hu", "en"):
+        for k, v in MERNOK_SZOVEG[ny].items():
+            if k.startswith("sp_") or k in ("fcy", "green", "red", "blue"):
+                mondatok.append((v, ny))
+    HANG.elore(mondatok)
 
 
 def fo_ciklus(mem, fd, hz):
@@ -944,6 +1016,8 @@ def fo_ciklus(mem, fd, hz):
                         MERNOK.llm_allapot = f"szabály-hiba: {e}"[:120]
                 if MERNOK is not None:
                     uzenet["engineer"] = MERNOK.allapot()
+                    if HANG is not None:
+                        uzenet["engineer"].update(HANG.allapot())
                 if "waiting" not in uzenet and kuld:
                     teljes = json.dumps(uzenet, separators=(",", ":"))
                     with ALLAPOT.lock:
@@ -982,6 +1056,9 @@ def main():
     fd = Feldolgozo(beall)
     global MERNOK
     MERNOK = Mernok(beall, adatmappa())
+    global HANG
+    HANG = Hang(beall, adatmappa())
+    threading.Thread(target=hang_elokeszit, daemon=True).start()
     if not args.demo:
         threading.Thread(target=rest_szal, args=(fd,), daemon=True).start()
     threading.Thread(target=fo_ciklus, args=(mem, fd, int(beall.get("frissites_hz", 10))), daemon=True).start()
