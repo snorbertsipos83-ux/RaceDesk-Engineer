@@ -57,7 +57,8 @@ th.l,td.l{text-align:left} th.c,td.c{text-align:center}
 #tower td.pos{font-weight:800;text-align:center;width:44px;font-size:21px}
 #tower td.cls{width:8px;padding:0}
 #tower td.num{width:54px;text-align:center;font-weight:700;color:#fff}
-#tower td.drv{font-weight:600;overflow:hidden;text-overflow:ellipsis;max-width:180px}
+#tower td.drv{font-weight:600;overflow:hidden;text-overflow:ellipsis;max-width:220px;line-height:1.05;white-space:nowrap}
+#tower td.drv .tm{display:block;font-size:12px;font-weight:500;color:#8a96a3;overflow:hidden;text-overflow:ellipsis}
 #tower td.sec{font-size:17px}
 td.small{color:var(--dim)}
 tr.me td{background:rgba(24,214,200,.12)}
@@ -513,7 +514,7 @@ function drawTower(st, rj){
     const lastC=c.last>0?(c.last<=o.lap+1e-4?'ob':(c.last<=c.best+1e-4?'pb':'')):'';
     const stint = c.inPit ? '<span class="badge pitb">BOX</span>' : `<span class="small">${Math.max(0,c.laps-(H.stintStart[c.id]??c.stintStart??0))}</span>`;
     rows.push(`<tr data-id="${c.id}" class="${c.me?'me':''} ${c.inPit?'pit':''} ${c.id===selId&&!c.me?'sel':''}"><td class="pos">${c.pos}</td><td class="cls" style="background:${clsCol(c.cls)}"></td>
-      <td class="num">${c.num||'–'}</td><td class="l drv">${c.name}</td><td class="small">${c.laps}</td>
+      <td class="num">${c.num||'–'}</td><td class="l drv">${c.name}${c.team?`<span class="tm">${c.team}</span>`:''}</td><td class="small">${c.laps}</td>
       <td>${c.pos===1?'<span class="small">VEZET</span>':fmtGap(c)}</td><td class="small">${c.pos===1?'':(c.int>0?'+'+c.int.toFixed(1):'')}</td>
       <td class="${lastC}">${fmtLap(c.last)}</td><td class="${c.best>0&&c.best<=o.lap+1e-4?'ob':''}">${fmtLap(c.best)}</td>
       ${s('s1')}${s('s2')}${s('s3')}<td class="c">${stint}</td></tr>`);
@@ -604,7 +605,7 @@ function drawSel(st){
   let rel=''; if(me && c!==me){ const dt=(c.total-me.total)/st.trackLen*lapT; rel=`<span class="k">hozzád képest</span><b style="color:${dt>0?'var(--red)':'var(--green)'}">${dt>0?'előtted ':'mögötted '}${Math.abs(dt).toFixed(1)} mp</b>`; }
   const stint=Math.max(0,c.laps-(H.stintStart[c.id]??c.stintStart??0));
   el.style.borderLeftColor=c.me?'var(--me)':clsCol(c.cls);
-  el.innerHTML=`<b>${nt(c)}${c.name}</b> <span class="k">P${c.pos} · ${clsName(c.cls)} P${c.classPos}</span>${rel}<span class="k">utolsó</span><b>${fmtLap(c.last)}</b><span class="k">legjobb</span><b>${fmtLap(c.best)}</b><span class="k">box</span><b>${c.pits||0}</b><span class="k">stint</span><b>${stint} kör</b>${c.inPit?' <span class="badge pitb">BOX</span>':''}`;
+  el.innerHTML=`<b>${nt(c)}${c.name}</b>${c.team?` <span class="k">${c.team}</span>`:''} <span class="k">P${c.pos} · ${clsName(c.cls)} P${c.classPos}</span>${rel}<span class="k">utolsó</span><b>${fmtLap(c.last)}</b><span class="k">legjobb</span><b>${fmtLap(c.best)}</b><span class="k">box</span><b>${c.pits||0}</b><span class="k">stint</span><b>${stint} kör</b>${c.inPit?' <span class="badge pitb">BOX</span>':''}`;
 }
 function drawEvents(st){
   drawSel(st);

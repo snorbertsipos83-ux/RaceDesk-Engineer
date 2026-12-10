@@ -38,7 +38,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "3.0"
+VERZIO = "3.1"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -496,6 +496,20 @@ class Feldolgozo:
                 return ""
         return a.get("num", "")
 
+    def rest_csapat(self, vid, nev, jarmu):
+        """Csapatnév: a REST állásból (egyedi csapatnál a játékban megadott név), különben a járműnévből."""
+        a = self.allas_rest.get(("nev", nev)) or {}
+        if not a:
+            b = self.allas_rest.get(("slot", str(vid))) or {}
+            if not (b.get("nev") and nev and b["nev"] != nev):
+                a = b
+        t = (a.get("team") or "").strip()
+        if t:
+            return t[:40]
+        m = re.match(r"(.*?)\s+(?:19|20)\d\d\b", jarmu or "")    # "Garage 59 2026 #10:LM" → "Garage 59"
+        t = (m.group(1) if m else re.sub(r"#.*$", "", jarmu or "")).strip(" :·-")
+        return "" if re.search(r"custom team", t, re.I) else t[:40]
+
     def feldolgoz(self, sc, tel, kuld_nyomvonal):
         si = sc.mScoringInfo
         n = max(0, min(si.mNumVehicles, 128))
@@ -536,6 +550,7 @@ class Feldolgozo:
             autok.append({
                 "id": vid, "cls": cls, "num": rajtszam(m) or self.rest_szam(vid, szoveg(v.mDriverName)) or (str(self.beall.get("sajat_rajtszam") or "") if v.mIsPlayer else ""),
                 "name": szoveg(v.mDriverName),
+                "team": self.rest_csapat(vid, szoveg(v.mDriverName), szoveg(v.mVehicleName)),
                 "me": bool(v.mIsPlayer), "pos": v.mPlace, "laps": v.mTotalLaps, "lapDist": v.mLapDist,
                 "total": v.mTotalLaps * hossz + v.mLapDist, "x": v.mPos.x, "z": v.mPos.z,
                 "last": v.mLastLapTime if v.mLastLapTime > 0 else 0, "best": v.mBestLapTime if v.mBestLapTime > 0 else 0,
@@ -613,7 +628,19 @@ class Feldolgozo:
                 elhasznalt = self.uzema_kor_eleje - t.mFuel     # még nincs teljes kör: becslés a megtett távból
                 if elhasznalt > 0:
                     fpk = elhasznalt / (megtett / hossz)
-            en = {"num": next((a["num"] for a in autok if a["me"]), ""), "carName": re.sub(r"#\s*\d+", "", szoveg(t.mVehicleName)).strip(" :·-")[:30],
+            sajat = next((a for a in autok if a["me"]), {})
+            if not sajat.get("team"):      # tartalék: a garázs csapatadatai (teamInfo.teamName)
+                try:
+                    ti = ((self.garazs_rest or {}).get("/rest/garage/UIScreen/CarSetupOverview") or {}).get("teamInfo") or {}
+                    if ti.get("teamName"):
+                        sajat["team"] = str(ti["teamName"])[:40]
+                except AttributeError:
+                    pass
+            jnev = re.sub(r"#\s*\d+", "", szoveg(t.mVehicleName)).strip(" :·-")
+            # egyedi csapatnál a járműnév "BMW GT3 Custom Team 2026": a típus a "Custom Team" előtti rész
+            tipus = re.sub(r"\s*custom team.*$", "", jnev, flags=re.I).strip() if re.search(r"custom team", jnev, re.I) else ""
+            en = {"num": sajat.get("num", ""), "team": sajat.get("team", ""), "model": tipus,
+                  "carName": ((sajat.get("team") + (" · " + tipus if tipus else "")) if sajat.get("team") else jnev)[:48],
                   "lap": jv.mTotalLaps + 1, "lapDist": d, "gear": t.mGear, "speed": sp, "rpm": t.mEngineRPM,
                   "maxRpm": t.mEngineMaxRPM or 9000, "delta": delta if abs(delta) < 30 and not jv.mInPits else None, "fuel": t.mFuel, "fuelCap": t.mFuelCapacity or 100,
                   "fuelPerLap": fpk, "ve": self.ve, "water": t.mEngineWaterTemp, "oil": t.mEngineOilTemp,
@@ -825,12 +852,14 @@ def rest_szal(fd):
                     pass
             fd.garazs_rest = garazs or None
             try:
-                v = rest_json("/rest/watch/standings", 2.0)
-                fd.allas_rest = allas_feldolgoz(v)
+                v = rest_json("/rest/watch/standings", 3.0)
+                uj = allas_feldolgoz(v)
+                if uj:                      # átmeneti hibánál / üres válasznál az utolsó jó állás marad
+                    fd.allas_rest = uj
                 fd.allas_minta = [{k: e.get(k) for k in ("slotID", "carNumber", "driverName", "fullTeamName", "vehicleName", "vehicleFilename", "player")}
                                   for e in v] if isinstance(v, list) else v
             except Exception:
-                fd.allas_rest = {}
+                pass
             # minta mentése (pályánként egyszer), hogy a pontos formátum alapján lehessen finomítani
             if (garazs or fd.allas_minta) and fd.kulcs and getattr(fd, "minta_mentve", None) != fd.kulcs:
                 try:
