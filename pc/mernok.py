@@ -31,6 +31,9 @@ SZOVEG = {
         "chk": "Kockás zászló, leintés! Helyezés: P{pos}.",
         "blue_car": "Kék zászló: közeledik mögötted {cnev} {cls}, rajtszám {num}, {gap} másodperc.",
         "blue_car_nev": "Kék zászló: közeledik mögötted {cnev} {cls}, {nev}, {gap} másodperc.",
+        "dmg": "Kontakt! Sérülés: {hol}.",
+        "flat": "Defekt: {hol} kerék. Gyere be a boxba!",
+        "detached": "Levált egy alkatrész. Figyelj az autóra, nézzük a tempót.",
         "blue": "Kék zászló, engedd el a gyorsabb autót.",
         "pb": "Új legjobb kör: {lap}!",
         "lap": "Köridő {lap}, {d} a legjobbhoz.",
@@ -53,6 +56,9 @@ SZOVEG = {
         "chk": "Chequered flag! Position P{pos}.",
         "blue_car": "Blue flag: car {num}, {cls}, closing behind, {gap} seconds.",
         "blue_car_nev": "Blue flag: {nev}, {cls}, closing behind, {gap} seconds.",
+        "dmg": "Contact! Damage: {hol}.",
+        "flat": "Puncture: {hol} tyre. Box, box!",
+        "detached": "A part came off. Watch the car, we'll check the pace.",
         "blue": "Blue flag, let the faster car through.",
         "pb": "New personal best: {lap}!",
         "lap": "Lap time {lap}, {d} to your best.",
@@ -186,6 +192,8 @@ class Mernok:
                     self.mond(self.T("sector_yellow", s=szektor_nev(i)), "flag", f"y{i}", 3)
                 elif sz_flag[i] != 1 and e["sectorFlags"][i] == 1:
                     self.mond(self.T("sector_clear", s=szektor_nev(i)), "flag", f"c{i}", 3)
+            # --- sérülés ---
+            self._serules(st["me"].get("damage"), e["me"].get("damage"))
             # --- kék zászló / közeledő gyorsabb autó ---
             self._kek(st, me_car, blue)
             # --- kör vége ---
@@ -203,6 +211,22 @@ class Mernok:
             if st["session"]["name"] == "VERSENY" and me_car["pos"] != e["pos"]:
                 self.mond(self.T("pos", pos=me_car["pos"]), "pos", "pos", 8)
         self.elozo = {"phase": fazis, "sectorFlags": list(sz_flag), "me": dict(st["me"]), "pos": me_car["pos"]}
+
+    def _serules(self, d, elozo):
+        if not d or not elozo:
+            return
+        hu = self.nyelv == "hu"
+        zona = (["elöl", "bal elöl", "bal oldalt", "bal hátul", "hátul", "jobb hátul", "jobb oldalt", "jobb elöl"] if hu else
+                ["front", "front left", "left side", "rear left", "rear", "rear right", "right side", "front right"])
+        kerek = ["bal első", "jobb első", "bal hátsó", "jobb hátsó"] if hu else ["front left", "front right", "rear left", "rear right"]
+        uj = [zona[i] for i, (a, b) in enumerate(zip(d.get("dent", []), elozo.get("dent", []))) if a > b]
+        if uj:
+            self.mond(self.T("dmg", hol=", ".join(uj)), "dmg", "dmg", 8)
+        for i, (w, pw) in enumerate(zip(d.get("wheels", []), elozo.get("wheels", []))):
+            if w.get("flat") and not pw.get("flat"):
+                self.mond(self.T("flat", hol=kerek[i]), "dmg", f"flat{i}", 30)
+        if d.get("detached") and not elozo.get("detached"):
+            self.mond(self.T("detached"), "dmg", "detached", 30)
 
     def _kek(self, st, me_car, blue_jatek):
         L = st.get("trackLen") or 1

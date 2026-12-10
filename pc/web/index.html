@@ -42,8 +42,10 @@ html{background:var(--bg)} body{width:1920px;height:1080px;background:var(--bg);
 #p2{grid-template-columns:1fr 600px}
 #p2r{display:grid;grid-template-rows:440px 1fr;gap:8px;min-height:0}
 #p3{grid-template-columns:760px 1fr}
+#dmgBox{display:grid;grid-template-columns:150px 1fr 1fr;gap:14px;padding:4px 14px;align-items:start}
+#dmgBox .dl{font-size:15px;line-height:1.55} #dmgBox .dl b{font-weight:700} #dmgBox .t{color:var(--me);font-weight:700;letter-spacing:1px;font-size:13px;text-transform:uppercase}
 #p3l{display:grid;grid-template-rows:600px 1fr;gap:8px;min-height:0}
-#p3r{display:grid;grid-template-rows:400px 1fr;gap:8px;min-height:0}
+#p3r{display:grid;grid-template-rows:250px 330px 1fr;gap:8px;min-height:0}
 /* táblázatok */
 table{width:100%;border-collapse:collapse}
 th{font-size:12px;letter-spacing:1.5px;color:var(--dim);font-weight:600;text-align:right;padding:6px 6px;border-bottom:1px solid var(--line);background:var(--panel2);white-space:nowrap}
@@ -185,7 +187,7 @@ body.portrait #p2{grid-template-columns:1fr;grid-template-rows:900px 1fr}
 body.portrait #p2r{grid-template-rows:440px 1fr}
 body.portrait #p3{grid-template-columns:1fr;grid-template-rows:820px 1fr}
 body.portrait #p3l{grid-template-rows:560px 1fr}
-body.portrait #p3r{grid-template-rows:330px 1fr}
+body.portrait #p3r{grid-template-rows:250px 300px 1fr}
 body.portrait #tyresBig{gap:8px 20px}
 body.portrait .tb .t3 span{font-size:26px;padding:3px 0}
 body.portrait #help{display:none}
@@ -257,6 +259,7 @@ body.portrait #help{display:none}
       </div>
     </div>
     <div id="p3r">
+      <div class="panel"><div class="ptitle">Sérülések · karosszéria felülnézetből (elöl fent)</div><div id="dmgBox"></div></div>
       <div class="panel" id="stintP"><div class="ptitle">Stint – köridők és gumikopás trendje · <b id="degTxt">–</b></div><canvas class="pc" id="stintC"></canvas></div>
       <div class="panel"><div class="ptitle">Köri összesítő</div>
         <table id="lapT"><thead><tr><th class="c">KÖR</th><th>KÖRIDŐ</th><th>S1</th><th>S2</th><th>S3</th><th>DELTA</th><th>ÜZEMANYAG</th><th>V.MAX</th><th>GUMI Ø</th><th>ÁLLAPOT</th></tr></thead><tbody></tbody></table>
@@ -711,6 +714,47 @@ function drawCar(st){
   $('sysBars').innerHTML = hb('ÜZEMANYAG',fr,m.fuel.toFixed(1)+' / '+m.fuelCap+' L · '+(m.fuelPerLap>0?m.fuelPerLap.toFixed(2)+' L/kör':''),fr<0.1?'var(--red)':fr<0.25?'var(--yellow)':'var(--green)')
     + (m.ve>=0? hb('VIRTUÁLIS ENERGIA',m.ve,Math.round(m.ve*100)+' %','#2f7df6') : hb('VIRTUÁLIS ENERGIA',0,'nincs ebben az autóban','#2f7df6'))
     + hb('FORDULATSZÁM',m.rpm/m.maxRpm,Math.round(m.rpm)+' / '+Math.round(m.maxRpm),'linear-gradient(90deg,#25d366 70%,#f5d000 85%,#ff4d4d)');
+  drawDamage(st);
+}
+
+// ---------- sérülések (Autó fül) ----------
+// Karosszéria: 8 zóna a játékból (0 = ép, 1 = sérült, 2 = erősen sérült), LMU sorrend:
+// elöl-közép, bal-elöl, bal-közép, bal-hátul, hátul-közép, jobb-hátul, jobb-közép, jobb-elöl.
+const DMG_ZONA=['elöl','bal elöl','bal oldal','bal hátul','hátul','jobb hátul','jobb oldal','jobb elöl'];
+const DMG_POLY=[[[45,8],[105,8],[100,38],[50,38]],[[20,22],[45,8],[50,38],[22,60]],[[18,62],[22,60],[50,40],[50,150],[22,152]],[[22,154],[50,152],[45,192],[20,182]],
+  [[50,170],[100,170],[105,198],[45,198]],[[100,152],[128,154],[130,182],[105,192]],[[100,40],[128,62],[132,152],[100,150]],[[105,8],[130,22],[128,60],[100,38]]];
+function dmgSzin(v){ return v>=2?'#ff4d4d':v>=1?'#ff9a3c':'#2a3a30'; }
+function wearHtml(w){ // REST "wearables": a pontos formátum autónként eltérhet, ezért általánosan olvassuk
+  if(!w||typeof w!=='object') return '';
+  const NEV={suspension:'Futómű',aero:'Aerodinamika',body:'Karosszéria',bodywork:'Karosszéria',brakes:'Fékbetét (maradék)',tires:'Gumi',tyres:'Gumi',engine:'Motor',gearbox:'Váltó'};
+  const pc=v=>typeof v==='number'?(v<=1.0001?Math.round(v*100)+'%':(+v).toFixed(1)):String(v);
+  return Object.entries(w).map(([k,v])=>{ const n=NEV[String(k).toLowerCase()]||prettyKey(k);
+    if(Array.isArray(v)&&v.length===4&&v.every(x=>typeof x==='number')){
+      const ert=/brake/i.test(k)?v.map(x=>x<1?(x*1000).toFixed(1)+' mm':(+x).toFixed(1)):v.map(pc);
+      return `<div>${n}: <b>BE ${ert[0]} · JE ${ert[1]} · BH ${ert[2]} · JH ${ert[3]}</b></div>`; }
+    if(typeof v==='number') return `<div>${n}: <b>${pc(v)}</b></div>`;
+    return ''; }).join(''); }
+function drawDamage(st){
+  const d=(st.me||{}).damage; if(!d){ $('dmgBox').innerHTML=''; return; }
+  const dent=d.dent||[0,0,0,0,0,0,0,0], w=d.wheels||[];
+  const kerek=[[8,30],[124,30],[8,150],[124,150]];
+  const svg=`<svg viewBox="0 0 150 206" width="150" height="200"><rect x="18" y="6" width="114" height="194" rx="26" fill="#11161c" stroke="#3a4148"/>`+
+    DMG_POLY.map((p,i)=>`<polygon points="${p.map(q=>q.join(',')).join(' ')}" fill="${dmgSzin(dent[i])}" stroke="#0a0d11" stroke-width="1.5"/>`).join('')+
+    kerek.map((k,i)=>{ const x=w[i]||{}; const c=x.detached?'#ff4d4d':x.flat?'#ff9a3c':'#59636e'; return `<rect x="${k[0]}" y="${k[1]}" width="18" height="30" rx="4" fill="${x.detached?'none':c}" stroke="${c}" stroke-width="${x.detached||x.flat?3:1}" stroke-dasharray="${x.detached?'4 3':''}"/>`; }).join('')+
+    `<text x="75" y="105" fill="#6b7480" font-size="11" text-anchor="middle">ELÖL ↑</text></svg>`;
+  const ossz=Math.round(dent.reduce((a,b)=>a+Math.min(2,b),0)/16*100);
+  const zonak=dent.map((v,i)=>v>0?`${DMG_ZONA[i]} (${v>=2?'erős':'enyhe'})`:null).filter(Boolean);
+  const KN=['bal első','jobb első','bal hátsó','jobb hátsó'];
+  const defekt=w.map((x,i)=>x.flat?KN[i]:null).filter(Boolean), levalt=w.map((x,i)=>x.detached?KN[i]:null).filter(Boolean);
+  const ut=d.impactAgo!=null&&d.impactAgo>=0&&d.impactMag>0 ? `${fmtClock(d.impactAgo)} ezelőtt · erősség ${Math.round(d.impactMag)}` : 'nem volt';
+  $('dmgBox').innerHTML = svg + `<div class="dl">
+    <div>Karosszéria: <b style="color:${ossz?'var(--orange)':'var(--green)'}">${ossz? ossz+'% sérült':'ép'}</b></div>
+    ${zonak.length?`<div>Sérült részek: <b>${zonak.join(', ')}</b></div>`:''}
+    <div>Levált alkatrész: <b style="color:${d.detached?'var(--red)':'var(--txt)'}">${d.detached?'IGEN (a játék nem mondja meg, melyik)':'nincs'}</b></div>
+    ${defekt.length?`<div style="color:var(--orange)">Defekt: <b>${defekt.join(', ')}</b></div>`:''}
+    ${levalt.length?`<div style="color:var(--red)">Levált kerék: <b>${levalt.join(', ')}</b></div>`:''}
+    <div>Motor túlmelegedés: <b style="color:${d.overheat?'var(--red)':'var(--txt)'}">${d.overheat?'IGEN':'nincs'}</b></div>
+    <div>Utolsó ütközés: <b>${ut}</b></div></div><div class="dl">${wearHtml(st.damageRest)||'<span style="color:var(--dim)">Futómű- és aero-sérülés: a játék helyi felületéről jön, ha elérhető.</span>'}</div>`;
 }
 function drawStint(st){
   const [g,W,Hh]=cv('stintC'); const laps=H.laps.slice(-25); if(laps.length<2){ g.fillStyle='#4a5562'; g.font='16px '+FONT; g.textAlign='center'; g.fillText('Legalább két teljes kör kell…',W/2,Hh/2); return; }
@@ -1168,7 +1212,7 @@ function connect(){
   if(forceDemo) return;
   try{ ws=new WebSocket('ws://'+location.host+'/ws'); }catch(e){ return setTimeout(connect,2000); }
   ws.onmessage=e=>{ try{ const d=JSON.parse(e.data);
-      if(d.cars){ for(const k of ['track','trackPartial','lapTrace','bestTrace','weatherHist','garageRest','weatherRest']){ if(d[k]===undefined && live && live[k]!==undefined) d[k]=live[k]; } }
+      if(d.cars){ for(const k of ['track','trackPartial','lapTrace','bestTrace','weatherHist','garageRest','weatherRest','damageRest']){ if(d[k]===undefined && live && live[k]!==undefined) d[k]=live[k]; } }
       live=d; lastLive=Date.now(); }catch(_){} };
   ws.onclose=()=>{ ws=null; setTimeout(connect,2000); };
   ws.onerror=()=>{ try{ws.close();}catch(_){} };

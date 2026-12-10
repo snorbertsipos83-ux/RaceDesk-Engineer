@@ -35,7 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from rf2_structs import rF2MappedBufferVersionBlock, rF2Scoring, rF2Telemetry
 from mernok import Mernok
 
-VERZIO = "1.7"
+VERZIO = "1.8"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -378,6 +378,7 @@ class Feldolgozo:
         self.idojaras = []
         self.garazs_rest = None      # az LMU REST API garázs-adatai (ha elérhető)
         self.idojaras_rest = None    # az LMU REST API időjárás-terve (ha elérhető)
+        self.serules_rest = None     # REST RepairAndRefuel → wearables (futómű / aero / karosszéria / fékkopás)
         self.allas_rest = {}         # REST állás: slot-azonosító / pilótanév → {"num", "team"} (valódi rajtszám, ha a játék adja)
         self.allas_minta = None
 
@@ -403,6 +404,13 @@ class Feldolgozo:
                 json.dump({"legjobb": self.legjobb, "palya": self.palya, "szektorhatar": self.szektorhatar}, f)
         except OSError:
             pass
+
+    def beall_serules(self):
+        """A REST sérülés-lekérdezés kikapcsolható (beallitasok.json: serules_rest = false), ha a pit-menü villogna."""
+        try:
+            return bool(MERNOK.beall.get("serules_rest", True))
+        except Exception:
+            return True
 
     def rest_szam(self, vid, nev):
         """Ha a járműnévben nincs valódi rajtszám (egyedi csapat), a REST állásból próbáljuk."""
@@ -539,6 +547,11 @@ class Feldolgozo:
                   "lastS1": jv.mLastSector1 if jv.mLastSector1 > 0 else 0,
                   "lastS2": jv.mLastSector2 - jv.mLastSector1 if jv.mLastSector2 > 0 and jv.mLastSector1 > 0 else 0,
                   "tyres": kerekek,
+                  # sérülések: 8 karosszéria-zóna (LMU sorrend: elöl-közép, bal-elöl, bal-közép, bal-hátul, hátul-közép, jobb-hátul, jobb-közép, jobb-elöl)
+                  "damage": {"dent": [int(t.mDentSeverity[k]) for k in range(8)], "detached": bool(t.mDetached),
+                             "overheat": bool(t.mOverheating), "impactMag": round(t.mLastImpactMagnitude, 1),
+                             "impactAgo": round(t.mElapsedTime - t.mLastImpactET, 1) if t.mLastImpactET > 0 else None,
+                             "wheels": [{"flat": bool(t.mWheels[k].mFlat), "detached": bool(t.mWheels[k].mDetached)} for k in range(4)]},
                   "mech": {"brakeBiasF": round((1 - t.mRearBrakeBias) * 100, 1) if t.mRearBrakeBias > 0 else None,
                            "rideF": round(t.mFrontRideHeight * 1000, 1), "rideR": round(t.mRearRideHeight * 1000, 1),
                            "dfF": round(t.mFrontDownforce), "dfR": round(t.mRearDownforce), "drag": round(t.mDrag),
@@ -584,6 +597,7 @@ class Feldolgozo:
         if kuld_nyomvonal:
             ki["weatherHist"] = self.idojaras
             ki["garageRest"] = self.garazs_rest
+            ki["damageRest"] = self.serules_rest
             ki["weatherRest"] = self.idojaras_rest
             ki["trackPartial"] = False
             if self.palya:
@@ -744,6 +758,16 @@ def rest_szal(fd):
                     fd.minta_mentve = fd.kulcs
                 except OSError:
                     pass
+        if szamlalo % 10 == 0 and fd.beall_serules():
+            try:
+                v = rest_json("/rest/garage/UIScreen/RepairAndRefuel", 2.0)
+                fd.serules_rest = v.get("wearables") if isinstance(v, dict) else None
+                if fd.serules_rest is not None and not getattr(fd, "serules_minta_mentve", False):
+                    with open(os.path.join(adatmappa(), "serules_minta.json"), "w", encoding="utf-8") as f:
+                        json.dump(v, f, ensure_ascii=False, indent=1)
+                    fd.serules_minta_mentve = True
+            except Exception:
+                fd.serules_rest = None
         szamlalo += 1
         try:
             with urllib.request.urlopen(REST_ALAP + "/rest/strategy/usage", timeout=1.0) as r:
