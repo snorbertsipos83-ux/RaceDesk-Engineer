@@ -267,3 +267,27 @@ def egyenletesseg(korok_nyoma, hossz, ref=None):
                    "min_seb_szoras": round(pstdev([x["min_seb"] for x in E]), 1),
                    "ido_szoras": round(pstdev([x["ido"] for x in E]), 3)})
     return ki
+
+
+def kanyar_lista(ref, hossz):
+    """A referenciakör kanyarjai sorban: helyük, sebességük, irányuk (a kormány előjele az apexnél) és a vezetési
+    pontok – ez a pálya „térképe” a pilótának és a mérnöknek (hol fékez, hol az apex, hol a teljes gáz)."""
+    if not teljes_kor(ref, hossz):
+        return []
+    apexek = kanyarok(ref, hossz)
+    ki = []
+    for k, (apex, (a, b)) in enumerate(zip(apexek, _hatarok(apexek, hossz))):
+        e = kanyar_elemzes(ref, apex, a, b, hossz)
+        if not e:
+            continue
+        kozel = [p for p in ref if min(abs(p["d"] - e["apex"]) % hossz, hossz - abs(p["d"] - e["apex"]) % hossz) <= 40]
+        kormany = sum(p.get("str", 0) or 0 for p in kozel) / max(1, len(kozel))
+        ki.append({"kanyar": k + 1, "apex_m": round(e["apex"]), "min_seb": e["min_seb"], "fokozat": e["fokozat"],
+                   "irany": kormany if abs(kormany) > 0.03 else 0,
+                   "fekpont_m": round(e["fekpont"]) if e["fekpont"] is not None else None,
+                   "fek_tav_m": round(_tav(e["fekpont"], e["apex"], hossz)) if e["fekpont"] is not None else None,
+                   "max_fek": e["max_fek"],
+                   "teljes_gaz_m": round(e["gaz_teljes"]) if e["gaz_teljes"] is not None else None,
+                   "gaz_tav_m": round(_tav(e["apex"], e["gaz_teljes"], hossz)) if e["gaz_teljes"] is not None else None,
+                   "kijarati_seb": e["kijarati_seb"]})
+    return ki

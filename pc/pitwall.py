@@ -40,7 +40,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "4.5"
+VERZIO = "4.6"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -1153,6 +1153,21 @@ class Kezelo(BaseHTTPRequestHandler):
             if adat.get("cel") == "hang":
                 RADIO.nemit = False                          # gomb nélkül ne maradjon némítva
             beallitas_ment(RADIO.beall)
+            return self._kuld(200, "application/json", b'{"ok":true}')
+        if ut == "/palya/kanyarnev" and self._helyi() and MERNOK is not None:
+            # kanyar elnevezése a gépen (a pálya mentén a helyéhez kötve; üres név törli)
+            st = getattr(MERNOK, "utolso_allapot", None)
+            hossz = (st or {}).get("trackLen") or (MERNOK.palya_info or {}).get("hossz") or 0
+            palya = (MERNOK.palya_info or {}).get("palya") or ((st or {}).get("session") or {}).get("track")
+            try:
+                d = float(adat.get("d"))
+            except (TypeError, ValueError):
+                return self._kuld(400, "application/json", b'{"ok":false}')
+            if not palya or not hossz:
+                return self._kuld(409, "application/json", b'{"ok":false}')
+            MERNOK.knev.kezi(palya, d, str(adat.get("nev", "")), hossz)
+            if st:
+                MERNOK.palya_frissit(st, True)
             return self._kuld(200, "application/json", b'{"ok":true}')
         if ut == "/radio/nemit" and RADIO is not None:
             # a kormánygombbal elnémított hang visszakapcsolása bármelyik eszközről (ártalmatlan, ezért nem csak a gépről)
