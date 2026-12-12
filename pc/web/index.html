@@ -1250,8 +1250,18 @@ function speakMsg(m, surgos){
   if(!voiceOn()) return; const lang=m[curLang]?curLang:(m.lang||curLang), text=radioSzoveg(m);
   if(TTS_ON) hangLejatsz(`/tts?id=${m.id}&l=${lang}`, ()=>speak(text,lang), surgos);
   else { if(surgos) stopSpeak(); speak(text, lang); } }
+// felolvasható alak a készülék hangjának (ugyanaz a szabály, mint a gépen az ElevenLabsnál)
+const SORSZ1=['','első','második','harmadik','negyedik','ötödik','hatodik','hetedik','nyolcadik','kilencedik'], SORSZO=['','egyedik','kettedik','harmadik','negyedik','ötödik','hatodik','hetedik','nyolcadik','kilencedik'],
+  TIZE=['','tizen','huszon','harminc','negyven','ötven','hatvan','hetven','nyolcvan','kilencven'], TIZK=['','tizedik','huszadik','harmincadik','negyvenedik','ötvenedik','hatvanadik','hetvenedik','nyolcvanadik','kilencvenedik'];
+function sorszam(n){ if(n<1||n>99) return n+'.'; const t=Math.floor(n/10), e=n%10; return t===0?SORSZ1[e]:(e===0?TIZK[t]:TIZE[t]+SORSZO[e]); }
+function kiejtes(s, lang){ s=String(s);
+  if(lang==='en') return s.replace(/\s*°\s*C\b/g,' degrees').replace(/\s*°/g,' degrees').replace(/(\d)\s*km\/h/g,'$1 kilometres per hour').replace(/(\d)\s*%/g,'$1 percent');
+  return s.replace(/\s*°\s*C\b/g,' fok').replace(/\s*°/g,' fok').replace(/(\d)\s*km\/h/g,'$1 kilométer per óra').replace(/(\d)\s*%/g,'$1 százalék')
+    .replace(/(\d)\s*kPa\b/g,'$1 kilopascal').replace(/(\d)\s*L\b/g,'$1 liter').replace(/(\d)\s*m\b/g,'$1 méter').replace(/(\d)\s*s\b/g,'$1 másodperc')
+    .replace(/\bkb\./g,'körülbelül').replace(/\s*\/\s*kör\b/g,' körönként').replace(/\bP(\d{1,2})\b/g,(_,n)=>sorszam(+n)+' hely')
+    .replace(/\b(\d{1,2})\.(?=\s+[a-záéíóöőúüű])/g,(_,n)=>sorszam(+n)).replace(/(^|[^\d,])\+(\d)/g,'$1plusz $2'); }
 function speak(text, lang){
-  if(!voiceOn()) return;
+  if(!voiceOn()) return; text=kiejtes(text, lang);
   const l = lang==='en' ? 'en-GB' : 'hu-HU';
   try{ if(window.RaceDeskTTS){ RaceDeskTTS.speak(text, l); return; } }catch(e){}
   try{ if(window.speechSynthesis){ const u=new SpeechSynthesisUtterance(text); u.lang=l; u.rate=1.08;

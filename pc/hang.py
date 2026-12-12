@@ -14,6 +14,8 @@ import threading
 import urllib.error
 import urllib.request
 
+from kiejtes import kiejtes
+
 API = os.environ.get("RACEDESK_EL_API", "https://api.elevenlabs.io/v1")   # teszthez felülírható
 ALAP_MODELL = "eleven_flash_v2_5"   # ~100 ms, magyarul is beszél
 
@@ -69,7 +71,7 @@ class Hang:
 
     # ---------------- generálás ----------------
     def _kulcs_fajl(self, szoveg, nyelv, hang):
-        h = hashlib.sha1(f"{self.modell()}|{hang}|{nyelv}|{szoveg}".encode("utf-8")).hexdigest()
+        h = hashlib.sha1(f"{self.modell()}|{hang}|{nyelv}|{kiejtes(szoveg, nyelv)}".encode("utf-8")).hexdigest()   # a kiejtett alak a kulcs: a régi, rosszul ejtett felvételek nem jönnek elő
         return os.path.join(self.mappa, h + ".mp3")
 
     def fajl(self, szoveg, nyelv, hang=None, varj=12.0):
@@ -105,7 +107,7 @@ class Hang:
         while True:
             szoveg, nyelv, ut, ev, hang = self.q.get()
             try:
-                test = {"text": szoveg, "model_id": self.modell(), "language_code": nyelv,
+                test = {"text": kiejtes(szoveg, nyelv), "model_id": self.modell(), "language_code": nyelv,
                         "voice_settings": {"stability": 0.55, "similarity_boost": 0.75, "speed": 1.08}}
                 req = urllib.request.Request(f"{API}/text-to-speech/{hang}?output_format=mp3_44100_64",
                                              data=json.dumps(test).encode("utf-8"), method="POST",

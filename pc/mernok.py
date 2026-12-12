@@ -37,7 +37,7 @@ SZOVEG = {
         "dmg": "Kontakt! Sérülés: {hol}.",
         "sp_left": "Autó balról!", "sp_right": "Autó jobbról!", "sp_three": "Három széles, középen vagy!",
         "sp_clear_left": "Tiszta balra.", "sp_clear_right": "Tiszta jobbra.", "sp_clear": "Tiszta.",
-        "sector_yellow_here": "Sárga zászló a te szektorodban, {nevelo} {s}.-ban! Lassíts, ne előzz!",
+        "sector_yellow_here": "Sárga zászló a te szektorodban, {nevelo} {s}. szektorban! Lassíts, ne előzz!",
         "sector_yellow_ahead": "Sárga zászló előtted, {nevelo} {s}. szektorban.",
         "slow_ahead": "Lassú autó előtted, kb. {m} méterre! ({nev})",
         "stopped_ahead": "Álló autó előtted, kb. {m} méterre! ({nev})",
@@ -498,6 +498,21 @@ class Mernok:
         self.q.put(("debrief", ok))
         return True
 
+    @staticmethod
+    def _gumik(me):
+        """A négy gumi és fék pillanatnyi állapota (ha a játék épp nem ad adatot – pl. a garázsban –, ezt kimondjuk)."""
+        nevek = ["bal_elso", "jobb_elso", "bal_hatso", "jobb_hatso"]
+        ki = {}
+        for k, (nev, t) in enumerate(zip(nevek, me.get("tyres") or [])):
+            temps = list(t.get("temps") or [])
+            if k % 2 == 1:
+                temps = temps[::-1]          # a jobb oldali gumiknál a játék belső→külső sorrendben adja
+            if not any(v is not None for v in temps):
+                continue
+            ki[nev] = {"felulet_C_kulso_kozep_belso": temps, "karkasz_C": t.get("carcass"), "nyomas_kPa": round(t.get("press") or 0),
+                       "kopas_megmaradt_szazalek": round((t.get("wear") or 0) * 100), "fek_C": round(t.get("brake") or 0), "keverek": t.get("compound")}
+        return ki or "most nincs gumiadat (a garázsban / menüben a játék nem küldi)"
+
     def _osszefoglalo(self, st, me_car, reszletes):
         me = st["me"]
         autok = sorted(st["cars"], key=lambda c: c["pos"])
@@ -518,6 +533,10 @@ class Mernok:
             "virt_energia": me.get("ve") if (me.get("ve") or -1) >= 0 else "ebben az autóban nincs", "korulotted": szomszed, "utolso_korok": self.korok[-8 if reszletes else -4:],
             "eddigi_radio": [m["text"] for m in self.uzenetek[-6:]],
             "pilota_pulzus_bpm": (st.get("hr") or {}).get("bpm") or "nincs mérés (Apple Watch nincs csatlakoztatva)",
+            "gumik_most": self._gumik(me),
+            "motor_most": {"viz_C": me.get("water"), "olaj_C": me.get("oil"), "sebesseg_kmh": me.get("speed"), "fokozat": me.get("gear"),
+                           "delta_a_legjobbhoz_s": me.get("delta")},
+            "serules_most": (me.get("damage") or {}) or "nincs adat",
         }
         if reszletes:
             o["korok_mind"] = self.korok[-40:]
@@ -597,6 +616,8 @@ class Mernok:
                    "Csak a kapott adatokból dolgozz, soha ne találj ki számot. Ha valamihez nincs adat, mondd ki. "
                    "A szakasz (szabadedzés / időmérő / verseny) szerint viselkedj, ahogy a tudásbázis D) része leírja. "
                    "Formátum: köridőket mindig perc:másodperc.ezred alakban írj (pl. 1:28.625), soha ne másodpercben. "
+                   "A rádióüzenetet felolvassák: a mértékegységet betűvel írd (39 fok, 12 százalék, 250 kilométer per óra), "
+                   "a sorszámot is betűvel (első szektor, harmadik hely), és ne használj ° jelet, rövidítést vagy zárójelet. "
                    "Soha ne írj ki JSON-mezőneveket, kódot vagy aláhúzásos kulcsokat (pl. korok_mind); helyettük köznyelvi kifejezést használj. "
                    "Ha valamihez nincs adat, azt egyszer, röviden mondd ki, és ne találgass.")
         return ("TUDÁSBÁZIS (versenymérnöki kivonat):\n" + kb, szabaly)
