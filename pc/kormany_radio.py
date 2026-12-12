@@ -103,6 +103,9 @@ class KormanyRadio:
         self.utolso = ""            # az utolsó elküldött szöveg (visszajelzés a képernyőn)
         self._elozo = {}
         self._kezd = 0.0
+        self.tanit_cel = "radio_gomb"   # melyik gombot tanítjuk: radio_gomb vagy hang_gomb
+        self.nemit = False              # a hang ki/be gombbal elnémítva (minden eszközön)
+        self._hang_nyomva = False
 
     def indit(self):
         if self.joy is None:
@@ -119,15 +122,25 @@ class KormanyRadio:
         threading.Thread(target=self._fut, daemon=True).start()
 
     # ---------- beállítás: a következő megnyomott gomb lesz a rádiógomb ----------
-    def tanit(self, mp=15):
+    def tanit(self, mp=15, cel="radio_gomb"):
+        self.tanit_cel = cel if cel in ("radio_gomb", "hang_gomb") else "radio_gomb"
         self.tanit_eddig = time.time() + mp
         self._elozo = self.joy.gombok() if self.joy else {}
 
+    @staticmethod
+    def _gombnev(g):
+        return f"{g.get('nev') or 'eszköz ' + str(g.get('eszkoz'))} · {g.get('gomb')}. gomb" if g else ""
+
     def allapot(self):
-        g = self.beall.get("radio_gomb") or {}
-        return {"gomb": (f"{g.get('nev') or 'eszköz ' + str(g.get('eszkoz'))} · {g.get('gomb')}. gomb" if g else ""),
-                "tanit": time.time() < self.tanit_eddig, "felvesz": self.felvesz, "hiba": self.hiba, "utolso": self.utolso,
+        tanit = time.time() < self.tanit_eddig
+        return {"gomb": self._gombnev(self.beall.get("radio_gomb") or {}), "hangGomb": self._gombnev(self.beall.get("hang_gomb") or {}),
+                "tanit": tanit and self.tanit_cel == "radio_gomb", "tanitHang": tanit and self.tanit_cel == "hang_gomb",
+                "nemit": self.nemit, "felvesz": self.felvesz, "hiba": self.hiba, "utolso": self.utolso,
                 "mikrofon": self.mik is not None}
+
+    def _nyomva(self, g, gombok):
+        i = self._eszkoz(g, gombok)
+        return bool(gombok.get(i, 0) & (1 << (int(g["gomb"]) - 1)))
 
     def _eszkoz(self, g, gombok):
         """A beállított eszköz mostani sorszáma (név szerint keresve, ha a Windows átszámozta)."""
@@ -146,18 +159,35 @@ class KormanyRadio:
                 uj = maszk & ~self._elozo.get(i, 0)
                 if uj:
                     b = (uj & -uj).bit_length()             # a legelső újonnan lenyomott gomb (1-től számozva)
-                    self.beall["radio_gomb"] = {"eszkoz": i, "gomb": b, "nev": self.joy.nev(i)}
-                    self.ment()
+                    uj_g = {"eszkoz": i, "gomb": b, "nev": self.joy.nev(i)}
+                    masik = self.beall.get("hang_gomb" if self.tanit_cel == "radio_gomb" else "radio_gomb")
+                    if masik and masik.get("gomb") == b and (masik.get("nev") or masik.get("eszkoz")) == (uj_g["nev"] or i):
+                        self.hiba = "ez a gomb már foglalt (a rádió és a hang ki/be gomb nem lehet ugyanaz)"
+                    else:
+                        self.beall[self.tanit_cel] = uj_g
+                        self.ment()
+                        self.hiba = ""
+                        if self.tanit_cel == "hang_gomb":
+                            self._hang_nyomva = True            # a tanító gombnyomás ne kapcsolja ki rögtön a hangot
                     self.tanit_eddig = 0.0
                     _sipolas(True)
                     break
             self._elozo = gombok
+            hg = self.beall.get("hang_gomb")
+            if hg:                                          # tanítás alatt a hang gomb állapotát csak követjük (nem vált)
+                self._hang_nyomva = self._hang_nyomva or self._nyomva(hg, gombok)
             return
+        hg = self.beall.get("hang_gomb")
+        if hg:
+            hn = self._nyomva(hg, gombok)
+            if hn and not self._hang_nyomva:                     # lenyomáskor vált (nyomva tartás nem ismétel)
+                self.nemit = not self.nemit
+                _sipolas(not self.nemit)
+            self._hang_nyomva = hn
         g = self.beall.get("radio_gomb")
         if not g or self.mik is None:
             return
-        i = self._eszkoz(g, gombok)
-        nyomva = bool(gombok.get(i, 0) & (1 << (int(g["gomb"]) - 1)))
+        nyomva = self._nyomva(g, gombok)
         if nyomva and not self.felvesz:
             try:
                 self.mik.start()

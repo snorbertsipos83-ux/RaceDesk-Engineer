@@ -40,7 +40,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "3.9"
+VERZIO = "4.0"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -1127,11 +1127,17 @@ class Kezelo(BaseHTTPRequestHandler):
             # a következő megnyomott kormánygomb lesz a rádiógomb (15 mp-ig vár)
             if RADIO.joy is None:
                 return self._kuld(200, "application/json", json.dumps({"ok": False, "err": RADIO.hiba}, ensure_ascii=False).encode())
-            RADIO.tanit()
+            RADIO.tanit(cel="hang_gomb" if adat.get("cel") == "hang" else "radio_gomb")
             return self._kuld(200, "application/json", b'{"ok":true}')
         if ut == "/radio/torol" and self._helyi() and RADIO is not None:
-            RADIO.beall.pop("radio_gomb", None)
+            RADIO.beall.pop("hang_gomb" if adat.get("cel") == "hang" else "radio_gomb", None)
+            if adat.get("cel") == "hang":
+                RADIO.nemit = False                          # gomb nélkül ne maradjon némítva
             beallitas_ment(RADIO.beall)
+            return self._kuld(200, "application/json", b'{"ok":true}')
+        if ut == "/radio/nemit" and RADIO is not None:
+            # a kormánygombbal elnémított hang visszakapcsolása bármelyik eszközről (ártalmatlan, ezért nem csak a gépről)
+            RADIO.nemit = bool(adat.get("nemit"))
             return self._kuld(200, "application/json", b'{"ok":true}')
         if ut == "/mernok/uzenet":
             # írásos üzenet a mérnöknek (bármelyik eszközről)
