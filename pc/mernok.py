@@ -21,6 +21,7 @@ import urllib.request
 
 from naplo import Naplo
 from archivum import Archivum
+import setup_nevek
 from versenyiranyitas import esemeny_kulcs, esemeny_mondat, mernok_mondat
 
 API_URL = "https://api.anthropic.com/v1/messages"
@@ -52,6 +53,10 @@ SZOVEG = {
         "detached": "Levált egy alkatrész. Figyelj az autóra, nézzük a tempót.",
         "blue": "Kék zászló, engedd el a gyorsabb autót.",
         "pb": "Új legjobb kör: {lap}!",
+        "setup_valt": "Látom, állítottunk: {valt}. Figyelem, hogyan hat.",
+        "setup_jobb": "Az új beállítással ({valt}) átlagosan {d} másodperccel gyorsabb vagy. Ez bevált.",
+        "setup_rosszabb": "Az új beállítással ({valt}) átlagosan {d} másodperccel lassabb vagy. Érdemes lehet visszaállni.",
+        "setup_ugyanaz": "Az új beállítással ({valt}) a köridő gyakorlatilag ugyanannyi.",
         "lap": "Köridő {lap}, {d} a legjobbhoz.",
         "pos": "Helyezés: P{pos}.",
         "gaps": "Előtted {a}, mögötted {b}.",
@@ -88,6 +93,10 @@ SZOVEG = {
         "detached": "A part came off. Watch the car, we'll check the pace.",
         "blue": "Blue flag, let the faster car through.",
         "pb": "New personal best: {lap}!",
+        "setup_valt": "I see we changed the setup: {valt}. I'll watch how it works.",
+        "setup_jobb": "With the new setup ({valt}) you are {d} seconds a lap faster on average. That worked.",
+        "setup_rosszabb": "With the new setup ({valt}) you are {d} seconds a lap slower on average. Consider going back.",
+        "setup_ugyanaz": "With the new setup ({valt}) the lap time is practically the same.",
         "lap": "Lap time {lap}, {d} to your best.",
         "pos": "Position P{pos}.",
         "gaps": "Ahead {a}, behind {b}.",
@@ -499,6 +508,7 @@ class Mernok:
         self.naplo.kor(dict(self.korok[-1], datum=time.strftime("%H:%M:%S")), setup, idoj)
         try:
             self.archiv.kor(dict(self.korok[-1], datum=time.strftime("%H:%M:%S"), oszt_hely=me_car.get("classPos")), idoj, setup)
+            self._setup_figyel(setup)
         except Exception:
             pass                        # az archívum hibája soha ne állítsa meg a mérnököt
         hu = self.nyelv == "hu"
@@ -567,6 +577,35 @@ class Mernok:
                        "kopas_megmaradt_szazalek": round((t.get("wear") or 0) * 100), "fek_C": round(t.get("brake") or 0), "keverek": t.get("compound")}
         return ki or "most nincs gumiadat (a garázsban / menüben a játék nem küldi)"
 
+    def _setup_figyel(self, setup):
+        """Menet közben figyeli a beállítás-változtatásokat (TC, ABS, fékerő-elosztás menet közben is, a többi a boxban),
+        és ha az új beállítással már van 3 tiszta kör, megmondja, jobb lett-e."""
+        sid = self.archiv.setup_id(setup) if isinstance(setup, dict) else None
+        if not sid:
+            return
+        f = getattr(self, "setup_kov", None)
+        if not f or f["szakasz"] != self.archiv.akt:
+            self.setup_kov = {"szakasz": self.archiv.akt, "akt": sid, "regi": None, "kesz": True, "valt": []}
+            return
+        if sid != f["akt"]:
+            s = self.archiv.setupok([f["akt"], sid])
+            valt = setup_nevek.kulonbseg(s.get(f["akt"]), s.get(sid))
+            f.update(regi=f["akt"], akt=sid, kesz=False, valt=valt)
+            if valt:
+                self.mond(self.T("setup_valt", valt=Ketnyelvu(setup_nevek.szovegesen(valt, 3), setup_nevek.szovegesen(valt, 3),
+                                                               setup_nevek.szovegesen(valt, 3, "en"))), "info", "setupvalt", 20)
+            return
+        if f["kesz"] or not f["regi"] or not f["valt"]:
+            return
+        d = self.archiv.szakasz_setup_hatas(self.archiv.akt, f["akt"], f["regi"])
+        if d is None:
+            return
+        f["kesz"] = True
+        valt = Ketnyelvu(setup_nevek.szovegesen(f["valt"], 2), setup_nevek.szovegesen(f["valt"], 2), setup_nevek.szovegesen(f["valt"], 2, "en"))
+        ds = f"{abs(d):.1f}".replace(".", ",")
+        kulcs = "setup_ugyanaz" if abs(d) < 0.1 else ("setup_jobb" if d < 0 else "setup_rosszabb")
+        self.mond(self.T(kulcs, valt=valt, d=ds), "info", "setuphatas", 30)
+
     def _archiv_kereses(self, kerdes, st):
         """Ha a pilóta egy másik (archivált) pályát említ, annak az összefoglalóját is megkapja a mérnök."""
         try:
@@ -610,6 +649,9 @@ class Mernok:
         }
         try:
             o["archivum_ezen_a_palyan"] = self.archiv.osszefoglalo(st["session"].get("track"), me.get("carName")) or "még nincs korábbi adat"
+            o["beallitasok_osszevetese_ezen_a_palyan"] = [
+                {k: v for k, v in e.items() if k != "valtozas"} for e in
+                self.archiv.setup_osszevetes(st["session"].get("track"), me.get("carName"), 8 if reszletes else 4)] or "még nincs adat"
         except Exception:
             pass
         if reszletes:
@@ -765,7 +807,9 @@ class Mernok:
                           json.dumps(self._osszefoglalo(st, me_car, reszletes=True), ensure_ascii=False) +
                           "\n\nFelépítés: 1) Összegzés 2) A 3 legnagyobb időveszteség helye (méter a körben) okkal és konkrét "
                           "technikai tanáccsal, a 'kor_osszevetes_50m' alapján [d, seb_most, seb_legjobb, gaz_most, gaz_legjobb, fek_most, fek_legjobb] "
-                          "3) Gumik, fékek, hőmérsékletek értékelése 4) Max. 3 setup-javaslat prioritással, indoklással "
+                          "3) Gumik, fékek, hőmérsékletek értékelése 4) Max. 3 setup-javaslat prioritással, indoklással; nézd meg a "
+                          "'beallitasok_osszevetese_ezen_a_palyan' adatait is: melyik változtatás után lett jobb vagy rosszabb a medián köridő "
+                          "(vedd figyelembe az eltérő pálya-hőmérsékletet és üzemanyagot), és erre építs "
                           "5) Összevetés a korábbi alkalmakkal ugyanezen a pályán (ha a 'korabbi_alkalmak_ezen_a_palyan' tartalmaz adatot): "
                           "javult vagy romlott a tempó, mi változott a setupban és az időjárásban, mi vált be "
                           "6) Terv a következő futásra. Tömören, pontokba szedve, legfeljebb kb. 350 szóban, a végén egy rövid lezáró mondattal. "

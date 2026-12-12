@@ -755,18 +755,22 @@ function archListaRajz(){ const en=curLang==='en';
 function archLep(d){ if(!ARCH.lista.length) return; ARCH.sel=Math.max(0,Math.min(ARCH.lista.length-1,ARCH.sel+d)); archListaRajz();
   clearTimeout(ARCH.idozito); ARCH.idozito=setTimeout(()=>archNyit(ARCH.lista[ARCH.sel].id),350); }
 function archNyit(id){ ARCH.nyitott=id; fetch('/archiv/szakasz?id='+id).then(r=>r.json()).then(j=>{ if(ARCH.nyitott!==id) return; ARCH.adat=j; archReszlet(); }).catch(()=>{}); }
-function setupKul(a,b){ if(!a||!b) return []; return Object.keys(Object.assign({},a,b)).filter(k=>a[k]!==b[k]).map(k=>`${k}: ${a[k]??'–'} → ${b[k]??'–'}`); }
 function archReszlet(){ const j=ARCH.adat; if(!j||!j.szakasz) return; const en=curLang==='en', s=j.szakasz, K=j.korok||[];
   const jo=K.filter(k=>k.ervenyes&&!k.box&&k.ido>0), best=jo.length?Math.min(...jo.map(k=>k.ido)):null;
   const atl=jo.length?jo.reduce((a,k)=>a+k.ido,0)/jo.length:null, fogy=K.filter(k=>k.fogyasztas>0), atlF=fogy.length?fogy.reduce((a,k)=>a+k.fogyasztas,0)/fogy.length:null;
   $('archCim').textContent=`${s.datum} · ${s.palya} · ${s.szakasz} · ${s.auto}`;
   const kop=k=>{ const w=k.gumi&&k.gumi.kopas; if(!w||!w.length||w.some(x=>x==null)) return '–'; return Math.round(w.reduce((a,b)=>a+b,0)/w.length*(w[0]<=1.5?100:1))+'%'; };
-  let sor=[], elozoSetup=null;
-  K.forEach(k=>{ if(k.setup_id&&elozoSetup&&k.setup_id!==elozoSetup){ const d=setupKul(j.setupok[elozoSetup],j.setupok[k.setup_id]); if(d.length) sor.push(`<tr class="setupv"><td colspan="13" class="l">⚙ ${en?'Setup changed':'Beállítás változott'}: ${d.slice(0,8).join(' · ')}${d.length>8?' …':''}</td></tr>`); }
-    if(k.setup_id) elozoSetup=k.setup_id;
+  let sor=[];
+  const valtTxt=(v,db)=>v.slice(0,db).map(x=>`${en?x.nev_en:x.nev}: ${x.regi??'–'} → ${x.uj??'–'}`).join(' · ')+(v.length>db?' …':'');
+  K.forEach(k=>{ if(k.valtozas&&k.valtozas.length) sor.push(`<tr class="setupv"><td colspan="13" class="l">⚙ ${en?'Setup changed':'Beállítás változott'}: ${valtTxt(k.valtozas,8)}</td></tr>`);
     sor.push(`<tr class="${k.ido===best?'best':''}${k.box?' box':''}"><td>${k.kor}</td><td>${k.ido?fmtKorido(k.ido):(en?'invalid':'érvénytelen')}${k.box?' (box)':''}</td><td>${archFmt(k.s1,3)}</td><td>${archFmt(k.s2,3)}</td><td>${archFmt(k.s3,3)}</td><td>${k.hely??'–'}</td><td>${archFmt(k.uzemanyag,1)}</td><td>${archFmt(k.fogyasztas,2)}</td><td>${archFmt(k.levego,0)}° / ${archFmt(k.palya_hom,0)}°</td><td>${k.nedves>0.02?Math.round(k.nedves*100)+'%':'–'}</td><td>${kop(k)}</td><td>${k.pulzus||'–'}</td><td>${k.nyom?`<button data-ref="${k.kor}" title="${en?'Use as telemetry reference':'Referencia a Telemetria fülön'}">📈</button>`:''}</td></tr>`); });
   $('archRes').innerHTML=`<div class="osszeg"><span>${en?'Best':'Legjobb'}: <b>${fmtKorido(best)}</b></span><span>${en?'Average':'Átlag'}: <b>${fmtKorido(atl)}</b></span><span>${en?'Valid laps':'Érvényes kör'}: <b>${jo.length}</b> / ${K.length}</span><span>${en?'Fuel/lap':'Fogyasztás'}: <b>${archFmt(atlF,2)} L</b></span><span>${en?'Setups used':'Beállítások'}: <b>${new Set(K.map(k=>k.setup_id).filter(Boolean)).size||'–'}</b></span></div>`+
+    archSetupTabla(j.setup_osszevetes, en, valtTxt) +
     `<table><thead><tr><th>${en?'LAP':'KÖR'}</th><th>${en?'TIME':'IDŐ'}</th><th>S1</th><th>S2</th><th>S3</th><th>${en?'POS':'HELY'}</th><th>${en?'FUEL':'ÜZA.'} L</th><th>${en?'USE':'FOGY.'}</th><th>${en?'AIR/TRACK':'LEV./PÁLYA'}</th><th>${en?'WET':'NEDV.'}</th><th>${en?'TYRES':'GUMI'}</th><th>${en?'HR':'PULZUS'}</th><th></th></tr></thead><tbody>${sor.join('')}</tbody></table>`; }
+function archSetupTabla(L, en, valtTxt){ if(!L||L.length<2) return '';
+  const best=Math.min(...L.map(x=>x.median));
+  return `<div class="ptitle">${en?'Setups on this track · typical (median) lap time':'Beállítások ezen a pályán · jellemző (medián) köridő'}</div><table class="setupT"><thead><tr><th>#</th><th class="l">${en?'FIRST USED':'ELŐSZÖR'}</th><th>${en?'LAPS':'KÖR'}</th><th>${en?'BEST':'LEGJOBB'}</th><th>${en?'MEDIAN':'MEDIÁN'}</th><th>${en?'VS PREV.':'ELŐZŐHÖZ'}</th><th>${en?'TRACK':'PÁLYA'}</th><th>${en?'FUEL':'ÜZA.'}</th><th class="l">${en?'CHANGE VS PREVIOUS':'VÁLTOZÁS AZ ELŐZŐHÖZ'}</th></tr></thead><tbody>`+
+    L.map((x,i)=>{ const d=x.median_kul_elozohoz; return `<tr class="${x.median===best?'best':''}"><td>${i+1}</td><td class="l">${x.elso}</td><td>${x.korok}</td><td>${fmtKorido(x.legjobb)}</td><td>${fmtKorido(x.median)}</td><td style="color:${d==null?'':d<-0.05?'var(--green)':d>0.05?'var(--red)':''}">${d==null?'–':(d>0?'+':'')+archFmt(d,2)}</td><td>${archFmt(x.palya_C,0)}°</td><td>${archFmt(x.uzemanyag_L,0)} L</td><td class="l" style="white-space:normal;font-size:13px">${x.valtozas?valtTxt(x.valtozas,6):'–'}</td></tr>`; }).join('')+'</tbody></table><div style="height:10px"></div>'; }
 function archReferencia(kor){ const j=ARCH.adat; if(!j||!j.szakasz) return; const s=j.szakasz;
   if(kor==null){ const jo=(j.korok||[]).filter(k=>k.ervenyes&&!k.box&&k.ido>0&&k.nyom); if(!jo.length) return; kor=jo.reduce((a,b)=>b.ido<a.ido?b:a).kor; }
   const k=(j.korok||[]).find(x=>x.kor==kor); const v=`arch:${s.id}:${kor}`;
@@ -1396,7 +1400,8 @@ function szamokBetuvel(s){
 function kiejtes(s, lang){ s=String(s);
   if(lang==='en') return s.replace(/\s*°\s*C\b/g,' degrees').replace(/\s*°/g,' degrees').replace(/(\d)\s*km\/h/g,'$1 kilometres per hour').replace(/(\d)\s*%/g,'$1 percent');
   s=s.replace(/\s*°\s*C(?![\wáéíóöőúüű])/g,' fok').replace(/\s*°/g,' fok').replace(/(\d)\s*km\/h/g,'$1 kilométer per óra').replace(/(\d)\s*%/g,'$1 százalék')
-    .replace(/(\d)\s*kPa(?![\wáéíóöőúüű])/g,'$1 kilopascal').replace(/(\d)\s*L(?![\wáéíóöőúüű])/g,'$1 liter').replace(/(\d)\s*m(?![\wáéíóöőúüű\/²³])/g,'$1 méter').replace(/(\d)\s*s(?![\wáéíóöőúüű])/g,'$1 másodperc')
+    .replace(/(\d)\s*kPa(?![\wáéíóöőúüű])/g,'$1 kilopascal').replace(/(\d)\s*deg(?![\wáéíóöőúüű])/g,'$1 fok').replace(/(\d)\s*N\/mm(?![\wáéíóöőúüű])/g,'$1 newton per milliméter')
+    .replace(/(\d)\s*Nm(?![\wáéíóöőúüű])/g,'$1 newtonméter').replace(/(\d)\s*kgf(?![\wáéíóöőúüű])/g,'$1 kilopond').replace(/(\d)\s*cm(?![\wáéíóöőúüű])/g,'$1 centiméter').replace(/(\d)\s*mm(?![\wáéíóöőúüű])/g,'$1 milliméter').replace(/(\d)\s*L(?![\wáéíóöőúüű])/g,'$1 liter').replace(/(\d)\s*m(?![\wáéíóöőúüű\/²³])/g,'$1 méter').replace(/(\d)\s*s(?![\wáéíóöőúüű])/g,'$1 másodperc')
     .replace(/(^|[^\wáéíóöőúüű])kb\./g,'$1körülbelül').replace(/\s*\/\s*kör(?![\wáéíóöőúüű])/g,' körönként').replace(/\bP(\d{1,3})\b/g,(_,n)=>sorszam(+n)+' hely')
     .replace(/\b(\d{1,3})\.(?=\s+[a-záéíóöőúüű])/g,(_,n)=>sorszam(+n)).replace(/(^|[^\d,])\+(\d)/g,'$1plusz $2').replace(/(^|[^\d\wáéíóöőúüű])[-−](\d)/g,'$1mínusz $2');
   return szamokBetuvel(s); }

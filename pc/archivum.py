@@ -11,6 +11,9 @@ import os
 import sqlite3
 import threading
 import time
+from statistics import median
+
+import setup_nevek
 
 SEMA = """
 CREATE TABLE IF NOT EXISTS szakaszok(
@@ -47,6 +50,7 @@ class Archivum:
         with self.lock:
             self.db.executescript(SEMA)
             self.db.commit()
+        self._setup_v2()
         self.akt = None              # az aktuális szakasz id-je
         self.akt_kulcs = None
         self.nyom_forras = None      # függvény: a legutóbb befejezett kör nyoma {"ts", "minta"} (a Feldolgozótól)
@@ -68,9 +72,35 @@ class Archivum:
             self.akt, self.akt_kulcs = cur.lastrowid, kulcs
         return self.akt
 
+    def _setup_v2(self):
+        """Egyszeri átállás (4.4): a beállítás-azonosítóból kimarad a tankolás és a becsült körszám; a csak ezekben
+        eltérő régi beállítások összevonódnak."""
+        with self.lock:
+            if self.db.execute("SELECT 1 FROM meta WHERE kulcs='setup_v2'").fetchone():
+                return
+            regi = self.db.execute("SELECT id, adat FROM setupok ORDER BY id").fetchall()
+            uj_id = {}
+            for r in regi:
+                tiszta = setup_nevek.azonosito_resz(json.loads(r["adat"]))
+                adat = json.dumps(tiszta, ensure_ascii=False, sort_keys=True)
+                h = hashlib.sha1(adat.encode("utf-8")).hexdigest()[:16]
+                elso = next((i for i, hh in uj_id.values() if hh == h), None)
+                if elso is None:
+                    self.db.execute("UPDATE setupok SET hash=?, adat=? WHERE id=?", ("v2:" + h, adat, r["id"]))
+                    uj_id[r["id"]] = (r["id"], h)
+                else:
+                    self.db.execute("UPDATE korok SET setup_id=? WHERE setup_id=?", (elso, r["id"]))
+                    self.db.execute("DELETE FROM setupok WHERE id=?", (r["id"],))
+            self.db.execute("UPDATE setupok SET hash=substr(hash,4) WHERE hash LIKE 'v2:%'")
+            self.db.execute("INSERT INTO meta VALUES('setup_v2', ?)", (time.strftime("%Y-%m-%d %H:%M"),))
+            self.db.commit()
+
     def setup_id(self, setup):
         """A garázsbeállítás (dict) azonosítója; ugyanaz a beállítás ugyanazt az id-t kapja."""
         if not isinstance(setup, dict) or not setup:
+            return None
+        setup = setup_nevek.azonosito_resz(setup)      # tankolás / becsült körszám nélkül: az nem beállítás-változtatás
+        if not setup:
             return None
         adat = json.dumps(setup, ensure_ascii=False, sort_keys=True)
         h = hashlib.sha1(adat.encode("utf-8")).hexdigest()[:16]
@@ -242,7 +272,16 @@ class Archivum:
                 except ValueError:
                     k[m] = None
             k["nyom"] = os.path.exists(os.path.join(self.mappa, "nyom", str(int(sid)), f"{k['kor']}.json.gz"))
-        return {"szakasz": dict(s), "korok": korok, "setupok": self.setupok([k["setup_id"] for k in korok])}
+        # beállítás-változások a szakaszon belül, emberi nyelven
+        setupok = self.setupok([k["setup_id"] for k in korok])
+        elozo = None
+        for k in korok:
+            if k["setup_id"] and elozo and k["setup_id"] != elozo:
+                k["valtozas"] = setup_nevek.kulonbseg(setupok.get(elozo), setupok.get(k["setup_id"]))
+            if k["setup_id"]:
+                elozo = k["setup_id"]
+        return {"szakasz": dict(s), "korok": korok, "setupok": setupok,
+                "setup_osszevetes": self.setup_osszevetes(s["palya"], s["auto"])}
 
     def setupok(self, idk):
         idk = sorted({i for i in idk if i})
@@ -277,6 +316,51 @@ class Archivum:
                 leg["setup"] = self.setupok([r["setup_id"]]).get(r["setup_id"])
             ki.append({"minden_idok_legjobb_kore": leg})
         return ki
+
+    def setup_osszevetes(self, palya, auto="", db=8):
+        """A pályán (az autóval) használt beállítások összevetése: mindegyikkel hány tiszta kör, legjobb és
+        jellemző (medián) köridő, milyen pálya-hőmérsékleten és üzemanyaggal, és mi változott az előzőhöz képest."""
+        par = [palya] + ([auto] if auto else [])
+        with self.lock:
+            sorok = self.db.execute(f"""SELECT k.setup_id, k.ido, k.palya_hom, k.uzemanyag, k.t, s.datum, s.id sid FROM korok k
+                JOIN szakaszok s ON s.id=k.szakasz_id WHERE s.palya=? {'AND s.auto=?' if auto else ''}
+                AND k.ervenyes=1 AND k.box=0 AND k.setup_id IS NOT NULL AND k.ido>0 ORDER BY k.t""", par).fetchall()
+        if not sorok:
+            return []
+        csop = {}
+        for r in sorok:
+            csop.setdefault(r["setup_id"], []).append(r)
+        setupok = self.setupok(list(csop))
+        ki, elozo = [], None
+        for sid_, L in sorted(csop.items(), key=lambda x: x[1][0]["t"]):
+            legjobb = min(r["ido"] for r in L)
+            tiszta = [r["ido"] for r in L if r["ido"] <= legjobb * 1.05]     # a lassú (forgalom, hiba) köröket kihagyjuk
+            ph = [r["palya_hom"] for r in L if r["palya_hom"] is not None]
+            uz = [r["uzemanyag"] for r in L if r["uzemanyag"] is not None]
+            e = {"setup": sid_, "elso": L[0]["datum"], "korok": len(L), "legjobb": round(legjobb, 3),
+                 "median": round(median(tiszta), 3), "palya_C": round(sum(ph) / len(ph), 1) if ph else None,
+                 "uzemanyag_L": round(sum(uz) / len(uz), 1) if uz else None, "szakaszok": len({r["sid"] for r in L})}
+            if elozo is not None:
+                e["valtozas"] = setup_nevek.kulonbseg(setupok.get(elozo["setup"]), setupok.get(sid_))
+                e["valtozas_szoveg"] = setup_nevek.szovegesen(e["valtozas"], 6)
+                e["median_kul_elozohoz"] = round(e["median"] - elozo["median"], 3)
+            ki.append(e)
+            elozo = e
+        return ki[-db:]
+
+    def szakasz_setup_hatas(self, sid, uj, regi, min_kor=3):
+        """Ugyanabban a szakaszban: az új beállítással futott tiszta körök mediánja mínusz a régié (negatív = gyorsabb)."""
+        with self.lock:
+            sor = lambda x: [r["ido"] for r in self.db.execute(
+                "SELECT ido FROM korok WHERE szakasz_id=? AND setup_id=? AND ervenyes=1 AND box=0 AND ido>0", (sid, x))]
+            a, b = sor(uj), sor(regi)
+        if len(a) < min_kor or len(b) < min_kor:
+            return None
+        lj = min(a + b)
+        a2, b2 = [x for x in a if x <= lj * 1.05], [x for x in b if x <= lj * 1.05]
+        if len(a2) < min_kor or len(b2) < min_kor:
+            return None
+        return round(median(a2) - median(b2), 3)
 
     def zar(self):
         with self.lock:
