@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 
 from naplo import Naplo
+from archivum import Archivum
 from versenyiranyitas import esemeny_kulcs, esemeny_mondat, mernok_mondat
 
 API_URL = "https://api.anthropic.com/v1/messages"
@@ -162,6 +163,8 @@ class Mernok:
         self.q = queue.Queue()
         self.kb = self._kb_betolt()
         self.naplo = Naplo(adatmappa)   # dátum szerinti edzés- és futamnapló (RaceDesk_adatok/naplo)
+        self.archiv = Archivum(adatmappa)   # kereshető archívum: minden kör, időjárás, beállítás (RaceDesk_adatok/archivum)
+        threading.Thread(target=lambda: self.archiv.import_naplo(self.naplo.mappa), daemon=True).start()
         threading.Thread(target=self._llm_szal, daemon=True).start()
 
     # ---------------- beállítások ----------------
@@ -235,6 +238,8 @@ class Mernok:
             return
         if self.naplo.szakasz(st["session"].get("track"), st["session"].get("name"), st["me"].get("carName")):
             self.korok = []             # új szakasz (más pálya / szakasz / autó): tiszta lap
+        self.archiv.szakasz(st["session"].get("track"), st["session"].get("name"), st["me"].get("carName"),
+                            st["me"].get("team") or me_car.get("team") or "", me_car.get("num") or "", me_car.get("cls") or "")
         e = self.elozo
         fazis, sz_flag, blue = extra.get("phase"), extra.get("sectorFlags", [0, 0, 0]), extra.get("blue", False)
         rend = self.beall.get("szektor_zaszlo_sorrend", "rf2")  # rf2: [0]=3. szektor, [1]=1., [2]=2.
@@ -487,9 +492,15 @@ class Mernok:
                            "pulzus": (st.get("hr") or {}).get("bpm")})
         self.korok = self.korok[-80:]
         ses = st["session"]
-        self.naplo.kor(dict(self.korok[-1], datum=time.strftime("%H:%M:%S")), setup_kivonat(st.get("garageRest")),
-                       {k: (round(v, 2) if isinstance(v, float) else v) for k, v in
-                        {"levego_C": ses.get("air"), "palya_C": ses.get("trackTemp"), "eso": ses.get("rain"), "nedvesseg": ses.get("wetAvg")}.items()})
+        setup = setup_kivonat(st.get("garageRest"))
+        idoj = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in
+                {"levego_C": ses.get("air"), "palya_C": ses.get("trackTemp"), "eso": ses.get("rain"), "nedvesseg": ses.get("wetAvg"),
+                 "felho": ses.get("cloud"), "szel": ses.get("windSpeed")}.items()}
+        self.naplo.kor(dict(self.korok[-1], datum=time.strftime("%H:%M:%S")), setup, idoj)
+        try:
+            self.archiv.kor(dict(self.korok[-1], datum=time.strftime("%H:%M:%S"), oszt_hely=me_car.get("classPos")), idoj, setup)
+        except Exception:
+            pass                        # az archívum hibája soha ne állítsa meg a mérnököt
         hu = self.nyelv == "hu"
         if legjobb and abs(utolso - legjobb) < 1e-3:
             self.mond(self.T("pb", lap=fmt_kor(utolso)), "pb", "pb", 5)
@@ -556,6 +567,22 @@ class Mernok:
                        "kopas_megmaradt_szazalek": round((t.get("wear") or 0) * 100), "fek_C": round(t.get("brake") or 0), "keverek": t.get("compound")}
         return ki or "most nincs gumiadat (a garázsban / menüben a játék nem küldi)"
 
+    def _archiv_kereses(self, kerdes, st):
+        """Ha a pilóta egy másik (archivált) pályát említ, annak az összefoglalóját is megkapja a mérnök."""
+        try:
+            akt = (st or {}).get("session", {}).get("track") if st else None
+            kl = kerdes.lower()
+            ki = {}
+            for p in self.archiv.szurok()["palyak"]:
+                if p == akt:
+                    continue
+                szavak = [w for w in p.lower().replace("-", " ").split() if len(w) > 3 and w not in ("international", "circuit", "raceway", "park")]
+                if any(w in kl for w in szavak):
+                    ki[p] = self.archiv.osszefoglalo(p)
+            return ki or None
+        except Exception:
+            return None
+
     def _osszefoglalo(self, st, me_car, reszletes):
         me = st["me"]
         autok = sorted(st["cars"], key=lambda c: c["pos"])
@@ -581,6 +608,10 @@ class Mernok:
                            "delta_a_legjobbhoz_s": me.get("delta")},
             "serules_most": (me.get("damage") or {}) or "nincs adat",
         }
+        try:
+            o["archivum_ezen_a_palyan"] = self.archiv.osszefoglalo(st["session"].get("track"), me.get("carName")) or "még nincs korábbi adat"
+        except Exception:
+            pass
         if reszletes:
             o["korok_mind"] = self.korok[-40:]
             # utolsó kör vs. legjobb kör, 50 méterenként (sebesség, gáz, fék)
@@ -706,12 +737,15 @@ class Mernok:
                 elif feladat == "kerdes":
                     st = getattr(self, "utolso_allapot", None)
                     me_car = next((c for c in st["cars"] if c.get("me")), None) if st and st.get("cars") else None
-                    adatok = self._osszefoglalo(st, me_car, reszletes=False) if me_car else "most nincs élő adat (nem fut a játék vagy nincs autó a pályán)"
+                    adatok = self._osszefoglalo(st, me_car, reszletes=False) if me_car else {"elo": "most nincs élő adat (nem fut a játék vagy nincs autó a pályán)"}
+                    adatok = dict(adatok, masik_palyak_archivumbol=self._archiv_kereses(str(adat), st))
                     uz = ("A pilóta most ezt mondta / írta neked a rádión: «" + str(adat) + "»\n\n"
                           "Aktuális adatok JSON-ban:\n" + json.dumps(adatok, ensure_ascii=False) +
                           "\n\nVálaszolj neki versenymérnökként, rádióstílusban, legfeljebb 3 rövid mondatban, "
                           "konkrétan és a fenti adatok alapján. Ha kérdés, arra felelj; ha kérés (pl. figyeld X-et), nyugtázd röviden. "
-                          "Ne köszönj, ne ismételd meg a kérdést, ne használj felsorolást.")
+                          "Ne köszönj, ne ismételd meg a kérdést, ne használj felsorolást. "
+                          "Ha korábbi alkalmakra, akkori időjárásra vagy beállításra kérdez, az 'archivum_ezen_a_palyan' "
+                          "(és ha van, a 'masik_palyak_archivumbol') adataiból felelj, dátummal.")
                     # a gondolkodás is a keretből fogy: bőven hagyunk helyet, és ha mégis elfogy, egyszer folytatja
                     v = self._api(self.beall.get("mernok_modell_radio", "claude-haiku-5-5"), self._rendszer(), uz, 2000, folytatas=1)
                     v = v.strip().strip('"')

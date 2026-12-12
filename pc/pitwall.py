@@ -40,7 +40,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "4.2"
+VERZIO = "4.3"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -824,7 +824,7 @@ class Feldolgozo:
         if len(minta) > 20:
             self.kor_archiv.append({"n": int(jv.mTotalLaps), "ido": round(korido, 3) if korido > 0 else None,
                                     "teljes": bool(teljes), "box": bool(self.box_volt),
-                                    "ora": time.strftime("%H:%M"),
+                                    "ora": time.strftime("%H:%M"), "ts": time.time(),
                                     "minta": ritkit([{k: v for k, v in m.items() if k != "dlt"} for m in minta], 2500)})
             self.kor_archiv = self.kor_archiv[-80:]
         self.palya_gyujt = []
@@ -1018,6 +1018,25 @@ class Kezelo(BaseHTTPRequestHandler):
                 return self._kuld(200, "image/png" if f.endswith(".png") else "image/jpeg", fh.read())
         if ut == "/ping":
             return self._kuld(200, "text/plain; charset=utf-8", f"PITWALL {VERZIO} {socket.gethostname()}".encode())
+        if ut.startswith("/archiv/") and MERNOK is not None:
+            # archívum: keresés és visszanézés (csak olvasás, minden eszközről)
+            q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).items()}
+            A = MERNOK.archiv
+            try:
+                if ut == "/archiv/szurok":
+                    ki = A.szurok()
+                elif ut == "/archiv/lista":
+                    ki = {"szakaszok": A.lista(q.get("palya", ""), q.get("auto", ""), q.get("szakasz", ""), q.get("q", ""),
+                                               q.get("tol", ""), q.get("ig", ""))}
+                elif ut == "/archiv/szakasz":
+                    ki = A.szakasz_adat(int(q.get("id", 0))) or {}
+                elif ut == "/archiv/nyom":
+                    ki = {"minta": A.nyom_olvas(int(q.get("id", 0)), int(q.get("kor", 0)))}
+                else:
+                    return self._kuld(404, "text/plain", b"nincs")
+            except (ValueError, TypeError):
+                return self._kuld(400, "application/json", b'{"ok":false}')
+            return self._kuld(200, "application/json", json.dumps(ki, ensure_ascii=False, separators=(",", ":")).encode())
         if ut == "/tele/korok":
             # a Telemetria fül kör- és referencia-választója
             fd = FD
@@ -1422,6 +1441,7 @@ def main():
     fd = FD = Feldolgozo(beall)
     global MERNOK
     MERNOK = Mernok(beall, adatmappa())
+    MERNOK.archiv.nyom_forras = lambda: fd.kor_archiv[-1] if fd.kor_archiv else None
     global HANG
     HANG = Hang(beall, adatmappa())
     global MUHOLD

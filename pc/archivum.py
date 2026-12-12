@@ -1,0 +1,286 @@
+"""Versenymérnöki archívum: minden szakasz (edzés / időmérő / futam) és minden kör, pályánként és időpont
+szerint, az akkori időjárással, gumi-, fék- és üzemanyag-adatokkal és a garázsbeállítással együtt.
+
+Tárolás: RaceDesk_adatok/archivum/archivum.db (SQLite) – kereshető; a körök telemetria-nyoma
+(sebesség, gáz, fék, kormány, fokozat a pálya mentén) külön, tömörítve: archivum/nyom/<szakasz>/<kor>.json.gz.
+A mérnök kérdésekre válaszolva és a kiértékelésnél ebből dolgozik; a boxfal Archívum fülén vissza lehet nézni."""
+import gzip
+import hashlib
+import json
+import os
+import sqlite3
+import threading
+import time
+
+SEMA = """
+CREATE TABLE IF NOT EXISTS szakaszok(
+  id INTEGER PRIMARY KEY, kezd REAL, datum TEXT, palya TEXT, szakasz TEXT, auto TEXT, csapat TEXT, rajtszam TEXT,
+  osztaly TEXT, forras TEXT DEFAULT 'elo', kulcs TEXT UNIQUE);
+CREATE TABLE IF NOT EXISTS korok(
+  id INTEGER PRIMARY KEY, szakasz_id INTEGER, kor INTEGER, ido REAL, s1 REAL, s2 REAL, s3 REAL, ervenyes INTEGER,
+  box INTEGER, t REAL, ora TEXT, hely INTEGER, oszt_hely INTEGER, uzemanyag REAL, fogyasztas REAL,
+  levego REAL, palya_hom REAL, eso REAL, nedves REAL, felho REAL, szel REAL,
+  gumi TEXT, fek TEXT, pulzus REAL, setup_id INTEGER, max_seb REAL,
+  UNIQUE(szakasz_id, kor));
+CREATE TABLE IF NOT EXISTS setupok(
+  id INTEGER PRIMARY KEY, hash TEXT UNIQUE, adat TEXT, elso_t REAL);
+CREATE TABLE IF NOT EXISTS meta(kulcs TEXT PRIMARY KEY, ertek TEXT);
+CREATE INDEX IF NOT EXISTS ix_sz_palya ON szakaszok(palya, auto, kezd);
+CREATE INDEX IF NOT EXISTS ix_kor_sz ON korok(szakasz_id, kor);
+"""
+
+
+def _r(x, n=2):
+    try:
+        return None if x is None else round(float(x), n)
+    except (TypeError, ValueError):
+        return None
+
+
+class Archivum:
+    def __init__(self, adatmappa):
+        self.mappa = os.path.join(adatmappa, "archivum")
+        os.makedirs(os.path.join(self.mappa, "nyom"), exist_ok=True)
+        self.lock = threading.RLock()
+        self.db = sqlite3.connect(os.path.join(self.mappa, "archivum.db"), check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        with self.lock:
+            self.db.executescript(SEMA)
+            self.db.commit()
+        self.akt = None              # az aktuális szakasz id-je
+        self.akt_kulcs = None
+        self.nyom_forras = None      # függvény: a legutóbb befejezett kör nyoma {"ts", "minta"} (a Feldolgozótól)
+        self._utolso_nyom_ts = 0.0
+
+    # ------------------------------------------------------------------ írás
+    def szakasz(self, palya, szakasz, auto, csapat="", rajtszam="", osztaly=""):
+        """Az élő szakasz kezdete (ha a pálya / szakasz / autó megváltozott, új szakasz)."""
+        kulcs = (palya or "", szakasz or "", auto or "")
+        if self.akt and self.akt_kulcs == kulcs:
+            return self.akt
+        most = time.time()
+        with self.lock:
+            cur = self.db.execute(
+                "INSERT INTO szakaszok(kezd,datum,palya,szakasz,auto,csapat,rajtszam,osztaly,forras,kulcs) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (most, time.strftime("%Y-%m-%d %H:%M", time.localtime(most)), palya or "", szakasz or "", auto or "",
+                 csapat or "", str(rajtszam or ""), osztaly or "", "elo", f"elo:{most:.3f}"))
+            self.db.commit()
+            self.akt, self.akt_kulcs = cur.lastrowid, kulcs
+        return self.akt
+
+    def setup_id(self, setup):
+        """A garázsbeállítás (dict) azonosítója; ugyanaz a beállítás ugyanazt az id-t kapja."""
+        if not isinstance(setup, dict) or not setup:
+            return None
+        adat = json.dumps(setup, ensure_ascii=False, sort_keys=True)
+        h = hashlib.sha1(adat.encode("utf-8")).hexdigest()[:16]
+        with self.lock:
+            r = self.db.execute("SELECT id FROM setupok WHERE hash=?", (h,)).fetchone()
+            if r:
+                return r["id"]
+            cur = self.db.execute("INSERT INTO setupok(hash,adat,elso_t) VALUES(?,?,?)", (h, adat, time.time()))
+            self.db.commit()
+            return cur.lastrowid
+
+    def kor(self, k, idojaras=None, setup=None, szakasz_id=None):
+        """Egy befejezett kör. k: kor, ido_s, s1, s2, uzemanyag_L, hely, box, kopas/nyomas/gumi hők/fék, pulzus…"""
+        sid = szakasz_id or self.akt
+        if not sid:
+            return None
+        ido = _r(k.get("ido_s"), 3)
+        s1, s2 = _r(k.get("s1"), 3), _r(k.get("s2"), 3)
+        s3 = _r(ido - s1 - s2, 3) if ido and s1 and s2 and ido > s1 + s2 else None
+        w = idojaras or {}
+        gumi = {"hom": k.get("gumi_hok_BE_JE_BH_JH"), "karkasz": k.get("karkasz"), "kopas": k.get("kopas"), "nyomas": k.get("nyomas")}
+        with self.lock:
+            elozo = self.db.execute("SELECT uzemanyag FROM korok WHERE szakasz_id=? AND kor<? ORDER BY kor DESC LIMIT 1",
+                                    (sid, k.get("kor") or 0)).fetchone()
+            fogy = None
+            if elozo and elozo["uzemanyag"] is not None and k.get("uzemanyag_L") is not None:
+                d = elozo["uzemanyag"] - k["uzemanyag_L"]
+                fogy = _r(d) if 0 < d < 30 else None
+            self.db.execute(
+                """INSERT OR REPLACE INTO korok(szakasz_id,kor,ido,s1,s2,s3,ervenyes,box,t,ora,hely,oszt_hely,uzemanyag,fogyasztas,
+                   levego,palya_hom,eso,nedves,felho,szel,gumi,fek,pulzus,setup_id,max_seb)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (sid, k.get("kor"), ido, s1, s2, s3, 1 if ido else 0, 1 if k.get("box") else 0, time.time(),
+                 k.get("datum") or time.strftime("%H:%M:%S"), k.get("hely"), k.get("oszt_hely"), _r(k.get("uzemanyag_L")), fogy,
+                 _r(w.get("levego_C"), 1), _r(w.get("palya_C"), 1), _r(w.get("eso"), 3), _r(w.get("nedvesseg"), 3),
+                 _r(w.get("felho"), 3), _r(w.get("szel"), 1), json.dumps(gumi), json.dumps(k.get("fek")), _r(k.get("pulzus"), 0),
+                 self.setup_id(setup) if isinstance(setup, dict) else None, _r(k.get("max_seb"), 1)))
+            self.db.commit()
+        # a kör telemetria-nyoma: a legutóbb befejezett kör mintái (a körszámozás a két forrásban eltérhet,
+        # ezért időben párosítjuk: amit a Feldolgozó az utolsó 2 percben zárt le, és még nem használtunk fel)
+        if szakasz_id is None and self.nyom_forras and k.get("kor") is not None:
+            try:
+                rec = self.nyom_forras()
+            except Exception:
+                rec = None
+            vege = (rec or {}).get("minta") and rec["minta"][-1].get("t")
+            illik = not ido or not vege or abs(vege - ido) < 1.5     # a nyom hossza egyezzen a köridővel
+            if rec and illik and rec.get("ts", 0) > self._utolso_nyom_ts and time.time() - rec["ts"] < 120 and rec.get("minta"):
+                self._utolso_nyom_ts = rec["ts"]
+                self.nyom(k["kor"], rec["minta"], sid)
+        return sid
+
+    def nyom(self, kor, minta, sid=None):
+        """A kör telemetria-nyoma (d, t, spd, thr, brk, str, gear mintái) tömörítve a lemezre."""
+        sid = sid or self.akt
+        if not sid or not minta:
+            return
+        mappa = os.path.join(self.mappa, "nyom", str(sid))
+        try:
+            os.makedirs(mappa, exist_ok=True)
+            with gzip.open(os.path.join(mappa, f"{int(kor)}.json.gz"), "wt", encoding="utf-8") as f:
+                json.dump(minta, f, separators=(",", ":"))
+        except OSError:
+            return
+        if minta:
+            mx = max((m.get("spd") or 0) for m in minta)
+            with self.lock:
+                self.db.execute("UPDATE korok SET max_seb=? WHERE szakasz_id=? AND kor=?", (round(float(mx), 1), sid, int(kor)))
+                self.db.commit()
+
+    def nyom_olvas(self, sid, kor):
+        try:
+            with gzip.open(os.path.join(self.mappa, "nyom", str(int(sid)), f"{int(kor)}.json.gz"), "rt", encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError, TypeError):
+            return None
+
+    # ------------------------------------------------------------------ régi napló importja
+    def import_naplo(self, naplomappa):
+        """A korábbi verziók naplófájljait (RaceDesk_adatok/naplo/*.json) egyszer beolvassa az archívumba."""
+        db = 0
+        with self.lock:
+            if self.db.execute("SELECT 1 FROM meta WHERE kulcs='naplo_import'").fetchone():
+                return 0                 # csak egyszer: utána az élő archívum minden szakaszt maga ment
+            self.db.execute("INSERT INTO meta VALUES('naplo_import', ?)", (time.strftime("%Y-%m-%d %H:%M"),))
+            self.db.commit()
+            hatar = time.time()
+        try:
+            fajlok = sorted(f for f in os.listdir(naplomappa) if f.endswith(".json")
+                            and os.path.getmtime(os.path.join(naplomappa, f)) < hatar - 5)
+        except OSError:
+            return 0
+        for f in fajlok:
+            kulcs = "naplo:" + f
+            with self.lock:
+                if self.db.execute("SELECT 1 FROM szakaszok WHERE kulcs=?", (kulcs,)).fetchone():
+                    continue
+            try:
+                with open(os.path.join(naplomappa, f), encoding="utf-8") as fh:
+                    n = json.load(fh)
+            except (OSError, ValueError):
+                continue
+            if not n.get("korok"):
+                continue
+            try:
+                kezd = time.mktime(time.strptime(n.get("kezdet", ""), "%Y-%m-%d %H:%M"))
+            except ValueError:
+                kezd = os.path.getmtime(os.path.join(naplomappa, f))
+            with self.lock:
+                cur = self.db.execute(
+                    "INSERT INTO szakaszok(kezd,datum,palya,szakasz,auto,forras,kulcs) VALUES(?,?,?,?,?,?,?)",
+                    (kezd, n.get("kezdet", ""), n.get("palya") or "", n.get("szakasz") or "", n.get("auto") or "", "naplo", kulcs))
+                self.db.commit()
+                sid = cur.lastrowid
+            setup = n.get("setup") if isinstance(n.get("setup"), dict) else None
+            for k in n["korok"]:
+                self.kor(k, n.get("idojaras") or {}, setup, szakasz_id=sid)
+            db += 1
+        return db
+
+    # ------------------------------------------------------------------ keresés
+    def szurok(self):
+        with self.lock:
+            q = lambda m: [r[0] for r in self.db.execute(f"SELECT DISTINCT {m} FROM szakaszok WHERE {m}<>'' ORDER BY {m}")]
+            return {"palyak": q("palya"), "autok": q("auto"), "szakaszok": q("szakasz")}
+
+    def lista(self, palya="", auto="", szakasz="", szoveg="", tol="", ig="", db=200):
+        """Szakaszok a szűrők szerint (a legújabb elöl), mindegyikhez a legjobb kör, a körszám és az időjárás."""
+        felt, par = ["EXISTS(SELECT 1 FROM korok k WHERE k.szakasz_id=s.id)"], []
+        for m, v in (("palya", palya), ("auto", auto), ("szakasz", szakasz)):
+            if v:
+                felt.append(f"s.{m}=?")
+                par.append(v)
+        if szoveg:
+            felt.append("(s.palya LIKE ? OR s.auto LIKE ? OR s.szakasz LIKE ? OR s.datum LIKE ? OR s.csapat LIKE ?)")
+            par += [f"%{szoveg}%"] * 5
+        if tol:
+            felt.append("s.datum>=?")
+            par.append(tol)
+        if ig:
+            felt.append("s.datum<=?")
+            par.append(ig + " 99")
+        sql = f"""SELECT s.*, (SELECT COUNT(*) FROM korok k WHERE k.szakasz_id=s.id) korszam,
+                  (SELECT MIN(ido) FROM korok k WHERE k.szakasz_id=s.id AND k.ervenyes=1 AND k.box=0) legjobb,
+                  (SELECT kor FROM korok k WHERE k.szakasz_id=s.id AND k.ervenyes=1 AND k.box=0 ORDER BY ido LIMIT 1) legjobb_kor,
+                  (SELECT AVG(levego) FROM korok k WHERE k.szakasz_id=s.id) levego,
+                  (SELECT AVG(palya_hom) FROM korok k WHERE k.szakasz_id=s.id) palya_hom,
+                  (SELECT MAX(eso) FROM korok k WHERE k.szakasz_id=s.id) eso,
+                  (SELECT MAX(nedves) FROM korok k WHERE k.szakasz_id=s.id) nedves,
+                  (SELECT COUNT(DISTINCT setup_id) FROM korok k WHERE k.szakasz_id=s.id AND setup_id IS NOT NULL) setupszam
+                  FROM szakaszok s WHERE {' AND '.join(felt)} ORDER BY s.kezd DESC LIMIT ?"""
+        with self.lock:
+            ki = [dict(r) for r in self.db.execute(sql, par + [int(db)])]
+        for x in ki:
+            x["nyom_legjobb"] = x["legjobb_kor"] is not None and os.path.exists(
+                os.path.join(self.mappa, "nyom", str(x["id"]), f"{x['legjobb_kor']}.json.gz"))
+        return ki
+
+    def szakasz_adat(self, sid):
+        with self.lock:
+            s = self.db.execute("SELECT * FROM szakaszok WHERE id=?", (int(sid),)).fetchone()
+            if not s:
+                return None
+            korok = [dict(r) for r in self.db.execute("SELECT * FROM korok WHERE szakasz_id=? ORDER BY kor", (int(sid),))]
+        for k in korok:
+            for m in ("gumi", "fek"):
+                try:
+                    k[m] = json.loads(k[m]) if k[m] else None
+                except ValueError:
+                    k[m] = None
+            k["nyom"] = os.path.exists(os.path.join(self.mappa, "nyom", str(int(sid)), f"{k['kor']}.json.gz"))
+        return {"szakasz": dict(s), "korok": korok, "setupok": self.setupok([k["setup_id"] for k in korok])}
+
+    def setupok(self, idk):
+        idk = sorted({i for i in idk if i})
+        if not idk:
+            return {}
+        with self.lock:
+            sorok = self.db.execute(f"SELECT id, adat FROM setupok WHERE id IN ({','.join('?' * len(idk))})", idk).fetchall()
+        return {r["id"]: json.loads(r["adat"]) for r in sorok}
+
+    # ------------------------------------------------------------------ a mérnöknek
+    def osszefoglalo(self, palya, auto="", db=8):
+        """Rövid, szöveges összefoglaló a mérnöknek: a pályán (az autóval) korábban futott szakaszok, a legjobb kör
+        körülményei, és hogy melyik beállítással mentek a legjobb körök."""
+        sz = self.lista(palya=palya, auto=auto, db=db + 1)
+        sz = [s for s in sz if s["id"] != self.akt][:db]
+        if not sz:
+            return []
+        ki = []
+        for s in sz:
+            ki.append({"datum": s["datum"], "szakasz": s["szakasz"], "auto": s["auto"], "korok": s["korszam"],
+                       "legjobb": s["legjobb"], "levego_C": _r(s["levego"], 1), "palya_C": _r(s["palya_hom"], 1),
+                       "eso": _r(s["eso"], 2), "nedves": _r(s["nedves"], 2)})
+        with self.lock:
+            par = [palya] + ([auto] if auto else [])
+            r = self.db.execute(f"""SELECT k.*, s.datum, s.szakasz FROM korok k JOIN szakaszok s ON s.id=k.szakasz_id
+                                    WHERE s.palya=? {'AND s.auto=?' if auto else ''} AND k.ervenyes=1 AND k.box=0
+                                    ORDER BY k.ido LIMIT 1""", par).fetchone()
+        if r:
+            leg = {"ido": r["ido"], "datum": r["datum"], "szakasz": r["szakasz"], "kor": r["kor"], "levego_C": r["levego"],
+                   "palya_C": r["palya_hom"], "nedves": r["nedves"], "uzemanyag_L": r["uzemanyag"]}
+            if r["setup_id"]:
+                leg["setup"] = self.setupok([r["setup_id"]]).get(r["setup_id"])
+            ki.append({"minden_idok_legjobb_kore": leg})
+        return ki
+
+    def zar(self):
+        with self.lock:
+            try:
+                self.db.close()
+            except sqlite3.Error:
+                pass
