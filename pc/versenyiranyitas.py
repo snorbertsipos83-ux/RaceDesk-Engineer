@@ -189,3 +189,89 @@ def mernok_mondat(eredeti):
                 ok = pm.rstrip(".!") if pm else maradek
             return (f"{v}: {ok}." if ok else f"{v}."), True
     return None, False
+
+
+# ---------------------------------------------------------------------------------------------
+# Az LMU eseménynaplója (results stream) – valódi minta a játékból (2026-12-12, Watkins Glen):
+#   <Penalty Driver="Norbert Sipos" ID="3" Penalty="Drive Thru" Time="10" Laps="0" Reason="Speeding In Pitlane" et="523.4">
+#       Norbert Sipos received Drive Thru penalty, 10s, 0laps for Speeding In Pitlane. Result: penalties=1, 1st=Drive Thru,10s</Penalty>
+#   <TrackLimits Driver="Norbert Sipos" ID="3" Lap="0" WarningPoints="0" CurrentPoints="0" Resolution="6" et="572.8">Invalid Lap Off Track</TrackLimits>
+#   <Incident et="455.3">Norbert Sipos(3) reported contact (4.83) with Immovable</Incident>
+# ---------------------------------------------------------------------------------------------
+_ATTR = re.compile(r'(\w+)="([^"]*)"')
+_TAG = re.compile(r"^<(\w+)([^>]*)>(.*?)(?:</\1>)?$", re.S)
+
+BUNTETES_TIPUS = {
+    "drive thru": "áthajtásos büntetést", "drive through": "áthajtásos büntetést", "drive-thru": "áthajtásos büntetést",
+    "stop/go": "stop-and-go büntetést", "stop go": "stop-and-go büntetést", "stop and go": "stop-and-go büntetést", "stop-go": "stop-and-go büntetést",
+    "time": "időbüntetést", "time penalty": "időbüntetést", "longest line": "hosszú út büntetést",
+}
+
+
+def esemeny_bontas(nyers):
+    """(címke, attribútumok, szöveg) – vagy None, ha nem esemény."""
+    m = _TAG.match(nyers.strip())
+    if not m:
+        return None
+    return m.group(1), dict(_ATTR.findall(m.group(2))), m.group(3).strip()
+
+
+def esemeny_mondat(nyers, sajat_nev, sajat_id):
+    """Az eseménynapló egy sora → (a mérnök magyar mondata, a hivatalos szöveg), ha rád vonatkozik; különben None."""
+    b = esemeny_bontas(nyers)
+    if not b:
+        return None
+    cimke, a, szoveg = b
+    rolam = (a.get("ID") is not None and str(a.get("ID")) == str(sajat_id)) or \
+            (sajat_nev and (a.get("Driver", "").strip().lower() == sajat_nev.lower() or szoveg.lower().startswith(sajat_nev.lower() + "(")))
+    if not rolam:
+        return None
+    if cimke == "Penalty":
+        tipus = a.get("Penalty", "").strip()
+        ok = _ok(a.get("Reason", ""))
+        mp = a.get("Time", "").strip()
+        lsz = szoveg.lower()
+        if "served" in lsz:
+            return "Letöltötted a büntetést, rendben vagyunk.", szoveg
+        if "removed" in lsz or "cancel" in lsz:
+            return "Törölték a büntetésünket.", szoveg
+        nev = BUNTETES_TIPUS.get(tipus.lower())
+        if nev and mp and mp not in ("0", "0.0") and nev != "áthajtásos büntetést":
+            nev = f"{mp} másodperces {nev}"
+        mondat = f"{(nev or (tipus + ' büntetést')).capitalize()} kaptunk {ok}." if ok else f"{(nev or (tipus + ' büntetést')).capitalize()} kaptunk."
+        if nev == "áthajtásos büntetést":
+            mondat += " Hajts át a boxutcán, amint lehet."
+        elif nev and "stop-and-go" in nev:
+            mondat += " Gyere be, és állj meg a boxhelyünkön."
+        return mondat, szoveg
+    if cimke == "TrackLimits":
+        pont = a.get("CurrentPoints", "0")
+        try:
+            p = float(pont)
+        except ValueError:
+            p = 0.0
+        if "cut" in szoveg.lower():
+            mondat = "Levágtad a pályát, ezt a kört érvénytelenítették."
+        elif "off track" in szoveg.lower() or "invalid" in szoveg.lower():
+            mondat = "Pályaelhagyás, ezt a kört érvénytelenítették."
+        else:
+            mondat = "Pályaelhagyás."
+        if p > 0:
+            mondat += f" Pályaelhagyási pontjaid: {str(round(p, 2)).replace('.', ',')}."
+        return mondat, szoveg
+    if cimke == "Incident":
+        m = re.search(r"contact \(([\d.]+)\) with (.+)$", szoveg)
+        if m and "immovable" not in m.group(2).lower() and float(m.group(1)) >= 8:
+            return "Ütközés, figyelj az autóra. Megnézzük a sérülést.", szoveg
+        return None
+    return None
+
+
+def esemeny_kulcs(nyers):
+    """Egy esemény azonosítója (ugyanaz a sor többször is megjelenhet a naplóban)."""
+    b = esemeny_bontas(nyers)
+    if not b:
+        return nyers
+    cimke, a, szoveg = b
+    et = a.get("et") or (re.search(r'et="([^"]+)"', nyers) or [None, ""])[1]
+    return f"{cimke}|{et}|{a.get('ID', '')}|{szoveg[:60]}"

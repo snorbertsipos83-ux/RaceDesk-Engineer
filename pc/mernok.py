@@ -20,7 +20,7 @@ import urllib.error
 import urllib.request
 
 from naplo import Naplo
-from versenyiranyitas import mernok_mondat
+from versenyiranyitas import esemeny_kulcs, esemeny_mondat, mernok_mondat
 
 API_URL = "https://api.anthropic.com/v1/messages"
 OSZTALY_RANG = {"HY": 0, "P2": 1, "P3": 2, "GTE": 3, "GT3": 4}
@@ -258,19 +258,23 @@ class Mernok:
             for t in extra.get("gameMsgs") or []:
                 self._jatek_uzenet(t)
             # az LMU eseménynaplója: mindent naplózunk, de csak a versenyirányítás ismert szövegeit mondjuk be
+            # az LMU eseménynaplója: mindent naplózunk; a rád vonatkozó büntetést / pályaelhagyást a mérnök azonnal elmondja
+            lattam = getattr(self, "_esemeny_lattam", None)
+            if lattam is None:
+                lattam = self._esemeny_lattam = set()
             for esem in extra.get("streamMsgs") or []:
+                k = esemeny_kulcs(esem["nyers"])
+                if k in lattam:
+                    continue                    # a játék ugyanazt a sort többször is kiadja
+                lattam.add(k)
+                if len(lattam) > 5000:
+                    lattam.clear()
                 self._nyers_naplo("stream", esem["nyers"])
-                # az eseménynapló az egész mezőnyről szól: csak a rád vonatkozó sort mondjuk be (a neved vagy a rajtszámod szerepel benne)
-                sajat_nev = (me_car.get("name") or "").strip()
-                szam = str(me_car.get("num") or "").strip()
-                rolam = (sajat_nev and sajat_nev.lower() in esem["nyers"].lower()) or (szam and re.search(r"(#|car\s*)" + re.escape(szam) + r"\b", esem["nyers"], re.I))
-                if not rolam:
-                    continue
-                szoveg_ = esem["szoveg"].replace(sajat_nev, "").strip(" :-,") if sajat_nev else esem["szoveg"]
-                szoveg_ = re.sub(r"^(\(\d+\)\s*)?(has\s+)?(received|been given|been issued|was given|given|got|gets|receives)\s+(an?\s+)?", "", szoveg_, flags=re.I)
-                hu, ismert = mernok_mondat(szoveg_)
-                if ismert and hu:
-                    self.mond(Ketnyelvu(hu if self.nyelv == "hu" else szoveg_, hu, szoveg_), "rc", "g:" + szoveg_.lower(), 20, rc=esem["szoveg"])
+                r = esemeny_mondat(esem["nyers"], me_car.get("name") or "", me_car.get("id"))
+                if r:
+                    hu, hivatalos = r
+                    hivatalos = re.sub(r"\s*Result:.*$", "", hivatalos).strip()
+                    self.mond(Ketnyelvu(hu if self.nyelv == "hu" else hivatalos, hu, hivatalos), "rc", "rc:" + k, 5, rc=hivatalos)
             # --- spotter ---
             self._spotter(extra.get("spot"))
             # --- sérülés ---
