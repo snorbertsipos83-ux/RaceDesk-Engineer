@@ -52,6 +52,7 @@ class Naplo:
     def radio(self, szoveg):
         if self.akt and szoveg:
             self.akt["radio"] = (self.akt["radio"] + [szoveg])[-200:]
+            self.ment()                      # azonnal mentjük, hogy minden rádióüzenet visszanézhető legyen
 
     def ment(self):
         if not self.akt or not self.akt["korok"] and not self.akt["kiertekelesek"]:

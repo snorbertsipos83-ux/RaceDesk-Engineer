@@ -248,21 +248,7 @@ class Mernok:
                 elif fazis == 8:
                     self.mond(self.T("chk", pos=me_car["pos"]), "flag", "chk", 60)
                     self.kiertekeles_kerese("leintes")
-            sajat = extra.get("mySector") or 0
-            kov = {1: 2, 2: 3, 3: 1}.get(sajat, 0)
-            for i in range(3):
-                sz = szektor_nev(i)
-                # mint a játék saját mérnöke: csak ami rád tartozik (a te szektorod vagy a következő) szól hangosan,
-                # a pálya túlsó felén lévő sárga csak a naplóba kerül
-                if sz_flag[i] == 1 and e["sectorFlags"][i] != 1:
-                    if sz == sajat:
-                        self.mond(self.T("sector_yellow_here", s=sz), "flag", f"y{i}", 3)
-                    elif sz == kov:
-                        self.mond(self.T("sector_yellow_ahead", s=sz), "flag", f"y{i}", 3)
-                    else:
-                        self.mond(self.T("sector_yellow", s=sz), "log", f"y{i}", 3)
-                elif sz_flag[i] != 1 and e["sectorFlags"][i] == 1:
-                    self.mond(self.T("sector_clear", s=sz), "flag" if sz in (sajat, kov) else "log", f"c{i}", 3)
+            self._sarga(st, me_car, sz_flag, extra.get("mySector") or 0, szektor_nev)
             # --- lassú / álló autó előtted (pontos távolsággal) ---
             self._lassu_elottem(st, me_car)
             # --- a játék saját üzenetei (büntetés, szembeforgalom, boxutca…) ---
@@ -289,6 +275,41 @@ class Mernok:
             if st["session"]["name"] == "VERSENY" and me_car["pos"] != e["pos"]:
                 self.mond(self.T("pos", pos=me_car["pos"]), "pos", "pos", 8)
         self.elozo = {"phase": fazis, "sectorFlags": list(sz_flag), "me": dict(st["me"]), "pos": me_car["pos"]}
+
+    def _sarga(self, st, me_car, sz_flag, sajat, szektor_nev):
+        """Sárga zászló úgy, ahogy a játék versenyirányítója mutatja: csak a te szektorodban, vagy ha 400 m-en belül
+        érsz a következő sárga szektorba; a boxban / garázsban nem. A pár másodperces villogást kiszűri
+        (legalább 2 mp-ig kell fennállnia), a „tiszta” csak bemondott sárga után jön, szektoronként legfeljebb félpercenként."""
+        most = time.time()
+        S = getattr(self, "_sarga_all", None)
+        if S is None:
+            S = self._sarga_all = {i: {"ota": None, "mondva": False, "utolso": 0.0, "tiszta_ota": None} for i in range(3)}
+        boxban = bool(me_car.get("inPit")) or (st["me"].get("speed") or 0) < 5
+        L = st.get("trackLen") or 0
+        hatar = st.get("sectors") or []                 # [1. szektor vége, 2. szektor vége] méterben
+        d = me_car.get("lapDist") or 0
+        kov = {1: 2, 2: 3, 3: 1}.get(sajat, 0)
+        vege = {1: hatar[0] if len(hatar) > 0 else None, 2: hatar[1] if len(hatar) > 1 else None, 3: L or None}.get(sajat)
+        kozel_kov = vege is not None and 0 <= (vege - d) % (L or 1) < 400
+        for i in range(3):
+            sz, a = szektor_nev(i), S[i]
+            sarga = sz_flag[i] == 1
+            if sarga:
+                a["tiszta_ota"] = None
+                a["ota"] = a["ota"] or most
+                ram_tartozik = sz == sajat or (sz == kov and kozel_kov)
+                if not a["mondva"] and most - a["ota"] >= 2.0 and ram_tartozik and not boxban and most - a["utolso"] > 30:
+                    self.mond(self.T("sector_yellow_here" if sz == sajat else "sector_yellow_ahead", s=sz), "flag")
+                    a["mondva"], a["utolso"] = True, most
+            else:
+                if a["ota"] and not a["mondva"] and most - a["ota"] >= 2.0:
+                    self.mond(self.T("sector_yellow", s=sz), "log")      # rád nem tartozott: csak a naplóba
+                a["ota"] = None
+                if a["mondva"]:
+                    a["tiszta_ota"] = a["tiszta_ota"] or most
+                    if most - a["tiszta_ota"] >= 3.0:
+                        self.mond(self.T("sector_clear", s=sz), "log" if boxban else "flag")
+                        a["mondva"], a["tiszta_ota"] = False, None
 
     def _lassu_elottem(self, st, me_car):
         """Lassú vagy álló autó a pályán előtted (nem a boxban), 1 km-en belül – a sebességet a megtett útból számoljuk."""
@@ -592,6 +613,11 @@ class Mernok:
             szoveg += resz
             if v.get("stop_reason") != "max_tokens":
                 return szoveg.strip()
+            if not szoveg.strip():
+                # a modell a teljes keretet gondolkodásra használta, válasz nélkül: nagyobb kerettel újrakérjük
+                # (üres válaszhoz nem lehet „folytatást” kérni)
+                max_tokens = min(16000, max_tokens * 3)
+                continue
             if kor < folytatas:
                 uzenetek = [{"role": "user", "content": uzenet},
                             {"role": "assistant", "content": szoveg.rstrip()},
@@ -604,6 +630,8 @@ class Mernok:
     def mondat_vege(szoveg):
         """Félbemaradt szövegből az utolsó teljes mondatig tartó rész."""
         szoveg = szoveg.strip()
+        if not szoveg:
+            return ""
         m = max(szoveg.rfind(j) for j in (". ", "! ", "? ", ".\n", "!\n", "?\n"))
         if szoveg.endswith((".", "!", "?")):
             return szoveg
@@ -639,7 +667,7 @@ class Mernok:
                           "\n\nAdj EGY rövid rádióüzenetet (legfeljebb 20 szó) a pilótának, ami ÚJ és hasznos "
                           "(stratégia, gumi, tempó, ellenfél, technika). Az 'eddigi_radio' tartalmát ne ismételd. "
                           "Ha nincs érdemi új mondanivaló, válaszolj pontosan ezzel: -")
-                    v = self._api(self.beall.get("mernok_modell_radio", "claude-haiku-5-5"), self._rendszer(), uz, 400)
+                    v = self._api(self.beall.get("mernok_modell_radio", "claude-haiku-5-5"), self._rendszer(), uz, 2000, folytatas=1)
                     v = v.strip().strip('"')
                     if v and v != "-" and len(v) > 2:
                         self.mond(v, "engineer")
@@ -648,7 +676,7 @@ class Mernok:
                     v = self._api(self.beall.get("mernok_modell_radio", "claude-haiku-5-5"),
                                   ("Rövid játéküzenetek fordítása autóverseny-szimulátorhoz.", "Fordító vagy egy autóverseny-szimulátor mellett."),
                                   "Fordítsd le magyarra ezt a játéküzenetet rövid, érthető rádióüzenetként. "
-                                  "Csak a fordítást írd, semmi mást:\n" + str(adat), 200).strip().strip('"')
+                                  "Csak a fordítást írd, semmi mást:\n" + str(adat), 1000, folytatas=1).strip().strip('"')
                     self.mond(Ketnyelvu(v if self.nyelv == "hu" else str(adat), v or str(adat), str(adat)), "game", "g:" + str(adat).lower(), 20)
                     self.llm_allapot = "ok"
                 elif feladat == "kerdes":
@@ -660,8 +688,11 @@ class Mernok:
                           "\n\nVálaszolj neki versenymérnökként, rádióstílusban, legfeljebb 3 rövid mondatban, "
                           "konkrétan és a fenti adatok alapján. Ha kérdés, arra felelj; ha kérés (pl. figyeld X-et), nyugtázd röviden. "
                           "Ne köszönj, ne ismételd meg a kérdést, ne használj felsorolást.")
-                    v = self._api(self.beall.get("mernok_modell_radio", "claude-haiku-5-5"), self._rendszer(), uz, 400)
+                    # a gondolkodás is a keretből fogy: bőven hagyunk helyet, és ha mégis elfogy, egyszer folytatja
+                    v = self._api(self.beall.get("mernok_modell_radio", "claude-haiku-5-5"), self._rendszer(), uz, 2000, folytatas=1)
                     v = v.strip().strip('"')
+                    if not v or (len(v) < 15 and v.endswith("…")):
+                        raise RuntimeError("csonka válasz")      # „A…” helyett inkább szóljon, hogy próbáld újra
                     if v:
                         self.mond(v, "engineer")
                     self.llm_allapot = "ok"
