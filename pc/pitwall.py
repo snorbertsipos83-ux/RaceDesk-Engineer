@@ -40,7 +40,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "3.8"
+VERZIO = "3.9"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -1349,6 +1349,16 @@ def fo_ciklus(mem, fd, hz):
         time.sleep(max(0.0, lepes - (time.time() - t0)))
 
 
+class CsendesSzerver(ThreadingHTTPServer):
+    """Ha egy telefon / tévé menet közben bontja a kapcsolatot (app bezárva, képernyő lezárva, wifi-szakadás),
+    az ártalmatlan: nem írunk ki miatta hibaüzenetet a konzolra."""
+    def handle_error(self, request, client_address):
+        hiba = sys.exc_info()[1]
+        if isinstance(hiba, (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
+
+
 def webapp_ablak(port):
     """Indításkor a boxfal saját ablakban nyílik meg (webapp: címsor és fülek nélkül) – Edge vagy Chrome
     „--app” módjával; ha egyik sincs, az alapértelmezett böngészőben. Kikapcsolható: beallitasok.json → webapp_ablak: false."""
@@ -1420,7 +1430,7 @@ def main():
     if not args.demo:
         threading.Thread(target=rest_szal, args=(fd,), daemon=True).start()
     threading.Thread(target=fo_ciklus, args=(mem, fd, int(beall.get("frissites_hz", 10))), daemon=True).start()
-    srv = ThreadingHTTPServer(("0.0.0.0", port), Kezelo)
+    srv = CsendesSzerver(("0.0.0.0", port), Kezelo)
     srv.daemon_threads = True
     print("=" * 56)
     print(f"  RACEDESK ENGINEER {VERZIO}  –  {'DEMÓ mód' if args.demo else 'Le Mans Ultimate'}")

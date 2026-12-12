@@ -78,6 +78,19 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** Ugyanaz, mint a speak, de a beállított hangerővel (0–1). */
+        @JavascriptInterface
+        public void speakVol(String text, String lang, double vol) {
+            if (!ttsReady || text == null) return;
+            ui.post(() -> {
+                Locale loc = (lang != null && lang.startsWith("en")) ? Locale.UK : new Locale("hu", "HU");
+                if (tts.isLanguageAvailable(loc) >= TextToSpeech.LANG_AVAILABLE) tts.setLanguage(loc);
+                android.os.Bundle p = new android.os.Bundle();
+                p.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, (float) Math.max(0.0, Math.min(1.0, vol)));
+                tts.speak(text, TextToSpeech.QUEUE_ADD, p, "rd" + System.nanoTime());
+            });
+        }
+
         @JavascriptInterface
         public void stop() {
             if (ttsReady) ui.post(() -> tts.stop());
