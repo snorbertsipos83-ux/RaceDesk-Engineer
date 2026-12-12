@@ -1353,7 +1353,9 @@ function radioCheck(st){
   $('rcTxt').textContent=m.rc||''; $('rcTxt').style.display=m.rc?'block':'none';   // a versenyirányítás hivatalos szövege fölötte
   clearTimeout(banTimer); banTimer=setTimeout(()=>$('radioBan').style.display='none', 7000);
   TTS_ON=!!eng.tts;
-  const spot=uj.filter(x=>x.kind==='spot'), tobbi=uj.filter(x=>x.kind!=='spot');
+  // ami 20 mp-nél régebbi (pl. elaludt a kijelző), azt már csak kiírjuk, nem mondjuk be – egy régi „sárga zászló” többet ártana
+  const friss=x=>!st.now||!x.t||st.now-x.t<20;
+  const spot=uj.filter(x=>x.kind==='spot'&&friss(x)), tobbi=uj.filter(x=>x.kind!=='spot'&&friss(x));
   if(spot.length) speakMsg(spot[spot.length-1], true);        // a spotter azonnal szól, megszakítja a többit
   tobbi.slice(-2).forEach(x=>speakMsg(x, false));
 }
@@ -1676,7 +1678,10 @@ function connect(){
   try{ ws=new WebSocket('ws://'+location.host+'/ws'); }catch(e){ return setTimeout(connect,2000); }
   ws.onmessage=e=>{ try{ const d=JSON.parse(e.data);
       if(d.cars){ for(const k of ['track','trackPartial','lapTrace','bestTrace','weatherHist','garageRest','weatherRest','damageRest','sat','carImg']){ if(d[k]===undefined && live && live[k]!==undefined) d[k]=live[k]; } }
-      live=d; lastLive=Date.now(); }catch(_){} };
+      live=d; lastLive=Date.now();
+      // a rádiót rögtön az üzenet megérkezésekor dolgozzuk fel: a háttérben lévő ablakban a böngésző az időzítőket lelassítja,
+      // az érkező üzeneteket viszont nem – így a mérnök akkor is időben szól, ha a játék van előtérben
+      if(d.engineer) try{ radioCheck(d); }catch(_){} }catch(_){} };
   ws.onclose=()=>{ ws=null; setTimeout(connect,2000); };
   ws.onerror=()=>{ try{ws.close();}catch(_){} };
 }

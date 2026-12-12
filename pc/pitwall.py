@@ -40,7 +40,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "4.1"
+VERZIO = "4.2"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -1334,6 +1334,7 @@ def fo_ciklus(mem, fd, hz):
                 if MERNOK is not None:
                     uzenet["engineer"] = MERNOK.allapot()
                     uzenet["ver"] = VERZIO
+                    uzenet["now"] = time.time()      # a gép órája: a túl régi rádióüzenetet a kijelzők már nem mondják be
                     if HANG is not None:
                         uzenet["engineer"].update(HANG.allapot())
                     if RADIO is not None:
@@ -1381,7 +1382,12 @@ def webapp_ablak(port):
                 try:
                     profil = os.path.join(adatmappa(), "webapp_profil")   # külön profil: saját ablak, megjegyzi a méretet
                     subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={profil}", "--start-maximized",
-                                      "--autoplay-policy=no-user-gesture-required", "--no-first-run"])
+                                      "--autoplay-policy=no-user-gesture-required", "--no-first-run",
+                                      # játék közben az ablak a háttérben / a teljes képernyős játék mögött van: a böngésző
+                                      # ilyenkor percenként egyszer engedné futni az oldalt, és a mérnök hangja „lemaradna”
+                                      "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
+                                      "--disable-backgrounding-occluded-windows",
+                                      "--disable-features=IntensiveWakeUpThrottling,CalculateNativeWinOcclusion"])
                     return
                 except OSError:
                     continue
