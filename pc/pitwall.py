@@ -38,7 +38,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "3.1"
+VERZIO = "3.2"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -382,6 +382,7 @@ class Feldolgozo:
     def __init__(self, beall):
         self.beall = beall
         self.kor_minta = []          # aktuális kör mintái
+        self.kor_archiv = []         # az eddigi körök mintái (Telemetria fül: bármelyik kör, bármelyik referencia)
         self.legjobb = None          # {"ido":..., "minta":[...]} pályánként/autónként mentve
         self.palya = None            # kész pályarajz [[x,z,d],...] (mentve)
         self.palya_gyujt = []        # (régi, a saját körből; már nem használjuk)
@@ -522,8 +523,11 @@ class Feldolgozo:
         kulcs = f"{szoveg(si.mTrackName)}__{szoveg(jv.mVehicleName)}"
         if kulcs != self.kulcs:
             self.kulcs = kulcs
+            if MUHOLD is not None:
+                MUHOLD.palya(szoveg(si.mTrackName))   # pályaváltás: a régi műholdas illesztés ne maradjon meg
             self._betolt()
             self.kor_minta, self.palya_gyujt, self.akt_kor = [], [], None
+            self.kor_archiv = []
             self.racs = {}
             self.fogyasztasok, self.uzema_kor_eleje, self.uzema_ref_d = [], None, 0.0
 
@@ -756,6 +760,12 @@ class Feldolgozo:
             if not self.legjobb or korido < self.legjobb["ido"]:
                 self.legjobb = {"ido": korido, "minta": [{k: v for k, v in m.items() if k != "dlt"} for m in minta]}
                 self._ment()
+        if len(minta) > 20:
+            self.kor_archiv.append({"n": int(jv.mTotalLaps), "ido": round(korido, 3) if korido > 0 else None,
+                                    "teljes": bool(teljes), "box": bool(self.box_volt),
+                                    "ora": time.strftime("%H:%M"),
+                                    "minta": ritkit([{k: v for k, v in m.items() if k != "dlt"} for m in minta], 2500)})
+            self.kor_archiv = self.kor_archiv[-80:]
         self.palya_gyujt = []
         self.kor_minta = []
         self.box_volt = bool(jv.mInPits)
@@ -947,6 +957,27 @@ class Kezelo(BaseHTTPRequestHandler):
                 return self._kuld(200, "image/png" if f.endswith(".png") else "image/jpeg", fh.read())
         if ut == "/ping":
             return self._kuld(200, "text/plain; charset=utf-8", f"PITWALL {VERZIO} {socket.gethostname()}".encode())
+        if ut == "/tele/korok":
+            # a Telemetria fül kör- és referencia-választója
+            fd = FD
+            ki = {"korok": [], "legjobb": None}
+            if fd is not None:
+                ki["korok"] = [{k: v for k, v in a.items() if k != "minta"} for a in fd.kor_archiv]
+                if fd.legjobb:
+                    ki["legjobb"] = {"ido": fd.legjobb["ido"]}
+            return self._kuld(200, "application/json", json.dumps(ki).encode())
+        if ut == "/tele/kor":
+            fd = FD
+            n = (urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("n") or [""])[0]
+            minta = None
+            if fd is not None:
+                if n == "best" and fd.legjobb:
+                    minta = ritkit(fd.legjobb["minta"], 2500)
+                else:
+                    minta = next((a["minta"] for a in reversed(fd.kor_archiv) if str(a["n"]) == n), None)
+            if minta is None:
+                return self._kuld(404, "application/json", b'{"minta":null}')
+            return self._kuld(200, "application/json", json.dumps({"minta": minta}, separators=(",", ":")).encode())
         if ut == "/allapot.json":
             with ALLAPOT.lock:
                 adat = ALLAPOT.teljes.encode()
@@ -1012,10 +1043,32 @@ class Kezelo(BaseHTTPRequestHandler):
     def do_POST(self):
         ut = self.path.split("?", 1)[0]
         n = int(self.headers.get("Content-Length") or 0)
+        if ut == "/mernok/hang":
+            # rádió gombnyomásra: a felvett hang → szöveg (ElevenLabs) → üzenet a mérnöknek
+            if n <= 0 or n > 8_000_000:
+                return self._kuld(400, "application/json", b'{"ok":false,"err":"meret"}')
+            nyers = self.rfile.read(n)
+            nyelv = "en" if "l=en" in (self.path.split("?", 1) + [""])[1] else "hu"
+            try:
+                if HANG is None:
+                    raise RuntimeError("nincs hangmodul")
+                szoveg_ = HANG.atir(nyers, self.headers.get("Content-Type", ""), nyelv)
+            except Exception as e:
+                return self._kuld(200, "application/json", json.dumps({"ok": False, "err": str(e)[:200]}, ensure_ascii=False).encode())
+            if szoveg_ and MERNOK is not None:
+                MERNOK.pilota_uzenet(szoveg_, "radio")
+            return self._kuld(200, "application/json", json.dumps({"ok": bool(szoveg_), "szoveg": szoveg_}, ensure_ascii=False).encode())
         try:
             adat = json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n else {}
         except ValueError:
             adat = {}
+        if ut == "/mernok/uzenet":
+            # írásos üzenet a mérnöknek (bármelyik eszközről)
+            szoveg_ = str(adat.get("szoveg", "")).strip()[:500]
+            if not szoveg_ or MERNOK is None:
+                return self._kuld(400, "application/json", b'{"ok":false}')
+            MERNOK.pilota_uzenet(szoveg_, "irasos")
+            return self._kuld(200, "application/json", b'{"ok":true}')
         if ut == "/pulzus":
             # az iPhone-os app küldi az Apple Watch pulzusát: {"bpm": 92, "kor": 3} (kor = a mérés óta eltelt mp)
             try:

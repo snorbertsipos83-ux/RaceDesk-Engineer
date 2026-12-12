@@ -21,6 +21,7 @@
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
 	<key>NSHealthShareUsageDescription</key><string>A RaceDesk Engineer az Apple Watch által mért pulzusodat olvassa, és megjeleníti a Pit Wall képernyőkön, valamint átadja a versenymérnöknek.</string>
+	<key>NSMicrophoneUsageDescription</key><string>A rádiógomb nyomva tartása alatt a hangodat felveszi, és szövegként elküldi a versenymérnöknek.</string>
 	<key>NSLocalNetworkUsageDescription</key><string>A RaceDesk Engineer a helyi hálózaton keresi meg a gépen futó RaceDesk-Engineer programot, hogy megjelenítse a Le Mans Ultimate adatait.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict><key>NSAllowsArbitraryLoads</key><true/><key>NSAllowsLocalNetworking</key><true/></dict>

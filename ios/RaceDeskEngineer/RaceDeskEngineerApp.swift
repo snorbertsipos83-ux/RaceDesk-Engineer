@@ -146,6 +146,8 @@ final class Finder: ObservableObject {
 
 struct RootView: View {
     @StateObject var finder = Finder()
+    @ObservedObject var pulzus = Pulzus.shared
+    @Environment(\.scenePhase) var fazis
     var body: some View {
         ZStack {
             Color(red: 6/255, green: 8/255, blue: 11/255).ignoresSafeArea()
@@ -168,7 +170,16 @@ struct RootView: View {
                 }.padding()
             }
         }
-        .onAppear { finder.start() }
+        .overlay(alignment: .top) {
+            if let u = pulzus.uzenet {
+                Text(u).font(.footnote).multilineTextAlignment(.center).foregroundColor(.white)
+                    .padding(10).background(Color.black.opacity(0.85)).cornerRadius(10).padding(.top, 12)
+                    .onTapGesture { pulzus.uzenet = nil }
+            }
+        }
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = true; finder.start(); Pulzus.shared.engedely() }
+        // az iOS visszakapcsolhatja az automatikus zárolást (pl. értesítés, háttérből visszatérés után): mindig újra kikapcsoljuk
+        .onChange(of: fazis) { uj in if uj == .active { UIApplication.shared.isIdleTimerDisabled = true } }
     }
 }
 
@@ -176,13 +187,15 @@ struct PitWebView: UIViewRepresentable {
     let url: URL
     let onLost: () -> Void
 
-    func makeCoordinator() -> Coord { Coord(onLost: onLost) }
+    func makeCoordinator() -> Coord { Coord(onLost: onLost, base: url) }
 
     func makeUIView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
         cfg.mediaTypesRequiringUserActionForPlayback = []   // az ElevenLabs hang érintés nélkül is szóljon
+        cfg.userContentController.add(context.coordinator, name: "radio")   // rádió gombnyomásra (natív mikrofon)
         let w = WKWebView(frame: .zero, configuration: cfg)
+        context.coordinator.web = w
         w.isOpaque = false
         w.backgroundColor = UIColor(red: 6/255, green: 8/255, blue: 11/255, alpha: 1)
         w.scrollView.isScrollEnabled = false
@@ -195,10 +208,54 @@ struct PitWebView: UIViewRepresentable {
 
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 
-    final class Coord: NSObject, WKNavigationDelegate {
+    final class Coord: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         let onLost: () -> Void
-        init(onLost: @escaping () -> Void) { self.onLost = onLost }
+        let base: URL
+        weak var web: WKWebView?
+        private var rec: AVAudioRecorder?
+        private let recURL = FileManager.default.temporaryDirectory.appendingPathComponent("radio.m4a")
+        init(onLost: @escaping () -> Void, base: URL) { self.onLost = onLost; self.base = base }
+
+        private func js(_ s: String) { DispatchQueue.main.async { self.web?.evaluateJavaScript(s, completionHandler: nil) } }
+
+        // A weboldal http-n nem kaphat mikrofont, ezért a felvételt az app készíti, és a gépre küldi (/mernok/hang).
+        func userContentController(_ uc: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard let cmd = message.body as? String else { return }
+            if cmd == "start" { start() } else if cmd.hasPrefix("stop") { stop(lang: cmd.hasSuffix("en") ? "en" : "hu") }
+        }
+
+        private func start() {
+            AVAudioSession.sharedInstance().requestRecordPermission { ok in
+                DispatchQueue.main.async {
+                    guard ok else { self.js("window.pttKesz&&pttKesz({ok:false,err:'mic-engedely'})"); return }
+                    do {
+                        let ses = AVAudioSession.sharedInstance()
+                        try ses.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .mixWithOthers, .allowBluetooth])
+                        try ses.setActive(true)
+                        let set: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 48000]
+                        self.rec = try AVAudioRecorder(url: self.recURL, settings: set)
+                        self.rec?.record()
+                    } catch { self.rec = nil; self.js("window.pttKesz&&pttKesz({ok:false,err:'mikrofon'})") }
+                }
+            }
+        }
+
+        private func stop(lang: String) {
+            guard let r = rec else { return }
+            r.stop(); rec = nil
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.mixWithOthers, .duckOthers])
+            guard let adat = try? Data(contentsOf: recURL), adat.count > 2000,
+                  let url = URL(string: "/mernok/hang?l=\(lang)", relativeTo: base) else { js("window.pttKesz&&pttKesz({ok:false,err:'rovid'})"); return }
+            var req = URLRequest(url: url); req.httpMethod = "POST"; req.timeoutInterval = 45
+            req.setValue("audio/mp4", forHTTPHeaderField: "Content-Type")
+            URLSession.shared.uploadTask(with: req, from: adat) { d, _, _ in
+                let v = d.flatMap { String(data: $0, encoding: .utf8) } ?? "{\"ok\":false,\"err\":\"halozat\"}"
+                self.js("window.pttKesz&&pttKesz(\(v))")
+            }.resume()
+        }
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { onLost() }
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { onLost() }
+        // ha az iOS memóriahiány miatt leállítja a weboldal folyamatát, újratöltjük (különben üres/fekete lenne)
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
     }
 }

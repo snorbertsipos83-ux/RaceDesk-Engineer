@@ -131,3 +131,21 @@ class Hang:
                 ev.set()
                 with self.lock:
                     self.folyamatban.pop(ut, None)
+
+    def atir(self, hang_bytes, tipus, nyelv):
+        """Beszéd → szöveg (ElevenLabs Speech-to-Text, scribe_v2). A pilóta rádióüzenetéhez."""
+        if not self.kulcs():
+            raise RuntimeError("nincs ElevenLabs-kulcs")
+        hatar = "----RaceDesk" + os.urandom(8).hex()
+        kit = "m4a" if "mp4" in tipus or "m4a" in tipus or "aac" in tipus else "ogg" if "ogg" in tipus else "webm"
+        def mezo(nev, ertek):
+            return (f"--{hatar}\r\nContent-Disposition: form-data; name=\"{nev}\"\r\n\r\n{ertek}\r\n").encode()
+        test = (mezo("model_id", "scribe_v2") + mezo("language_code", "hu" if nyelv == "hu" else "en") +
+                mezo("tag_audio_events", "false") +
+                f"--{hatar}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"radio.{kit}\"\r\nContent-Type: {tipus or 'application/octet-stream'}\r\n\r\n".encode() +
+                hang_bytes + f"\r\n--{hatar}--\r\n".encode())
+        req = urllib.request.Request(API + "/speech-to-text", data=test, method="POST",
+                                     headers={"xi-api-key": self.kulcs(), "Content-Type": f"multipart/form-data; boundary={hatar}"})
+        with urllib.request.urlopen(req, timeout=40) as r:
+            return (json.loads(r.read().decode("utf-8")).get("text") or "").strip()
+

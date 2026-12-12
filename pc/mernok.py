@@ -37,6 +37,8 @@ SZOVEG = {
         "dmg": "Kontakt! Sérülés: {hol}.",
         "sp_left": "Autó balról!", "sp_right": "Autó jobbról!", "sp_three": "Három széles, középen vagy!",
         "sp_clear_left": "Tiszta balra.", "sp_clear_right": "Tiszta jobbra.", "sp_clear": "Tiszta.",
+        "pilot_nokey": "Vettem az üzenetet, de AI-kulcs nélkül nem tudok rá válaszolni. A kulcsot a gépen, a Mérnök fülön add meg.",
+        "pilot_err": "Vettem, de most nem érem el az AI-t, próbáld újra.",
         "sp_behind": "Autó szorosan mögötted.", "sp_off": "Lecsúsztál! Óvatosan vissza a pályára.",
         "sp_spin": "Megpördültél! Nézz körül, mielőtt visszaállsz.", "sp_slow": "Lassú autó előtted, vigyázz!",
         "flat": "Defekt: {hol} kerék. Gyere be a boxba!",
@@ -66,6 +68,8 @@ SZOVEG = {
         "dmg": "Contact! Damage: {hol}.",
         "sp_left": "Car left!", "sp_right": "Car right!", "sp_three": "Three wide, you're in the middle!",
         "sp_clear_left": "Clear left.", "sp_clear_right": "Clear right.", "sp_clear": "Clear.",
+        "pilot_nokey": "Copy, but I can't answer without an AI key. Enter it on the PC, on the Engineer tab.",
+        "pilot_err": "Copy, but I can't reach the AI right now, try again.",
         "sp_behind": "Car close behind.", "sp_off": "You're off! Rejoin carefully.",
         "sp_spin": "You spun! Look before you rejoin.", "sp_slow": "Slow car ahead, careful!",
         "flat": "Puncture: {hol} tyre. Box, box!",
@@ -195,6 +199,14 @@ class Mernok:
         self.uzenetek = self.uzenetek[-60:]
         if kind not in ("spot",):
             self.naplo.radio(str(text))
+
+    def pilota_uzenet(self, szoveg, forras="irasos"):
+        """A pilóta üzenete (írásban vagy rádión): bekerül a rádiónaplóba, és a mérnök válaszol rá."""
+        self.mond(szoveg, "pilot")
+        if not self.api_kulcs():
+            self.mond(self.T("pilot_nokey"), "engineer")
+            return
+        self.q.put(("kerdes", szoveg))
 
     def allapot(self):
         return {"radio": self.uzenetek[-25:], "lang": self.nyelv, "hasKey": bool(self.api_kulcs()),
@@ -538,6 +550,20 @@ class Mernok:
                     if v and v != "-" and len(v) > 2:
                         self.mond(v, "engineer")
                     self.llm_allapot = "ok"
+                elif feladat == "kerdes":
+                    st = getattr(self, "utolso_allapot", None)
+                    me_car = next((c for c in st["cars"] if c.get("me")), None) if st and st.get("cars") else None
+                    adatok = self._osszefoglalo(st, me_car, reszletes=False) if me_car else "most nincs élő adat (nem fut a játék vagy nincs autó a pályán)"
+                    uz = ("A pilóta most ezt mondta / írta neked a rádión: «" + str(adat) + "»\n\n"
+                          "Aktuális adatok JSON-ban:\n" + json.dumps(adatok, ensure_ascii=False) +
+                          "\n\nVálaszolj neki versenymérnökként, rádióstílusban, legfeljebb 3 rövid mondatban, "
+                          "konkrétan és a fenti adatok alapján. Ha kérdés, arra felelj; ha kérés (pl. figyeld X-et), nyugtázd röviden. "
+                          "Ne köszönj, ne ismételd meg a kérdést, ne használj felsorolást.")
+                    v = self._api(self.beall.get("mernok_modell_radio", "claude-haiku-5-5"), self._rendszer(), uz, 400)
+                    v = v.strip().strip('"')
+                    if v:
+                        self.mond(v, "engineer")
+                    self.llm_allapot = "ok"
                 elif feladat == "debrief":
                     if not self.elozo:
                         raise RuntimeError("nincs adat")
@@ -566,9 +592,13 @@ class Mernok:
                 except Exception:
                     hiba = ""
                 self.llm_allapot = f"HTTP {e.code} {hiba}"[:160]
+                if feladat == "kerdes":
+                    self.mond(self.T("pilot_err"), "engineer")
                 if feladat == "debrief":
                     self.kiertekeles.update({"busy": False, "err": self.llm_allapot})
             except Exception as e:
                 self.llm_allapot = f"hiba: {e}"[:160]
+                if feladat == "kerdes":
+                    self.mond(self.T("pilot_err"), "engineer")
                 if feladat == "debrief":
                     self.kiertekeles.update({"busy": False, "err": self.llm_allapot})

@@ -157,36 +157,41 @@ class Muhold:
         self.kulcs = None
         self.allapot = ""
         self.fut = False
+        self.nev = None             # az aktuális pálya neve (pályaváltáskor a régi illesztés azonnal eltűnik)
 
     def _fajl(self, kulcs):
         return os.path.join(self.mappa, "muhold_" + re.sub(r"[^A-Za-z0-9]+", "_", kulcs)[:80] + ".json")
 
-    def frissit(self, palya_nev, palya_pontok):
-        """Ha ehhez a pályához még nincs illesztés, a háttérben elkészíti (egyszer)."""
-        if not palya_nev or not palya_pontok or self.fut:
+    def palya(self, palya_nev):
+        """Pályaváltás: a régi pálya illesztését azonnal elengedjük, a mentett illesztést (ha van) betöltjük."""
+        if palya_nev == self.nev:
             return
-        kulcs = f"{palya_nev}_{len(palya_pontok)}"
-        if kulcs == self.kulcs:
-            return
-        self.kulcs = kulcs
-        ut = self._fajl(palya_nev)
+        self.nev, self.kulcs, self.eredmeny, self.allapot = palya_nev, None, None, ""
         try:
-            with open(ut, encoding="utf-8") as f:
-                e = json.load(f)
-            if e.get("n") == len(palya_pontok):
-                self.eredmeny, self.allapot = e, "kész"
-                return
+            with open(self._fajl(palya_nev), encoding="utf-8") as f:
+                self.eredmeny, self.allapot = json.load(f), "kész"
         except (OSError, ValueError):
             pass
-        self.eredmeny = None
-        threading.Thread(target=self._keszit, args=(palya_nev, palya_pontok, ut), daemon=True).start()
+
+    def frissit(self, palya_nev, palya_pontok):
+        """Ha ehhez a pályához még nincs illesztés, a háttérben elkészíti (egyszer).
+        A játék koordinátái egy pályán mindig ugyanazok, ezért a mentett illesztés akkor is jó,
+        ha a pályarajz pontjainak száma közben változott."""
+        self.palya(palya_nev)
+        if not palya_nev or not palya_pontok or self.fut or self.eredmeny is not None:
+            return
+        if self.kulcs == palya_nev:
+            return                      # ezen a pályán már próbáltuk (és nem sikerült) – nem ismételjük
+        self.kulcs = palya_nev
+        threading.Thread(target=self._keszit, args=(palya_nev, palya_pontok, self._fajl(palya_nev)), daemon=True).start()
 
     def _keszit(self, nev, pontok, ut):
         self.fut = True
         try:
             k = palya_kozep(nev)
             if not k:
-                self.allapot = "ismeretlen pálya"
+                if self.nev == nev:
+                    self.allapot = "ismeretlen pálya"
                 return
             lat0, lon0, r = k
             self.allapot = "pálya letöltése (OpenStreetMap)…"
@@ -199,10 +204,11 @@ class Muhold:
             if not res or res[0] > 25:
                 self.allapot = f"nem sikerült pontosan ráilleszteni ({res[0]:.0f} m)" if res else "nem sikerült ráilleszteni"
                 return
-            self.eredmeny = {"lat0": lat0, "lon0": lon0, "M": [round(v, 6) for v in res[1]], "hiba": round(res[0], 1), "n": len(pontok)}
+            ered = {"lat0": lat0, "lon0": lon0, "M": [round(v, 6) for v in res[1]], "hiba": round(res[0], 1), "n": len(pontok)}
             with open(ut, "w", encoding="utf-8") as f:
-                json.dump(self.eredmeny, f)
-            self.allapot = "kész"
+                json.dump(ered, f)
+            if self.nev == nev:         # közben pályát váltottak: a régi eredmény ne kerüljön az új pályára
+                self.eredmeny, self.allapot = ered, "kész"
         except Exception as e:
             self.allapot = f"nem érhető el: {e.__class__.__name__}"
         finally:

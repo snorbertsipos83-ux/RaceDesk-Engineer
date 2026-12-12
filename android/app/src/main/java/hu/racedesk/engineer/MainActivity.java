@@ -1,6 +1,12 @@
 package hu.racedesk.engineer;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.pm.PackageManager;
+import android.media.MediaRecorder;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.OutputStream;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.os.Bundle;
@@ -78,6 +84,80 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Rádió gombnyomásra: a mikrofont natívan vesszük fel (a weboldal http-n nem férhet hozzá),
+     *  majd a gépre küldjük (/mernok/hang), ott ElevenLabs alakítja szöveggé, és a mérnök válaszol. */
+    private MediaRecorder rec;
+    private File recFile;
+    private final ExecutorService upl = Executors.newSingleThreadExecutor();
+
+    public class RadioBridge {
+        @JavascriptInterface
+        public boolean available() {
+            return getPackageManager().hasSystemFeature(PackageManager.FEATURE_MICROPHONE);
+        }
+
+        @JavascriptInterface
+        public void start() {
+            ui.post(() -> {
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 42);
+                    js("window.pttKesz&&pttKesz({ok:false,err:'mic-engedely'})");
+                    return;
+                }
+                try {
+                    if (rec != null) { try { rec.release(); } catch (Exception ignored) {} }
+                    recFile = new File(getCacheDir(), "radio.m4a");
+                    rec = new MediaRecorder();
+                    rec.setAudioSource(MediaRecorder.AudioSource.MIC);
+                    rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+                    rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+                    rec.setAudioSamplingRate(16000);
+                    rec.setAudioEncodingBitRate(48000);
+                    rec.setOutputFile(recFile.getAbsolutePath());
+                    rec.prepare();
+                    rec.start();
+                } catch (Exception e) {
+                    rec = null;
+                    js("window.pttKesz&&pttKesz({ok:false,err:'mikrofon'})");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void stop(String lang) {
+            ui.post(() -> {
+                if (rec == null) return;
+                boolean ok = true;
+                try { rec.stop(); } catch (Exception e) { ok = false; }
+                try { rec.release(); } catch (Exception ignored) {}
+                rec = null;
+                if (!ok || recFile == null || currentHost == null) { js("window.pttKesz&&pttKesz({ok:false,err:'rovid'})"); return; }
+                final File f = recFile; final String host = currentHost; final String l = "en".equals(lang) ? "en" : "hu";
+                upl.execute(() -> {
+                    String valasz = "{\"ok\":false,\"err\":\"halozat\"}";
+                    try {
+                        HttpURLConnection c = (HttpURLConnection) new URL("http://" + host + ":" + PORT + "/mernok/hang?l=" + l).openConnection();
+                        c.setRequestMethod("POST"); c.setDoOutput(true); c.setConnectTimeout(4000); c.setReadTimeout(45000);
+                        c.setRequestProperty("Content-Type", "audio/mp4");
+                        c.setFixedLengthStreamingMode((int) f.length());
+                        try (OutputStream o = c.getOutputStream(); FileInputStream in = new FileInputStream(f)) {
+                            byte[] buf = new byte[8192]; int n; while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
+                        }
+                        try (InputStream in = c.getInputStream()) {
+                            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(); byte[] buf = new byte[4096]; int n;
+                            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                            valasz = bo.toString("UTF-8");
+                        }
+                    } catch (Exception ignored) {}
+                    final String v = valasz;
+                    ui.post(() -> js("window.pttKesz&&pttKesz(" + v + ")"));
+                });
+            });
+        }
+    }
+
+    private void js(String code) { if (web != null) web.evaluateJavascript(code, null); }
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -104,6 +184,7 @@ public class MainActivity extends Activity {
         });
         tts = new TextToSpeech(this, st -> ttsReady = (st == TextToSpeech.SUCCESS));
         web.addJavascriptInterface(new TtsBridge(), "RaceDeskTTS");
+        web.addJavascriptInterface(new RadioBridge(), "RaceDeskRadio");
         web.setVisibility(View.GONE);
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
