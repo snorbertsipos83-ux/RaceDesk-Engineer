@@ -22,6 +22,7 @@ import urllib.request
 from naplo import Naplo
 from archivum import Archivum
 import setup_nevek
+import coach
 from versenyiranyitas import esemeny_kulcs, esemeny_mondat, mernok_mondat
 
 API_URL = "https://api.anthropic.com/v1/messages"
@@ -54,6 +55,8 @@ SZOVEG = {
         "blue": "Kék zászló, engedd el a gyorsabb autót.",
         "pb": "Új legjobb kör: {lap}!",
         "setup_valt": "Látom, állítottunk: {valt}. Figyelem, hogyan hat.",
+        "coach": "{hol} {d} másodpercet vesztettél: {ok}.",
+        "coach_pb_hol": "Szép kör! A legtöbbet {hol} nyerted, {d} másodpercet.",
         "setup_jobb": "Az új beállítással ({valt}) átlagosan {d} másodperccel gyorsabb vagy. Ez bevált.",
         "setup_rosszabb": "Az új beállítással ({valt}) átlagosan {d} másodperccel lassabb vagy. Érdemes lehet visszaállni.",
         "setup_ugyanaz": "Az új beállítással ({valt}) a köridő gyakorlatilag ugyanannyi.",
@@ -94,6 +97,8 @@ SZOVEG = {
         "blue": "Blue flag, let the faster car through.",
         "pb": "New personal best: {lap}!",
         "setup_valt": "I see we changed the setup: {valt}. I'll watch how it works.",
+        "coach": "{hol} you lost {d} seconds: {ok}.",
+        "coach_pb_hol": "Nice lap! You gained the most {hol}, {d} seconds.",
         "setup_jobb": "With the new setup ({valt}) you are {d} seconds a lap faster on average. That worked.",
         "setup_rosszabb": "With the new setup ({valt}) you are {d} seconds a lap slower on average. Consider going back.",
         "setup_ugyanaz": "With the new setup ({valt}) the lap time is practically the same.",
@@ -235,7 +240,8 @@ class Mernok:
 
     def allapot(self):
         return {"radio": self.uzenetek[-25:], "lang": self.nyelv, "hasKey": bool(self.api_kulcs()),
-                "kb": len(self.kb), "llm": self.llm_allapot, "debrief": self.kiertekeles}
+                "kb": len(self.kb), "llm": self.llm_allapot, "debrief": self.kiertekeles,
+                "coach": getattr(self, "coach_eredmeny", None)}
 
     # ---------------- fő lépés (minden frissítéskor) ----------------
     def lepes(self, st, extra):
@@ -509,6 +515,7 @@ class Mernok:
         try:
             self.archiv.kor(dict(self.korok[-1], datum=time.strftime("%H:%M:%S"), oszt_hely=me_car.get("classPos")), idoj, setup)
             self._setup_figyel(setup)
+            self._coach(st, szakasz)
         except Exception:
             pass                        # az archívum hibája soha ne állítsa meg a mérnököt
         hu = self.nyelv == "hu"
@@ -576,6 +583,99 @@ class Mernok:
             ki[nev] = {"felulet_C_kulso_kozep_belso": temps, "karkasz_C": t.get("carcass"), "nyomas_kPa": round(t.get("press") or 0),
                        "kopas_megmaradt_szazalek": round((t.get("wear") or 0) * 100), "fek_C": round(t.get("brake") or 0), "keverek": t.get("compound")}
         return ki or "most nincs gumiadat (a garázsban / menüben a játék nem küldi)"
+
+    @staticmethod
+    def _kanyar_hol(e, nyelv):
+        """„A 3-as kanyarban” / „In turn 3” – ha van kanyarnév (pálya-adatbázis), azzal."""
+        from kiejtes import szam
+        maganhangzo = lambda t: str(t)[:1].lower() in "aáeéiíoóöőuúüű"
+        if e.get("nev"):
+            return (f"{'Az' if maganhangzo(e['nev']) else 'A'} {e['nev']} kanyarban") if nyelv == "hu" else f"At {e['nev']}"
+        if nyelv != "hu":
+            return f"In turn {e['kanyar']}"
+        n = int(e["kanyar"])
+        tol = ({1: "es", 2: "es", 3: "as", 4: "es", 5: "ös", 6: "os", 7: "es", 8: "as", 9: "es"}[n % 10] if n % 10 else
+               {1: "es", 2: "as", 3: "as", 4: "es", 5: "es", 6: "as", 7: "es", 8: "as", 9: "es"}.get((n // 10) % 10, "as"))
+        return f"{'Az' if maganhangzo(szam(n)) else 'A'} {n}-{tol} kanyarban"
+
+    def _coach(self, st, szakasz):
+        """Kör után: a kör összevetése a szakasz legjobb körével kanyaronként (fékpont, apex, gázadás, kijárat),
+        és ha egy kanyarban érdemben vesztettél, egy rövid, konkrét tanács a rádión."""
+        un = self.archiv.utolso_nyom
+        if not un or un.get("box") or not un.get("ido") or un.get("kesz"):
+            return
+        un["kesz"] = True
+        hossz = st.get("trackLen") or 0
+        m = un["minta"]
+        if not hossz or len(m) < 30 or m[0]["d"] > hossz * 0.05 or m[-1]["d"] < hossz * 0.95:
+            return                                       # nem teljes kör (pl. kiállás után)
+        ref = self.archiv.legjobb_nyom(None, szakasz_id=un["szakasz"], kiveve=(un["szakasz"], un["kor"]))
+        pb = ref is not None and un["ido"] < ref["ido"]
+        if ref is None or pb:
+            # nincs még referencia ebben a szakaszban, vagy ez az új legjobb: a pálya valaha volt legjobbjához mérjük
+            ses = st["session"]
+            ref2 = self.archiv.legjobb_nyom(ses.get("track"), st["me"].get("carName"), kiveve=(un["szakasz"], un["kor"]))
+            if ref2 and (ref is None or ref2["ido"] < un["ido"]):
+                ref = ref2
+        if not ref:
+            return
+        nevek = getattr(self, "kanyar_nevek", None)
+        el = coach.kor_elemzes(m, ref["minta"], hossz, nevek(st, ref["minta"]) if callable(nevek) else None)
+        if not el:
+            return
+        self.coach_eredmeny = {"kor": un["kor"], "ido": un["ido"], "ref_ido": ref["ido"], "t": time.time(),
+                               "ref": ("ez a szakasz" if ref.get("szakasz_id") == un["szakasz"] else f"{ref['datum']} · {ref['szakasz']}"),
+                               "kanyarok": [{k: e[k] for k in ("kanyar", "nev", "apex_m", "ido_kul", "fekpont_kul_m", "min_seb_kul", "gaz_kul_m", "kijarat_kul", "gurulas_kul_m")}
+                                            | {"ok_hu": coach.ok_szoveg(e, "hu"), "ok_en": coach.ok_szoveg(e, "en"),
+                                               "min_seb": e["most"]["min_seb"], "ref_min_seb": e["ref"]["min_seb"]} for e in el]}
+        # menet közben: verseny alatt ritkábban, és ha épp sok minden történik, akkor nem
+        verseny = szakasz == "VERSENY"
+        if un["ido"] < ref["ido"]:
+            nyer = min(el, key=lambda e: e["ido_kul"])
+            if nyer["ido_kul"] <= -0.1 and not verseny:
+                h = self._kanyar_hol(nyer, "hu")
+                hu = h[0].lower() + h[1:]
+                en = self._kanyar_hol(nyer, "en").replace("In turn", "in turn").replace("At ", "at ")
+                self.mond(self.T("coach_pb_hol", hol=Ketnyelvu(hu if self.nyelv == "hu" else en, hu, en),
+                                 d=f"{abs(nyer['ido_kul']):.1f}".replace(".", ",")), "coach", "coach", 30)
+            return
+        t = coach.legfobb_tanacs(el)
+        if not t:
+            return
+        hu_hol, en_hol = self._kanyar_hol(t, "hu"), self._kanyar_hol(t, "en")
+        ok = Ketnyelvu(coach.ok_szoveg(t, self.nyelv), coach.ok_szoveg(t, "hu"), coach.ok_szoveg(t, "en"))
+        szoveg = self.T("coach", hol=Ketnyelvu(hu_hol if self.nyelv == "hu" else en_hol, hu_hol, en_hol),
+                        d=f"{t['ido_kul']:.1f}".replace(".", ","), ok=ok)
+        self.coach_eredmeny["tanacs"] = {"hu": szoveg.hu, "en": szoveg.en}
+        self.mond(szoveg, "coach", "coach", 240 if verseny else 45)
+
+    def _coach_adat(self, st):
+        """A kiértékeléshez: kanyaronkénti elemzés (utolsó kör vs. szakasz legjobb), a szakasz legjobb köre a pálya
+        valaha volt legjobbjához képest, és a vezetés egyenletessége (fékpont / apex-sebesség szórása körről körre)."""
+        ki = {}
+        try:
+            hossz = st.get("trackLen") or 0
+            ce = getattr(self, "coach_eredmeny", None)
+            if ce:
+                ki["utolso_elemzett_kor_vs_referencia"] = {"kor": ce["kor"], "ido": ce["ido"], "ref_ido": ce["ref_ido"], "ref": ce["ref"],
+                                                          "kanyarok": [{k: v for k, v in e.items() if k != "ok_en"} for e in ce["kanyarok"]]}
+            sid = self.archiv.akt
+            sz_leg = self.archiv.legjobb_nyom(None, szakasz_id=sid) if sid else None
+            ses = st["session"]
+            mind = self.archiv.legjobb_nyom(ses.get("track"), st["me"].get("carName"))
+            if sz_leg and mind and mind.get("szakasz_id") != sid and hossz:
+                el = coach.kor_elemzes(sz_leg["minta"], mind["minta"], hossz)
+                ki["szakasz_legjobb_vs_minden_idok_legjobb"] = {
+                    "most": sz_leg["ido"], "minden_idok": mind["ido"], "mikor": mind["datum"],
+                    "kanyarok": [{"kanyar": e["kanyar"], "ido_kul": e["ido_kul"], "fekpont_kul_m": e["fekpont_kul_m"], "min_seb_kul": e["min_seb_kul"],
+                                  "gaz_kul_m": e["gaz_kul_m"], "kijarat_kul": e["kijarat_kul"], "ok": coach.ok_szoveg(e, "hu", 3)} for e in el]}
+            if sid and hossz:
+                ny = self.archiv.szakasz_nyomai(sid, 6)
+                if len(ny) >= 3:
+                    ki["egyenletesseg_utolso_korok"] = coach.egyenletesseg(ny, hossz, sz_leg["minta"] if sz_leg else None)
+        except Exception as h:
+            ki["hiba"] = str(h)
+        return ki or "még nincs elég teljes kör a kanyarelemzéshez"
 
     def _setup_figyel(self, setup):
         """Menet közben figyeli a beállítás-változtatásokat (TC, ABS, fékerő-elosztás menet közben is, a többi a boxban),
@@ -649,6 +749,11 @@ class Mernok:
         }
         try:
             o["archivum_ezen_a_palyan"] = self.archiv.osszefoglalo(st["session"].get("track"), me.get("carName")) or "még nincs korábbi adat"
+            ce = getattr(self, "coach_eredmeny", None)
+            if ce:
+                o["coach_utolso_kor"] = {"kor": ce["kor"], "ido": ce["ido"], "ref_ido": ce["ref_ido"], "ref": ce["ref"],
+                                         "legtobb_veszteseg": [{"kanyar": e["kanyar"], "nev": e["nev"], "ido_kul": e["ido_kul"], "ok": e["ok_hu"]}
+                                                               for e in sorted(ce["kanyarok"], key=lambda e: -e["ido_kul"])[:3]]}
             o["beallitasok_osszevetese_ezen_a_palyan"] = [
                 {k: v for k, v in e.items() if k != "valtozas"} for e in
                 self.archiv.setup_osszevetes(st["session"].get("track"), me.get("carName"), 8 if reszletes else 4)] or "még nincs adat"
@@ -662,6 +767,7 @@ class Mernok:
             o["mech"] = me.get("mech")
             o["setup"] = setup_kivonat(st.get("garageRest"))
             o["korabbi_alkalmak_ezen_a_palyan"] = self.naplo.elozmenyek(st["session"].get("track"), me.get("carName")) or "még nincs korábbi mentett alkalom"
+            o["coach"] = self._coach_adat(st)
         return o
 
     @staticmethod
@@ -807,6 +913,9 @@ class Mernok:
                           json.dumps(self._osszefoglalo(st, me_car, reszletes=True), ensure_ascii=False) +
                           "\n\nFelépítés: 1) Összegzés 2) A 3 legnagyobb időveszteség helye (méter a körben) okkal és konkrét "
                           "technikai tanáccsal, a 'kor_osszevetes_50m' alapján [d, seb_most, seb_legjobb, gaz_most, gaz_legjobb, fek_most, fek_legjobb] "
+                          "2b) Vezetési stílus (coach): a 'coach' adatai alapján kanyaronként (kanyarszám vagy név), méterre és km/h-ra pontosan: "
+                          "hol fékezel túl korán vagy túlfékezel, hol viszel kevés sebességet az apexbe, hol adsz későn gázt, hol gurulsz, "
+                          "és hol nem egyenletes a fékpontod körről körre; a minden idők legjobb körödhöz képest is "
                           "3) Gumik, fékek, hőmérsékletek értékelése 4) Max. 3 setup-javaslat prioritással, indoklással; nézd meg a "
                           "'beallitasok_osszevetese_ezen_a_palyan' adatait is: melyik változtatás után lett jobb vagy rosszabb a medián köridő "
                           "(vedd figyelembe az eltérő pálya-hőmérsékletet és üzemanyagot), és erre építs "

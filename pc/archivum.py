@@ -40,6 +40,11 @@ def _r(x, n=2):
         return None
 
 
+def _teljes(m, ido):
+    """Teljes kör nyoma: a kör elejétől (első minta 3 mp-en belül) a végéig (utolsó minta ≈ köridő)."""
+    return bool(m) and len(m) >= 30 and (m[0].get("t") or 0) < 3.0 and abs((m[-1].get("t") or 0) - (ido or 0)) < 1.5
+
+
 class Archivum:
     def __init__(self, adatmappa):
         self.mappa = os.path.join(adatmappa, "archivum")
@@ -55,6 +60,7 @@ class Archivum:
         self.akt_kulcs = None
         self.nyom_forras = None      # függvény: a legutóbb befejezett kör nyoma {"ts", "minta"} (a Feldolgozótól)
         self._utolso_nyom_ts = 0.0
+        self.utolso_nyom = None      # a legutóbb elmentett kör nyoma (a coachnak)
 
     # ------------------------------------------------------------------ írás
     def szakasz(self, palya, szakasz, auto, csapat="", rajtszam="", osztaly=""):
@@ -151,6 +157,7 @@ class Archivum:
             if rec and illik and rec.get("ts", 0) > self._utolso_nyom_ts and time.time() - rec["ts"] < 120 and rec.get("minta"):
                 self._utolso_nyom_ts = rec["ts"]
                 self.nyom(k["kor"], rec["minta"], sid)
+                self.utolso_nyom = {"szakasz": sid, "kor": k["kor"], "ido": ido, "minta": rec["minta"], "box": bool(k.get("box"))}
         return sid
 
     def nyom(self, kor, minta, sid=None):
@@ -361,6 +368,44 @@ class Archivum:
         if len(a2) < min_kor or len(b2) < min_kor:
             return None
         return round(median(a2) - median(b2), 3)
+
+    def legjobb_nyom(self, palya, auto="", szakasz_id=None, kiveve=None):
+        """A legjobb érvényes, teljes nyommal mentett kör: a megadott szakaszból, vagy (szakasz_id nélkül) a pályán
+        valaha futott legjobb. kiveve: (szakasz, kör), amit ki kell hagyni. → {"minta", "ido", "datum", "szakasz", "kor"} vagy None."""
+        felt, par = ["k.ervenyes=1", "k.box=0", "k.ido>0"], []
+        if szakasz_id:
+            felt.append("k.szakasz_id=?")
+            par.append(szakasz_id)
+        else:
+            felt.append("s.palya=?")
+            par.append(palya)
+            if auto:
+                felt.append("s.auto=?")
+                par.append(auto)
+        with self.lock:
+            sorok = self.db.execute(f"""SELECT k.szakasz_id, k.kor, k.ido, s.datum, s.szakasz FROM korok k JOIN szakaszok s ON s.id=k.szakasz_id
+                                       WHERE {' AND '.join(felt)} ORDER BY k.ido LIMIT 12""", par).fetchall()
+        for r in sorok:
+            if kiveve and (r["szakasz_id"], r["kor"]) == tuple(kiveve):
+                continue
+            m = self.nyom_olvas(r["szakasz_id"], r["kor"])
+            if _teljes(m, r["ido"]):
+                return {"minta": m, "ido": r["ido"], "datum": r["datum"], "szakasz": r["szakasz"], "kor": r["kor"], "szakasz_id": r["szakasz_id"]}
+        return None
+
+    def szakasz_nyomai(self, sid, db=6):
+        """A szakasz utolsó tiszta, teljes köreinek nyomai (a vezetés egyenletességéhez)."""
+        with self.lock:
+            sorok = self.db.execute("""SELECT kor, ido FROM korok WHERE szakasz_id=? AND ervenyes=1 AND box=0 AND ido>0
+                                       ORDER BY kor DESC LIMIT ?""", (sid, db * 2)).fetchall()
+        ki = []
+        for r in sorok:
+            m = self.nyom_olvas(sid, r["kor"])
+            if _teljes(m, r["ido"]):
+                ki.append(m)
+            if len(ki) >= db:
+                break
+        return ki
 
     def zar(self):
         with self.lock:
