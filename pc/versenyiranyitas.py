@@ -1,0 +1,191 @@
+"""A játék versenyirányítójának (Race Director / Race Control) üzenetei magyarul, a versenymérnök szavaival.
+
+A kulcsok PONTOSAN a játék saját szövegei (Le Mans Ultimate, Support/Languages/*.dic – V1.5), a valóságban
+is így megy: a versenyirányítás írásban dönt, a pilótának a mérnöke mondja el rádión.
+A {} helyekre a játék számot / okot tesz; ezeket mi is kitöltjük."""
+import re
+
+# a büntetés okai (a játék „{}” helyére ezek kerülnek)
+OKOK = {
+    "exceeding track limits": "pályaelhagyásért",
+    "a race start violation": "szabálytalan rajtért",
+    "pit lane speeding": "gyorshajtásért a boxutcában",
+    "overtaking a car off track": "pályán kívüli előzésért",
+    "contact with another driver": "ütközésért egy másik autóval",
+    "rejoining the circuit unsafely": "veszélyes visszatérésért a pályára",
+    "exceeding the virtual energy level": "a virtuális energia túllépéséért",
+    "ignoring yellow flags": "a sárga zászló figyelmen kívül hagyásáért",
+    "ignoring blue flags": "a kék zászló figyelmen kívül hagyásáért",
+    "a safety car procedure violation": "a biztonsági autós eljárás megsértéséért",
+    "unsafe driving": "veszélyes vezetésért",
+    "an unsafe pit release": "veszélyes boxkiengedésért",
+    "all drivers didn't reach drive time requirement": "mert nem minden pilóta teljesítette a minimális vezetési időt",
+    "misbehaving in pitlane": "szabálytalanságért a boxutcában",
+    "a race director decision": "a versenyigazgató döntése alapján",
+    "failing to serve a penalty": "mert nem töltöttünk le egy büntetést",
+    "exceeding the lap limit": "a körlimit túllépéséért",
+    "speeding in pitlane": "gyorshajtásért a boxutcában",
+}
+
+
+def _ok(s):
+    s = (s or "").strip().rstrip(".")
+    return OKOK.get(s.lower(), s)
+
+
+# (minta, magyar mondat) – a minta a játék szövege; {} → csoport. Sorrend: a pontosabb előbb.
+_SABLONOK = [
+    ("{}s stop/go penalty for {} - stop in your pitbox to serve",
+     lambda a, b: f"{a} másodperces stop-and-go büntetést kaptunk {_ok(b)}. A saját boxhelyünkön kell letölteni."),
+    ("{} second time penalty for {}", lambda a, b: f"{a} másodperces időbüntetést kaptunk {_ok(b)}."),
+    ("Drive-through penalty for {}", lambda a: f"Áthajtásos büntetést kaptunk {_ok(a)}. Hajts át a boxutcán."),
+    ("Disqualified - {}", lambda a: f"Kizártak minket {_ok(a)}. Sajnálom."),
+    ("Car {} has {} penalty removed by live steward", lambda a, b: f"A sportfelügyelő törölte a(z) {a}-es autó {b} büntetését."),
+    ("Car {} has {}{} penalty mass applied", lambda a, b, c: f"A(z) {a}-es autó {b}{c} súlybüntetést kapott."),
+    ("Car {}. 1 Lap Also Deducted", lambda a: f"A(z) {a}-es autótól egy kört is levontak."),
+    ("Car {}. {} Laps Also Deducted", lambda a, b: f"A(z) {a}-es autótól {b} kört is levontak."),
+    ("TURN ON YOUR HEADLIGHTS NOW: {}", lambda a: "Kapcsold fel a fényszórót most!"),
+    ("Turn on your headlights: {}", lambda a: "Kapcsold fel a fényszórót."),
+    ("Turn off speed limiter: {}", lambda a: "Kapcsold ki a sebességkorlátozót."),
+    ("Press {} To Skip Formation Lap", lambda a: "A felvezető kör kihagyható."),
+    ("Time Remaining: {}:{}:{}", None),          # csak kijelzés, nem mondjuk
+]
+
+# pontos egyezések (kis-nagybetűtől és záró írásjeltől függetlenül)
+PONTOS = {
+    "blue flag - stay predictable": "Kék zászló. Maradj kiszámítható, engedd el.",
+    "caution - slippery conditions": "Vigyázat, csúszós a pálya.",
+    "chequered flag - race over": "Kockás zászló, vége a futamnak.",
+    "track limits - lap deleted": "Pályaelhagyás, ezt a kört törölték.",
+    "be careful when rejoining the circuit": "Óvatosan térj vissza a pályára.",
+    "track is now wet": "A pálya most már vizes.",
+    "excessive flashing of headlights is not permitted": "Ne villogtass ennyit, nem megengedett.",
+    "last lap": "Utolsó kör.",
+    "leader has entered the last lap": "Az éllovas megkezdte az utolsó kört.",
+    "minimum drive time achieved": "Megvan a minimális vezetési idő.",
+    "pit lane closed during formation lap. you must drive through the pit lane": "A felvezető körben zárva a boxutca, át kell hajtanod rajta.",
+    "pitlane open": "Nyitva a boxutca.",
+    "pits open": "Nyitva a boxutca.",
+    "pits closed": "Zárva a boxutca.",
+    "pits open to lead lap vehicles": "A boxutca nyitva a vezető körben lévő autóknak.",
+    "you must drive through the pit lane and wait for the green light at the pit exit.": "Hajts át a boxutcán, és a kijáratnál várd meg a zöld lámpát.",
+    "you must drive through the pit lane": "Át kell hajtanod a boxutcán.",
+    "wait at pit exit": "Várj a boxkijáratnál.",
+    "slow down": "Lassíts!",
+    "failed to drive formation lap": "Nem teljesítetted a felvezető kört.",
+    "passed the lap line out of formation": "Formációból kilépve haladtál át a célvonalon.",
+    "pitlane misbehaviour": "Szabálytalanság a boxutcában.",
+    "penalty applied": "Büntetést kaptunk.",
+    "wrong way": "Rossz irányba mész! Fordulj meg biztonságosan!",
+    "speeding in pitlane": "Gyorshajtás a boxutcában!",
+    "enter pits this lap to serve penalty": "Ebben a körben gyere be a boxba, és töltsd le a büntetést.",
+    "enter pits to avoid exceeding lap allowance": "Gyere be a boxba, különben túlléped a megengedett körszámot.",
+    "one lap to serve drive-thru penalty": "Egy köröd maradt az áthajtásos büntetés letöltésére.",
+    "one lap to serve stop/go penalty": "Egy köröd maradt a stop-and-go büntetés letöltésére.",
+    "ignored stop/go penalty": "Nem töltötted le a stop-and-go büntetést.",
+    "ignored blue flags": "Figyelmen kívül hagytad a kék zászlót.",
+    "entered closed pitlane (cannot make pitstop)": "Zárt boxutcába hajtottál, most nem tudunk kerékcserét csinálni.",
+    "entering pits under red": "Piros zászló alatt hajtottál a boxba.",
+    "exiting pits under red": "Piros zászló alatt hajtottál ki a boxból.",
+    "pitted on closed pitlane": "Zárt boxutcában álltál meg.",
+    "full-course yellow": "Teljes pályás sárga. Lassíts a megengedett tempóra!",
+    "full-course yellow: green flag next time around": "Teljes pályás sárga: a következő körben zöld.",
+    "green flag!": "Zöld zászló, mehetsz!",
+    "red flag detected": "Piros zászló! Lassan a boxba.",
+    "safety car": "Biztonsági autó a pályán.",
+    "the safety car": "Biztonsági autó a pályán.",
+    "lapped field under yellow": "Sárga alatt lekörözted a mezőnyt.",
+    "illegally passed before green": "Szabálytalan előzés a zöld zászló előtt.",
+    "illegally passed before pit entrance": "Szabálytalan előzés a boxbejárat előtt.",
+    "illegally passed before start/finish": "Szabálytalan előzés a célvonal előtt.",
+    "illegally passed before finish": "Szabálytalan előzés a cél előtt.",
+    "illegal pass": "Szabálytalan előzés.",
+    "warning: accelerating too early": "Figyelmeztetés: túl korán gyorsítottál.",
+    "warning: driving too slow under yellow": "Figyelmeztetés: túl lassan mész a sárga alatt.",
+    "warning: driving too slow": "Figyelmeztetés: túl lassan mész.",
+    "warning: you are ahead of the car you should be following": "Figyelmeztetés: előrébb vagy annál az autónál, amelyet követned kellene.",
+    "driving too slow": "Túl lassan mész.",
+    "driving too slow: moved to end of line": "Túl lassú voltál, a sor végére kerültél.",
+    "driving in dark without headlights": "Sötétben mész fényszóró nélkül, kapcsold fel!",
+    "headlights are now required": "Mostantól kötelező a fényszóró.",
+    "turn on headlights": "Kapcsold fel a fényszórót.",
+    "crew is ready for pitstop": "A szerelők készen állnak a kiállásra.",
+    "pitstop requested": "Kiállás kérve.",
+    "pitstop unrequested": "Kiállás lemondva.",
+    "cannot request pitstop before race start": "A rajt előtt nem lehet kiállást kérni.",
+    "pit this lap": "Ebben a körben gyere be a boxba.",
+    "return to pits": "Gyere vissza a boxba.",
+    "drive back to the pits safely.": "Gyere vissza biztonságosan a boxba.",
+    "return to the pits at reduced speed.": "Csökkentett tempóval gyere vissza a boxba.",
+    "we're done, bring it back to the pits now please.": "Végeztünk, hozd vissza a boxba.",
+    "ok, cooldown lap. into the pits at the end please.": "Levezető kör, a végén gyere be a boxba.",
+    "slow lap in and box to finish please.": "Lassú kör, aztán be a boxba.",
+    "back to the pits to celebrate!": "Gyere vissza a boxba ünnepelni!",
+    "slow lap back to the pits, enjoy the moment!": "Lassú kör vissza a boxba, élvezd ki!",
+    "well, that's the checkered flag. let's look forward to the next one.": "Kockás zászló. Irány a következő!",
+    "not quite the win, but a great drive and a deserved podium!": "Nem lett meg a győzelem, de remek volt, megérdemelt dobogó!",
+    "we think it's time to consider wet tires": "Szerintünk ideje esőgumira váltani.",
+    "shift down to 1st gear to keep speed limiter engaged correctly": "Válts egyesbe, hogy rendesen működjön a sebességkorlátozó.",
+    "your speed limiter is on but you haven't assigned a control to turn it off": "Be van kapcsolva a sebességkorlátozó, de nincs gomb a kikapcsolásához.",
+    "pitlane speed limiter is not available on this vehicle": "Ebben az autóban nincs boxutcai sebességkorlátozó.",
+    "anti-stall activated.": "Bekapcsolt a lefulladásgátló, nyomd be a kuplungot.",
+    "select neutral or disengage clutch to start engine": "Tedd üresbe, vagy nyomd a kuplungot az indításhoz.",
+    "penalty passed along with driver swap": "A büntetés a pilótacsere után is érvényes.",
+    "disqualified": "Kizártak minket.",
+    "begin formation lap": "Kezdődik a felvezető kör.",
+    "formation lap": "Felvezető kör.",
+    "leaving pits": "Elhagyod a boxot.",
+    "slowing to pit": "Lassítás a boxhoz.",
+    "has rejoined the race": "Visszatért a versenybe.",
+    "speed limiter: on": "Sebességkorlátozó bekapcsolva.",
+    "speed limiter: off": "Sebességkorlátozó kikapcsolva.",
+}
+
+# előtag + szöveg (pl. "Stop/Go Penalty: Speeding In Pitlane", "Blue Flag Warning: ...")
+ELOTAGOK = {
+    "stop/go penalty:": "Stop-and-go büntetést kaptunk",
+    "drive-thru penalty:": "Áthajtásos büntetést kaptunk",
+    "time penalty:": "Időbüntetést kaptunk",
+    "longest line penalty:": "Hosszú út büntetést kaptunk",
+    "disqualified:": "Kizártak minket",
+    "blue flag warning:": "Kék zászló figyelmeztetés",
+    "warning:": "Figyelmeztetés",
+    "penalty in": "Büntetés",
+}
+
+# zaj: a játék kezelőfelületének üzenetei, amelyeket a mérnök nem mond be
+CSENDES = re.compile(r"^(pit ready|pit requested|autopit active|pitstop:?|pit speed limit:|pit timer:|time remaining|speed limiter:$|"
+                     r"press clutch to deactivate|syncing|waiting for server|vote|\*\*\*|game information)", re.I)
+
+
+def _sablon_regex(minta):
+    r = re.escape(minta).replace(r"\{\}", "(.+?)")
+    return re.compile("^" + r + r"\.?$", re.I)
+
+
+_SABLON_RE = [(_sablon_regex(m), f) for m, f in _SABLONOK]
+
+
+def mernok_mondat(eredeti):
+    """A játék üzenete → (mit mondjon a mérnök magyarul, egyezett-e a játék szövegkészletével).
+    None, ha nem kell bemondani (kezelőfelületi zaj)."""
+    t = " ".join(str(eredeti).split()).strip()
+    if not t or CSENDES.search(t):
+        return None, True
+    kulcs = t.lower().rstrip("!. ")
+    for k, v in PONTOS.items():
+        if kulcs == k.rstrip("!. "):
+            return v, True
+    for rx, f in _SABLON_RE:
+        m = rx.match(t)
+        if m:
+            return (f(*m.groups()) if f else None), True
+    for e, v in ELOTAGOK.items():
+        if t.lower().startswith(e):
+            maradek = t[len(e):].strip()
+            ok = _ok(maradek)
+            if ok == maradek:   # ismert ok szövege a PONTOS listából (pl. "Speeding In Pitlane")
+                pm = PONTOS.get(maradek.lower().rstrip("!. "))
+                ok = pm.rstrip(".!") if pm else maradek
+            return (f"{v}: {ok}." if ok else f"{v}."), True
+    return None, False

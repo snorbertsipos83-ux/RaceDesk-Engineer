@@ -41,7 +41,7 @@ class Hang:
 
     def hang_id(self, szerep="mernok"):
         """A mérnök és a spotter külön hangot kaphat; ha a spotteré nincs megadva, a mérnökét használja."""
-        v = (self.beall.get("elevenlabs_hang_spotter") or "").strip() if szerep == "spotter" else ""
+        v = ""   # mint a valóságban (F1, WEC): minden a versenymérnök hangján szól, külön spotter-hang nincs
         v = v or (self.beall.get("elevenlabs_hang") or "").strip()
         if not v and self.hangok:
             v = self.hangok[0]["id"]

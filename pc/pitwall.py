@@ -33,12 +33,13 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from kormany_radio import KormanyRadio
 from rf2_structs import rF2Extended, rF2MappedBufferVersionBlock, rF2Scoring, rF2Telemetry
 from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "3.5"
+VERZIO = "3.6"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -131,6 +132,23 @@ class MegosztottMemoria:
             if cim:
                 self.nezetek[nev] = (cim, tipus)
         return all(n in self.nezetek for n in PUFFEREK)
+
+    # Az LMU saját megosztott memóriája ("LMU_Data", plugin nélkül): ebben van a játék eseménynaplója
+    # (results stream: büntetések, incidensek…). Eltolások a játék SharedMemoryInterface.hpp-jából (V1.5).
+    LMU_MERET, LMU_STREAM_HOSSZ, LMU_STREAM = 324824, 2184, 62928
+
+    def lmu_stream(self):
+        if not getattr(self, "lmu_cim", None):
+            h = self.Open(self.FILE_MAP_READ, False, "LMU_Data")
+            if not h:
+                return None
+            self.lmu_cim = self.Map(h, self.FILE_MAP_READ, 0, 0, self.LMU_MERET)
+            if not self.lmu_cim:
+                return None
+        n = ctypes.c_uint64.from_address(self.lmu_cim + self.LMU_STREAM_HOSSZ).value
+        if not 0 < n <= 65536:
+            return ""
+        return ctypes.string_at(self.lmu_cim + self.LMU_STREAM, n).split(b"\x00", 1)[0].decode("utf-8", "replace")
 
     def olvas(self, nev):
         if nev not in self.nezetek:
@@ -386,6 +404,8 @@ class Feldolgozo:
     def __init__(self, beall):
         self.beall = beall
         self.kor_minta = []          # aktuális kör mintái
+        self.utolso_stream = None    # az LMU eseménynaplójának utolsó olvasott állapota
+        self.stream = None
         self.ext_ticks = {}          # a játéküzenetek utolsó frissítési ideje (Extended puffer)
         self.ext = None
         self.kor_archiv = []         # az eddigi körök mintái (Telemetria fül: bármelyik kör, bármelyik referencia)
@@ -519,6 +539,21 @@ class Feldolgozo:
             if szov and szov not in uj:
                 uj.append(szov)
         return uj
+
+    def stream_sorok(self, szoveg_):
+        """Az LMU eseménynaplójának új sorai (a játék csak az utolsó frissítés óta eltelt részt adja)."""
+        if not szoveg_ or szoveg_ == self.utolso_stream:
+            self.utolso_stream = szoveg_ if szoveg_ else self.utolso_stream
+            return []
+        self.utolso_stream = szoveg_
+        ki = []
+        for sor in szoveg_.splitlines():
+            nyers = sor.strip()
+            szov = re.sub(r"<[^>]*>", " ", nyers)          # XML-címkék nélkül
+            szov = " ".join(szov.split())
+            if szov:
+                ki.append({"nyers": nyers[:400], "szoveg": szov[:300]})
+        return ki[-20:]
 
     def rest_csapat(self, vid, nev, jarmu):
         """Csapatnév: a REST állásból (egyedi csapatnál a játékban megadott név), különben a járműnévből."""
@@ -707,7 +742,8 @@ class Feldolgozo:
             "me": en or None,
             "_extra": {"phase": si.mGamePhase, "sectorFlags": [int(si.mSectorFlag[i]) for i in range(3)],
                        "blue": bool(jv.mFlag == 6), "session": si.mSession, "spot": self.spotter_adat(tel, t, sc, n, jv),
-                       "mySector": {1: 1, 2: 2, 0: 3}.get(int(jv.mSector), 0), "gameMsgs": self.jatek_uzenetek(self.ext)},
+                       "mySector": {1: 1, 2: 2, 0: 3}.get(int(jv.mSector), 0), "gameMsgs": self.jatek_uzenetek(self.ext),
+                       "streamMsgs": self.stream_sorok(self.stream)},
         }
         kesz = False
         if not self.palya and len(self.racs) >= 0.6 * nracs:
@@ -1086,6 +1122,16 @@ class Kezelo(BaseHTTPRequestHandler):
             adat = json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n else {}
         except ValueError:
             adat = {}
+        if ut == "/radio/tanit" and self._helyi() and RADIO is not None:
+            # a következő megnyomott kormánygomb lesz a rádiógomb (15 mp-ig vár)
+            if RADIO.joy is None:
+                return self._kuld(200, "application/json", json.dumps({"ok": False, "err": RADIO.hiba}, ensure_ascii=False).encode())
+            RADIO.tanit()
+            return self._kuld(200, "application/json", b'{"ok":true}')
+        if ut == "/radio/torol" and self._helyi() and RADIO is not None:
+            RADIO.beall.pop("radio_gomb", None)
+            beallitas_ment(RADIO.beall)
+            return self._kuld(200, "application/json", b'{"ok":true}')
         if ut == "/mernok/uzenet":
             # írásos üzenet a mérnöknek (bármelyik eszközről)
             szoveg_ = str(adat.get("szoveg", "")).strip()[:500]
@@ -1155,6 +1201,7 @@ class Kezelo(BaseHTTPRequestHandler):
             if self._helyi() and "elevenlabs_hang_spotter" in adat:
                 b["elevenlabs_hang_spotter"] = str(adat["elevenlabs_hang_spotter"]).strip()
                 threading.Thread(target=hang_elokeszit, daemon=True).start()
+
             if self._helyi() and ("elevenlabs_api_kulcs" in adat or "elevenlabs_hang" in adat):
                 if "elevenlabs_api_kulcs" in adat:
                     b["elevenlabs_api_kulcs"] = str(adat["elevenlabs_api_kulcs"]).strip()
@@ -1225,6 +1272,7 @@ def helyi_ipk():
 MERNOK = None
 HANG = None
 MUHOLD = None
+RADIO = None       # kormány rádiógomb (KormanyRadio)
 FD = None          # a futó Feldolgozo (a legjobb kör mentéséhez)
 
 
@@ -1260,6 +1308,10 @@ def fo_ciklus(mem, fd, hz):
             tel = mem.olvas("telemetria")
             fd.ext = mem.olvas("kiegeszito")
             try:
+                fd.stream = mem.lmu_stream() if hasattr(mem, "lmu_stream") else None
+            except (OSError, ValueError):
+                fd.stream = None
+            try:
                 kuld = (i % max(1, hz // 2) == 0)
                 uzenet = fd.feldolgoz(sc, tel, kuld) if sc is not None else {"waiting": "Nincs futamadat."}
                 extra = uzenet.pop("_extra", None)
@@ -1277,6 +1329,8 @@ def fo_ciklus(mem, fd, hz):
                     uzenet["ver"] = VERZIO
                     if HANG is not None:
                         uzenet["engineer"].update(HANG.allapot())
+                    if RADIO is not None:
+                        uzenet["engineer"]["kormany"] = RADIO.allapot()
                 uzenet["hr"] = pulzus_allapot()
                 if "waiting" not in uzenet and kuld:
                     teljes = json.dumps(uzenet, separators=(",", ":"))
@@ -1313,7 +1367,7 @@ def main():
         mem = MegosztottMemoria()
     else:
         raise SystemExit("A játék adatai csak Windowson érhetők el. Kipróbáláshoz: --demo")
-    global FD
+    global FD, RADIO
     fd = FD = Feldolgozo(beall)
     global MERNOK
     MERNOK = Mernok(beall, adatmappa())
@@ -1321,6 +1375,18 @@ def main():
     HANG = Hang(beall, adatmappa())
     global MUHOLD
     MUHOLD = Muhold(adatmappa())
+    def radio_kuld(wav):
+        nyelv = MERNOK.nyelv if MERNOK is not None else "hu"
+        szov = HANG.atir(wav, "audio/wav", nyelv)
+        if szov and MERNOK is not None:
+            MERNOK.pilota_uzenet(szov, "radio")
+        return szov
+
+    RADIO = KormanyRadio(beall, lambda: beallitas_ment(beall), radio_kuld)
+    if os.name == "nt":
+        RADIO.indit()
+    else:
+        RADIO.hiba = "a kormánygomb csak Windowson érhető el"
     threading.Thread(target=hang_elokeszit, daemon=True).start()
     if not args.demo:
         threading.Thread(target=rest_szal, args=(fd,), daemon=True).start()

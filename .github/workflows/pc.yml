@@ -37,9 +37,18 @@ jobs:
       - name: EXE készítése
         working-directory: pc
         run: |
-          pip install pyinstaller
-          pyinstaller --onefile --name RaceDesk-Engineer --add-data "web;web" --icon NONE pitwall.py
+          pip install pyinstaller sounddevice
+          pyinstaller --onefile --name RaceDesk-Engineer --add-data "web;web" --hidden-import sounddevice --collect-data _sounddevice_data --icon NONE pitwall.py
           copy dist\RaceDesk-Engineer.exe ..\RaceDesk-Engineer.exe
+      - name: EXE próba (mikrofon-modul benne van?)
+        shell: pwsh
+        run: |
+          $p = Start-Process -PassThru -FilePath .\RaceDesk-Engineer.exe -ArgumentList "--demo","--port","8798"
+          Start-Sleep -Seconds 10
+          $j = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8798/allapot.json).Content | ConvertFrom-Json
+          Stop-Process -Id $p.Id
+          Write-Host "kormany:" ($j.engineer.kormany | ConvertTo-Json -Compress)
+          if (-not $j.engineer.kormany.mikrofon) { throw "a mikrofon-modul hiányzik az exe-ből" }
       - uses: actions/upload-artifact@v4
         with:
           name: RaceDesk-Engineer-PC

@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 
 from naplo import Naplo
+from versenyiranyitas import mernok_mondat
 
 API_URL = "https://api.anthropic.com/v1/messages"
 OSZTALY_RANG = {"HY": 0, "P2": 1, "P3": 2, "GTE": 3, "GT3": 4}
@@ -195,7 +196,7 @@ class Mernok:
         return Ketnyelvu(hu if self.nyelv == "hu" else en, hu, en)
 
     # ---------------- rádió ----------------
-    def mond(self, text, kind="info", kulcs=None, szunet=0.0):
+    def mond(self, text, kind="info", kulcs=None, szunet=0.0, rc=None):
         most = time.time()
         if kulcs:
             if most - self.utoljara.get(kulcs, 0) < szunet:
@@ -204,6 +205,8 @@ class Mernok:
         uz = {"id": self.kov_id, "t": most, "text": str(text), "kind": kind, "lang": self.nyelv}
         if isinstance(text, Ketnyelvu):
             uz["hu"], uz["en"] = text.hu, text.en
+        if rc:
+            uz["rc"] = rc                      # a versenyirányítás eredeti, hivatalos szövege (képernyőre)
         self.uzenetek.append(uz)
         self.kov_id += 1
         self.uzenetek = self.uzenetek[-60:]
@@ -254,6 +257,20 @@ class Mernok:
             # --- a játék saját üzenetei (büntetés, szembeforgalom, boxutca…) ---
             for t in extra.get("gameMsgs") or []:
                 self._jatek_uzenet(t)
+            # az LMU eseménynaplója: mindent naplózunk, de csak a versenyirányítás ismert szövegeit mondjuk be
+            for esem in extra.get("streamMsgs") or []:
+                self._nyers_naplo("stream", esem["nyers"])
+                # az eseménynapló az egész mezőnyről szól: csak a rád vonatkozó sort mondjuk be (a neved vagy a rajtszámod szerepel benne)
+                sajat_nev = (me_car.get("name") or "").strip()
+                szam = str(me_car.get("num") or "").strip()
+                rolam = (sajat_nev and sajat_nev.lower() in esem["nyers"].lower()) or (szam and re.search(r"(#|car\s*)" + re.escape(szam) + r"\b", esem["nyers"], re.I))
+                if not rolam:
+                    continue
+                szoveg_ = esem["szoveg"].replace(sajat_nev, "").strip(" :-,") if sajat_nev else esem["szoveg"]
+                szoveg_ = re.sub(r"^(\(\d+\)\s*)?(has\s+)?(received|been given|been issued|was given|given|got|gets|receives)\s+(an?\s+)?", "", szoveg_, flags=re.I)
+                hu, ismert = mernok_mondat(szoveg_)
+                if ismert and hu:
+                    self.mond(Ketnyelvu(hu if self.nyelv == "hu" else szoveg_, hu, szoveg_), "rc", "g:" + szoveg_.lower(), 20, rc=esem["szoveg"])
             # --- spotter ---
             self._spotter(extra.get("spot"))
             # --- sérülés ---
@@ -333,31 +350,32 @@ class Mernok:
                 self.mond(self.T("stopped_ahead" if seb < 1.5 else "slow_ahead", m=m, nev=c.get("name", "")), "flag", f"lassu{c['id']}", 25)
         self._autopoz = uj
 
-    # gyakori játéküzenetek magyarul (a többit az AI fordítja, vagy eredetiben mondjuk be)
-    JATEK_SZOTAR = [
-        (r"stop\s*/?\s*go( penalty)?", "Stop-and-go büntetés"), (r"drive[- ]?thr(u|ough)( penalty)?", "Áthajtásos büntetés"),
-        (r"speeding in (the )?pit ?lane|pit ?lane speeding|pit speeding", "gyorshajtás a boxutcában"),
-        (r"wrong way", "Rossz irányba mész! Szembeforgalom!"), (r"penalty served", "A büntetés letöltve."),
-        (r"time penalty", "időbüntetés"), (r"(\d+)\s*s(ec(ond)?s?)? penalty", r"\1 másodperces büntetés"),
-        (r"disqualified", "Kizártak."), (r"track limits?", "pályaelhagyás (track limits)"), (r"cutting( the)? track", "pályarövidítés"),
-        (r"pit ?lane (is )?closed|pits closed", "A boxutca zárva."), (r"pit ?lane (is )?open|pits open", "A boxutca nyitva."),
-        (r"blue flag", "kék zászló"), (r"black flag", "fekete zászló"), (r"warning", "figyelmeztetés"), (r"penalty", "büntetés"),
-        (r"unsafe (pit )?release", "veszélyes kiengedés a boxból"), (r"blocking", "blokkolás"), (r"collision", "ütközés"),
-        (r"pit ?lane", "boxutca"), (r"pit entry", "boxbejárat"), (r"pit exit", "boxkijárat"),
-    ]
-
-    def _jatek_uzenet(self, eredeti):
-        t = eredeti.strip()
+    def _jatek_uzenet(self, eredeti, forras="uzenet"):
+        """A versenyirányítás (Race Control) üzenete: a képernyőn az eredeti, hivatalos szöveg látszik,
+        a rádión a mérnök mondja el magyarul – ahogy a valóságban is."""
+        t = " ".join(str(eredeti).split()).strip()
         if not t or len(t) < 3:
             return
-        hu = t
-        for minta, csere in self.JATEK_SZOTAR:
-            hu = re.sub(minta, csere, hu, flags=re.I)
-        if hu == t and self.api_kulcs():
-            self.q.put(("forditas", t))          # ismeretlen üzenet: az AI fordítja le röviden
-            return
-        uz = Ketnyelvu(hu if self.nyelv == "hu" else t, hu if hu != t else self.T("game_msg", t=t).hu, t)
-        self.mond(uz, "game", "g:" + t.lower(), 20)
+        self._nyers_naplo(forras, t)
+        hu, ismert = mernok_mondat(t)
+        if ismert and not hu:
+            return                                   # kezelőfelületi zaj (pl. „PIT READY”)
+        if not ismert:
+            if self.api_kulcs():
+                self.q.put(("forditas", t))          # ismeretlen üzenet: az AI mondja el a mérnök szavaival
+                return
+            hu = self.T("game_msg", t=t).hu
+        self.mond(Ketnyelvu(hu if self.nyelv == "hu" else t, hu, t), "rc", "g:" + t.lower(), 20, rc=t)
+
+    def _nyers_naplo(self, forras, t):
+        """Minden nyers játéküzenet fájlba (RaceDesk_adatok/jatek_uzenetek.log) – így látjuk a pontos szövegeket."""
+        try:
+            ut = os.path.join(self.mappa, "jatek_uzenetek.log")
+            if not os.path.exists(ut) or os.path.getsize(ut) < 3_000_000:
+                with open(ut, "a", encoding="utf-8") as f:
+                    f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}\t{forras}\t{t}\n")
+        except OSError:
+            pass
 
     def _spotter(self, sp):
         """Helyi spotter (felhő nélkül): mellettem lévő autók, tiszta, három széles, pályaelhagyás, pörgés, lassú autó."""
@@ -674,10 +692,12 @@ class Mernok:
                     self.llm_allapot = "ok"
                 elif feladat == "forditas":
                     v = self._api(self.beall.get("mernok_modell_radio", "claude-haiku-5-5"),
-                                  ("Rövid játéküzenetek fordítása autóverseny-szimulátorhoz.", "Fordító vagy egy autóverseny-szimulátor mellett."),
-                                  "Fordítsd le magyarra ezt a játéküzenetet rövid, érthető rádióüzenetként. "
-                                  "Csak a fordítást írd, semmi mást:\n" + str(adat), 1000, folytatas=1).strip().strip('"')
-                    self.mond(Ketnyelvu(v if self.nyelv == "hu" else str(adat), v or str(adat), str(adat)), "game", "g:" + str(adat).lower(), 20)
+                                  ("A versenyirányítás (Race Control) üzeneteit a versenymérnök mondja el a pilótának.",
+                                   "Versenymérnök vagy. Egy mondatban, magyarul, rádióstílusban mondd el a pilótának."),
+                                  "A versenyirányítás ezt az üzenetet küldte (a játék angol szövege). Mondd el a pilótának magyarul, "
+                                  "legfeljebb egy-két rövid mondatban, a mértékegységet és a sorszámot betűvel. Csak a mondatot írd:\n" + str(adat),
+                                  1000, folytatas=1).strip().strip('"')
+                    self.mond(Ketnyelvu(v if self.nyelv == "hu" else str(adat), v or str(adat), str(adat)), "rc", "g:" + str(adat).lower(), 20, rc=str(adat))
                     self.llm_allapot = "ok"
                 elif feladat == "kerdes":
                     st = getattr(self, "utolso_allapot", None)
