@@ -10,8 +10,8 @@ android {
         applicationId 'hu.racedesk.engineer'
         minSdk 24
         targetSdk 34
-        versionCode 27
-        versionName '3.7'
+        versionCode 28
+        versionName '3.8'
     }
 
     // Az aláíró kulcs nincs a tárolóban: a fordító gép adja meg környezeti változókban.

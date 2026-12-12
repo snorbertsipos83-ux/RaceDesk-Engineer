@@ -27,6 +27,7 @@ import re
 import socket
 import struct
 import sys
+import subprocess
 import threading
 import time
 import urllib.parse
@@ -39,7 +40,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "3.7"
+VERZIO = "3.8"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -1348,6 +1349,33 @@ def fo_ciklus(mem, fd, hz):
         time.sleep(max(0.0, lepes - (time.time() - t0)))
 
 
+def webapp_ablak(port):
+    """Indításkor a boxfal saját ablakban nyílik meg (webapp: címsor és fülek nélkül) – Edge vagy Chrome
+    „--app” módjával; ha egyik sincs, az alapértelmezett böngészőben. Kikapcsolható: beallitasok.json → webapp_ablak: false."""
+    if os.name != "nt":
+        return
+    time.sleep(1.0)
+    url = f"http://localhost:{port}/"
+    if os.name == "nt":
+        pf = [os.environ.get(k, "") for k in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
+        jeloltek = [os.path.join(b, r"Microsoft\Edge\Application\msedge.exe") for b in pf if b] + \
+                   [os.path.join(b, r"Google\Chrome\Application\chrome.exe") for b in pf if b]
+        for exe in jeloltek:
+            if os.path.exists(exe):
+                try:
+                    profil = os.path.join(adatmappa(), "webapp_profil")   # külön profil: saját ablak, megjegyzi a méretet
+                    subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={profil}", "--start-maximized",
+                                      "--autoplay-policy=no-user-gesture-required", "--no-first-run"])
+                    return
+                except OSError:
+                    continue
+    try:
+        import webbrowser
+        webbrowser.open(url)
+    except Exception:
+        pass
+
+
 def main():
     for f in (sys.stdout, sys.stderr):  # magyar ékezetek bármilyen konzolon
         try:
@@ -1358,6 +1386,7 @@ def main():
     ap.add_argument("--demo", action="store_true", help="kitalált adatokkal, játék nélkül")
     ap.add_argument("--gyorsitas", type=float, default=1.0, help="demó: az idő gyorsítása (teszthez)")
     ap.add_argument("--port", type=int)
+    ap.add_argument("--nincs-ablak", action="store_true", help="ne nyissa meg a boxfalat webapp-ablakban")
     args = ap.parse_args()
     beall = beallitasok()
     port = args.port or int(beall.get("port", ALAP_PORT))
@@ -1405,6 +1434,8 @@ def main():
     print("  Kilépés: zárd be ezt az ablakot.")
     print("=" * 56)
     try:
+        if not args.nincs_ablak and beall.get("webapp_ablak", True):
+            threading.Thread(target=webapp_ablak, args=(port,), daemon=True).start()
         srv.serve_forever()
     except KeyboardInterrupt:
         pass

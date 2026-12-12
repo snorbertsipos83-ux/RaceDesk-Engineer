@@ -26,7 +26,7 @@ jobs:
         working-directory: pc
         shell: pwsh
         run: |
-          $p = Start-Process python -ArgumentList "pitwall.py --demo --port 8799" -PassThru -NoNewWindow
+          $p = Start-Process python -ArgumentList "pitwall.py --demo --nincs-ablak --port 8799" -PassThru -NoNewWindow
           Start-Sleep -Seconds 6
           $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/ping
           if (-not $r.Content.StartsWith("PITWALL")) { throw "ping hiba" }
@@ -43,7 +43,7 @@ jobs:
       - name: EXE próba (mikrofon-modul benne van?)
         shell: pwsh
         run: |
-          $p = Start-Process -PassThru -FilePath .\RaceDesk-Engineer.exe -ArgumentList "--demo","--port","8798"
+          $p = Start-Process -PassThru -FilePath .\RaceDesk-Engineer.exe -ArgumentList "--demo","--nincs-ablak","--port","8798"
           Start-Sleep -Seconds 10
           $j = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8798/allapot.json).Content | ConvertFrom-Json
           Stop-Process -Id $p.Id
