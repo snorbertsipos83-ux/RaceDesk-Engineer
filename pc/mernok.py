@@ -37,6 +37,11 @@ SZOVEG = {
         "dmg": "Kontakt! Sérülés: {hol}.",
         "sp_left": "Autó balról!", "sp_right": "Autó jobbról!", "sp_three": "Három széles, középen vagy!",
         "sp_clear_left": "Tiszta balra.", "sp_clear_right": "Tiszta jobbra.", "sp_clear": "Tiszta.",
+        "sector_yellow_here": "Sárga zászló a te szektorodban, {nevelo} {s}.-ban! Lassíts, ne előzz!",
+        "sector_yellow_ahead": "Sárga zászló előtted, {nevelo} {s}. szektorban.",
+        "slow_ahead": "Lassú autó előtted, kb. {m} méterre! ({nev})",
+        "stopped_ahead": "Álló autó előtted, kb. {m} méterre! ({nev})",
+        "game_msg": "A játék üzenete: {t}",
         "pilot_nokey": "Vettem az üzenetet, de AI-kulcs nélkül nem tudok rá válaszolni. A kulcsot a gépen, a Mérnök fülön add meg.",
         "pilot_err": "Vettem, de most nem érem el az AI-t, próbáld újra.",
         "sp_behind": "Autó szorosan mögötted.", "sp_off": "Lecsúsztál! Óvatosan vissza a pályára.",
@@ -68,6 +73,11 @@ SZOVEG = {
         "dmg": "Contact! Damage: {hol}.",
         "sp_left": "Car left!", "sp_right": "Car right!", "sp_three": "Three wide, you're in the middle!",
         "sp_clear_left": "Clear left.", "sp_clear_right": "Clear right.", "sp_clear": "Clear.",
+        "sector_yellow_here": "Yellow flag in your sector, sector {s}! Slow down, no overtaking!",
+        "sector_yellow_ahead": "Yellow flag ahead, in sector {s}.",
+        "slow_ahead": "Slow car ahead, about {m} metres! ({nev})",
+        "stopped_ahead": "Stopped car ahead, about {m} metres! ({nev})",
+        "game_msg": "Game message: {t}",
         "pilot_nokey": "Copy, but I can't answer without an AI key. Enter it on the PC, on the Engineer tab.",
         "pilot_err": "Copy, but I can't reach the AI right now, try again.",
         "sp_behind": "Car close behind.", "sp_off": "You're off! Rejoin carefully.",
@@ -238,11 +248,26 @@ class Mernok:
                 elif fazis == 8:
                     self.mond(self.T("chk", pos=me_car["pos"]), "flag", "chk", 60)
                     self.kiertekeles_kerese("leintes")
+            sajat = extra.get("mySector") or 0
+            kov = {1: 2, 2: 3, 3: 1}.get(sajat, 0)
             for i in range(3):
+                sz = szektor_nev(i)
+                # mint a játék saját mérnöke: csak ami rád tartozik (a te szektorod vagy a következő) szól hangosan,
+                # a pálya túlsó felén lévő sárga csak a naplóba kerül
                 if sz_flag[i] == 1 and e["sectorFlags"][i] != 1:
-                    self.mond(self.T("sector_yellow", s=szektor_nev(i)), "flag", f"y{i}", 3)
+                    if sz == sajat:
+                        self.mond(self.T("sector_yellow_here", s=sz), "flag", f"y{i}", 3)
+                    elif sz == kov:
+                        self.mond(self.T("sector_yellow_ahead", s=sz), "flag", f"y{i}", 3)
+                    else:
+                        self.mond(self.T("sector_yellow", s=sz), "log", f"y{i}", 3)
                 elif sz_flag[i] != 1 and e["sectorFlags"][i] == 1:
-                    self.mond(self.T("sector_clear", s=szektor_nev(i)), "flag", f"c{i}", 3)
+                    self.mond(self.T("sector_clear", s=sz), "flag" if sz in (sajat, kov) else "log", f"c{i}", 3)
+            # --- lassú / álló autó előtted (pontos távolsággal) ---
+            self._lassu_elottem(st, me_car)
+            # --- a játék saját üzenetei (büntetés, szembeforgalom, boxutca…) ---
+            for t in extra.get("gameMsgs") or []:
+                self._jatek_uzenet(t)
             # --- spotter ---
             self._spotter(extra.get("spot"))
             # --- sérülés ---
@@ -264,6 +289,54 @@ class Mernok:
             if st["session"]["name"] == "VERSENY" and me_car["pos"] != e["pos"]:
                 self.mond(self.T("pos", pos=me_car["pos"]), "pos", "pos", 8)
         self.elozo = {"phase": fazis, "sectorFlags": list(sz_flag), "me": dict(st["me"]), "pos": me_car["pos"]}
+
+    def _lassu_elottem(self, st, me_car):
+        """Lassú vagy álló autó a pályán előtted (nem a boxban), 1 km-en belül – a sebességet a megtett útból számoljuk."""
+        most = time.time()
+        L = st.get("trackLen") or 0
+        elozo = getattr(self, "_autopoz", {})
+        uj = {}
+        sajat_seb = (st["me"].get("speed") or 0) / 3.6
+        for c in st["cars"]:
+            uj[c["id"]] = (most, c.get("total", 0))
+            if c.get("me") or c.get("inPit") or L <= 0 or c["id"] not in elozo:
+                continue
+            t0, tot0 = elozo[c["id"]]
+            if most - t0 < 0.2:
+                uj[c["id"]] = (t0, tot0)
+                continue
+            seb = (c.get("total", 0) - tot0) / (most - t0)
+            elotte = (c["lapDist"] - me_car["lapDist"]) % L
+            if sajat_seb > 15 and 40 < elotte < 1000 and seb < 8:
+                m = int(round(elotte / 50.0) * 50) or 50
+                self.mond(self.T("stopped_ahead" if seb < 1.5 else "slow_ahead", m=m, nev=c.get("name", "")), "flag", f"lassu{c['id']}", 25)
+        self._autopoz = uj
+
+    # gyakori játéküzenetek magyarul (a többit az AI fordítja, vagy eredetiben mondjuk be)
+    JATEK_SZOTAR = [
+        (r"stop\s*/?\s*go( penalty)?", "Stop-and-go büntetés"), (r"drive[- ]?thr(u|ough)( penalty)?", "Áthajtásos büntetés"),
+        (r"speeding in (the )?pit ?lane|pit ?lane speeding|pit speeding", "gyorshajtás a boxutcában"),
+        (r"wrong way", "Rossz irányba mész! Szembeforgalom!"), (r"penalty served", "A büntetés letöltve."),
+        (r"time penalty", "időbüntetés"), (r"(\d+)\s*s(ec(ond)?s?)? penalty", r"\1 másodperces büntetés"),
+        (r"disqualified", "Kizártak."), (r"track limits?", "pályaelhagyás (track limits)"), (r"cutting( the)? track", "pályarövidítés"),
+        (r"pit ?lane (is )?closed|pits closed", "A boxutca zárva."), (r"pit ?lane (is )?open|pits open", "A boxutca nyitva."),
+        (r"blue flag", "kék zászló"), (r"black flag", "fekete zászló"), (r"warning", "figyelmeztetés"), (r"penalty", "büntetés"),
+        (r"unsafe (pit )?release", "veszélyes kiengedés a boxból"), (r"blocking", "blokkolás"), (r"collision", "ütközés"),
+        (r"pit ?lane", "boxutca"), (r"pit entry", "boxbejárat"), (r"pit exit", "boxkijárat"),
+    ]
+
+    def _jatek_uzenet(self, eredeti):
+        t = eredeti.strip()
+        if not t or len(t) < 3:
+            return
+        hu = t
+        for minta, csere in self.JATEK_SZOTAR:
+            hu = re.sub(minta, csere, hu, flags=re.I)
+        if hu == t and self.api_kulcs():
+            self.q.put(("forditas", t))          # ismeretlen üzenet: az AI fordítja le röviden
+            return
+        uz = Ketnyelvu(hu if self.nyelv == "hu" else t, hu if hu != t else self.T("game_msg", t=t).hu, t)
+        self.mond(uz, "game", "g:" + t.lower(), 20)
 
     def _spotter(self, sp):
         """Helyi spotter (felhő nélkül): mellettem lévő autók, tiszta, három széles, pályaelhagyás, pörgés, lassú autó."""
@@ -549,6 +622,13 @@ class Mernok:
                     v = v.strip().strip('"')
                     if v and v != "-" and len(v) > 2:
                         self.mond(v, "engineer")
+                    self.llm_allapot = "ok"
+                elif feladat == "forditas":
+                    v = self._api(self.beall.get("mernok_modell_radio", "claude-haiku-5-5"),
+                                  ("Rövid játéküzenetek fordítása autóverseny-szimulátorhoz.", "Fordító vagy egy autóverseny-szimulátor mellett."),
+                                  "Fordítsd le magyarra ezt a játéküzenetet rövid, érthető rádióüzenetként. "
+                                  "Csak a fordítást írd, semmi mást:\n" + str(adat), 200).strip().strip('"')
+                    self.mond(Ketnyelvu(v if self.nyelv == "hu" else str(adat), v or str(adat), str(adat)), "game", "g:" + str(adat).lower(), 20)
                     self.llm_allapot = "ok"
                 elif feladat == "kerdes":
                     st = getattr(self, "utolso_allapot", None)

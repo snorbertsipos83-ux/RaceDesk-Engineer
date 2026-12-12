@@ -58,6 +58,7 @@ th.l,td.l{text-align:left} th.c,td.c{text-align:center}
 .ptt.rec{background:#c0172b!important;color:#fff!important;box-shadow:0 0 0 4px rgba(255,77,77,.35)}
 #pttFab{position:fixed;right:22px;bottom:22px;z-index:60;width:74px;height:74px;border-radius:50%;font-size:32px;background:#16202a;border:2px solid var(--me);color:#fff;display:none;touch-action:none;user-select:none;-webkit-user-select:none}
 #pttInfo{position:fixed;right:110px;bottom:34px;z-index:60;max-width:560px;background:rgba(10,14,18,.95);border:1px solid #2a333d;border-radius:10px;padding:10px 14px;font-size:18px;display:none}
+.rmsg.game{color:var(--orange)} .rmsg.game .t::after{content:' JÁTÉK';color:var(--orange);font-weight:700;font-size:11px} .rmsg.log{color:var(--dim);font-size:16px}
 .rmsg.pilot{color:var(--me)} .rmsg.pilot .t::after{content:' TE';color:var(--me);font-weight:700}
 #teleBar{display:inline-flex;gap:8px;align-items:center;margin-left:14px;letter-spacing:0;text-transform:none;font-weight:500}
 #teleBar select{background:#141a21;color:var(--txt);border:1px solid #2a333d;border-radius:6px;padding:2px 6px;font:inherit;font-size:13px;max-width:240px}
@@ -1260,7 +1261,7 @@ function radioCheck(st){
   const eng=st.engineer; if(!eng||!eng.radio) return;
   const ids=eng.radio.map(m=>m.id); const maxId=ids.length?Math.max(...ids):0;
   if(lastRadioId===null){ lastRadioId=maxId; return; }       // a régi üzeneteket nem mondjuk be újra
-  const uj=eng.radio.filter(m=>m.id>lastRadioId && m.kind!=='pilot'); lastRadioId=maxId; if(!uj.length) return;
+  const uj=eng.radio.filter(m=>m.id>lastRadioId && m.kind!=='pilot' && m.kind!=='log'); lastRadioId=maxId; if(!uj.length) return;
   const m=uj[uj.length-1]; $('radioTxt').textContent=radioSzoveg(m); $('radioBan').style.display='block';
   clearTimeout(banTimer); banTimer=setTimeout(()=>$('radioBan').style.display='none', 7000);
   TTS_ON=!!eng.tts;

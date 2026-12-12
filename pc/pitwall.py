@@ -33,12 +33,12 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from rf2_structs import rF2MappedBufferVersionBlock, rF2Scoring, rF2Telemetry
+from rf2_structs import rF2Extended, rF2MappedBufferVersionBlock, rF2Scoring, rF2Telemetry
 from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "3.2"
+VERZIO = "3.3"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -85,6 +85,8 @@ def beallitas_ment(beall):
 VB = ctypes.sizeof(rF2MappedBufferVersionBlock)
 PUFFEREK = {"telemetria": ("$rFactor2SMMP_Telemetry$", rF2Telemetry),
             "allas": ("$rFactor2SMMP_Scoring$", rF2Scoring)}
+# nem kötelező: a játék saját üzenetei (büntetés, szembeforgalom, boxutca…) – ha a plugin nem adja, nélküle is megy
+PUFFEREK_OPC = {"kiegeszito": ("$rFactor2SMMP_Extended$", rF2Extended)}
 
 
 PULZUS = {"bpm": None, "t": 0.0, "forras": ""}
@@ -119,7 +121,7 @@ class MegosztottMemoria:
         self.nezetek = {}
 
     def csatlakozas(self):
-        for nev, (fajl, tipus) in PUFFEREK.items():
+        for nev, (fajl, tipus) in list(PUFFEREK.items()) + list(PUFFEREK_OPC.items()):
             if nev in self.nezetek:
                 continue
             h = self.Open(self.FILE_MAP_READ, False, fajl)
@@ -128,7 +130,7 @@ class MegosztottMemoria:
             cim = self.Map(h, self.FILE_MAP_READ, 0, 0, VB + ctypes.sizeof(tipus))
             if cim:
                 self.nezetek[nev] = (cim, tipus)
-        return len(self.nezetek) == len(PUFFEREK)
+        return all(n in self.nezetek for n in PUFFEREK)
 
     def olvas(self, nev):
         if nev not in self.nezetek:
@@ -192,6 +194,8 @@ class DemoMemoria:
         return v
 
     def olvas(self, nev):
+        if nev == "kiegeszito":
+            return getattr(self, "kiegeszito", None)     # tesztből beállítható
         T = (time.time() - self.t0) * self.gy + 1200
         if nev == "allas":
             sc = rF2Scoring()
@@ -382,6 +386,8 @@ class Feldolgozo:
     def __init__(self, beall):
         self.beall = beall
         self.kor_minta = []          # aktuális kör mintái
+        self.ext_ticks = {}          # a játéküzenetek utolsó frissítési ideje (Extended puffer)
+        self.ext = None
         self.kor_archiv = []         # az eddigi körök mintái (Telemetria fül: bármelyik kör, bármelyik referencia)
         self.legjobb = None          # {"ido":..., "minta":[...]} pályánként/autónként mentve
         self.palya = None            # kész pályarajz [[x,z,d],...] (mentve)
@@ -496,6 +502,23 @@ class Feldolgozo:
             if a.get("nev") and nev and a["nev"] != nev:
                 return ""
         return a.get("num", "")
+
+    def jatek_uzenetek(self, ext):
+        """A játék saját üzenetei (a képernyő üzenetsávja és az üzenetnapló): csak az újak.
+        Pl. "Stop/Go Penalty: Speeding In Pitlane", "Wrong Way", "Penalty Served"."""
+        if ext is None:
+            return []
+        uj = []
+        for ticks, mezo in (("mTicksStatusMessageUpdated", "mStatusMessage"), ("mTicksLastHistoryMessageUpdated", "mLastHistoryMessage")):
+            t = int(getattr(ext, ticks))
+            elozo = self.ext_ticks.get(ticks)
+            self.ext_ticks[ticks] = t
+            if elozo is None or t == elozo:
+                continue                       # az első olvasáskor a régi üzenetet nem mondjuk be
+            szov = szoveg(getattr(ext, mezo)).strip()
+            if szov and szov not in uj:
+                uj.append(szov)
+        return uj
 
     def rest_csapat(self, vid, nev, jarmu):
         """Csapatnév: a REST állásból (egyedi csapatnál a játékban megadott név), különben a járműnévből."""
@@ -683,7 +706,8 @@ class Feldolgozo:
             "sectors": [s for s in self.szektorhatar if s],
             "me": en or None,
             "_extra": {"phase": si.mGamePhase, "sectorFlags": [int(si.mSectorFlag[i]) for i in range(3)],
-                       "blue": bool(jv.mFlag == 6), "session": si.mSession, "spot": self.spotter_adat(tel, t, sc, n, jv)},
+                       "blue": bool(jv.mFlag == 6), "session": si.mSession, "spot": self.spotter_adat(tel, t, sc, n, jv),
+                       "mySector": {1: 1, 2: 2, 0: 3}.get(int(jv.mSector), 0), "gameMsgs": self.jatek_uzenetek(self.ext)},
         }
         kesz = False
         if not self.palya and len(self.racs) >= 0.6 * nracs:
@@ -1234,6 +1258,7 @@ def fo_ciklus(mem, fd, hz):
         else:
             sc = mem.olvas("allas")
             tel = mem.olvas("telemetria")
+            fd.ext = mem.olvas("kiegeszito")
             try:
                 kuld = (i % max(1, hz // 2) == 0)
                 uzenet = fd.feldolgoz(sc, tel, kuld) if sc is not None else {"waiting": "Nincs futamadat."}
