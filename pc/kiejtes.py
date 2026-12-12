@@ -23,6 +23,100 @@ def sorszam(n):
     return _TIZ_ELO[t] + _EGY_OSSZ[e]
 
 
+_EGYES = ["", "egy", "kettő", "három", "négy", "öt", "hat", "hét", "nyolc", "kilenc"]
+_TIZES = ["", "tíz", "húsz", "harminc", "negyven", "ötven", "hatvan", "hetven", "nyolcvan", "kilencven"]
+
+
+def szam(n, jelzo=False):
+    """Egész szám betűvel: 926 → kilencszázhuszonhat; jelzőként (főnév előtt) a 2 → "két": 92 százalék → kilencvenkét."""
+    n = int(n)
+    if n < 0:
+        return "mínusz " + szam(-n, jelzo)
+    if n == 0:
+        return "nulla"
+    if n >= 1_000_000:
+        m, r = divmod(n, 1_000_000)
+        return szam(m, True) + "millió" + (("-" + szam(r, jelzo)) if r else "")
+    if n >= 1000:
+        e, r = divmod(n, 1000)
+        eleje = "ezer" if e == 1 else szam(e, True) + "ezer"
+        return eleje + ((("-" if n > 2000 else "") + szam(r, jelzo)) if r else "")
+    sz, r = divmod(n, 100)
+    ki = ("száz" if sz == 1 else ("két" if sz == 2 else _EGYES[sz]) + "száz") if sz else ""
+    t, e = divmod(r, 10)
+    egyes = ("két" if jelzo else "kettő") if e == 2 else _EGYES[e]
+    if t == 0:
+        ki += egyes
+    elif e == 0:
+        ki += _TIZES[t]
+    else:
+        ki += {1: "tizen", 2: "huszon"}.get(t, _TIZES[t]) + egyes
+    return ki
+
+
+def _tort(jegyek, jelzo=False):
+    """A tizedesvessző utáni rész: 75 → hetvenöt, 05 → nulla öt."""
+    nullak = len(jegyek) - len(jegyek.lstrip("0"))
+    marad = jegyek.lstrip("0")
+    return " ".join(["nulla"] * nullak + ([szam(int(marad), jelzo)] if marad else []))
+
+
+# a szám utolsó tagja toldalékkal: tárgyeset (-t) és melléknév (-s): 12-es → tizenkettes, 809-et → nyolcszázkilencet
+_T_ALAK = {"egy": "egyet", "kettő": "kettőt", "három": "hármat", "négy": "négyet", "öt": "ötöt", "hat": "hatot", "hét": "hetet",
+           "nyolc": "nyolcat", "kilenc": "kilencet", "tíz": "tizet", "húsz": "húszat", "harminc": "harmincat", "negyven": "negyvenet",
+           "ötven": "ötvenet", "hatvan": "hatvanat", "hetven": "hetvenet", "nyolcvan": "nyolcvanat", "kilencven": "kilencvenet",
+           "száz": "százat", "ezer": "ezret", "nulla": "nullát"}
+_S_ALAK = {"egy": "egyes", "kettő": "kettes", "három": "hármas", "négy": "négyes", "öt": "ötös", "hat": "hatos", "hét": "hetes",
+           "nyolc": "nyolcas", "kilenc": "kilences", "tíz": "tízes", "húsz": "huszas", "harminc": "harmincas", "negyven": "negyvenes",
+           "ötven": "ötvenes", "hatvan": "hatvanas", "hetven": "hetvenes", "nyolcvan": "nyolcvanas", "kilencven": "kilencvenes",
+           "száz": "százas", "ezer": "ezres", "nulla": "nullás"}
+
+
+def _toldalekkal(szoveg, tol):
+    """A betűvel írt szám végére illeszti a toldalékot (a -t és az -s alakot nyelvtanilag helyesen)."""
+    if not tol:
+        return szoveg
+    tabla = _T_ALAK if re.fullmatch(r"[aeoö]?t", tol) else (_S_ALAK if re.fullmatch(r"[aeoö]?s", tol) else None)
+    if tabla:
+        for veg in sorted(tabla, key=len, reverse=True):
+            if szoveg.endswith(veg):
+                return szoveg[: -len(veg)] + tabla[veg]
+    return szoveg + tol
+
+
+_TOL = r"(?:-([a-záéíóöőúüű]{1,4})\b)?"
+_FONEV_UTAN = r"\s+[a-záéíóöőúüű]"
+
+
+def _tizedes(m):
+    egesz, tort, tol = m.group(1), m.group(2), m.group(3)
+    jelzo = not tol and bool(re.match(_FONEV_UTAN, m.string[m.end():]))
+    if not tort.strip("0"):
+        return _toldalekkal(szam(int(egesz), jelzo), tol)
+    return szam(int(egesz)) + " egész " + _toldalekkal(_tort(tort), tol)
+
+
+def _egesz(m):
+    tol = m.group(2)
+    jelzo = not tol and bool(re.match(_FONEV_UTAN, m.string[m.end():]))
+    return _toldalekkal(szam(int(m.group(1)), jelzo), tol)
+
+
+def _szamok_betuvel(s):
+    # köridő: 1:49.469 → egy perc negyvenkilenc egész négyszázhatvankilenc
+    s = re.sub(r"\b(\d{1,2}):(\d{2})[.,](\d{1,3})(?!\d)" + _TOL,
+               lambda m: f"{szam(int(m.group(1)))} perc {szam(int(m.group(2)))} egész {_toldalekkal(_tort(m.group(3)), m.group(4))}", s)
+    # kategóriák: betűzve, a szám betűvel
+    s = re.sub(r"\bLMGT3\b", "el em gé té három", s)
+    s = re.sub(r"\bLMP(\d)\b", lambda m: "el em pé " + szam(int(m.group(1))), s)
+    s = re.sub(r"\bGT(\d)\b", lambda m: "gé té " + szam(int(m.group(1))), s)
+    s = re.sub(r"\bGTE\b", "gé té e", s)
+    s = re.sub(r"#\s*(?=\d)", "", s)                                     # #83 → 83
+    s = re.sub(r"(\d+)[,.](\d+)" + _TOL, _tizedes, s)                    # 2,0 → két; 0,75 → nulla egész hetvenöt
+    s = re.sub(r"(\d+)" + _TOL, _egesz, s)                                # 926 → kilencszázhuszonhat; 12-es → tizenkettes
+    return s
+
+
 def kiejtes(szoveg, nyelv="hu"):
     s = str(szoveg)
     if nyelv == "en":
@@ -47,4 +141,4 @@ def kiejtes(szoveg, nyelv="hu"):
     s = re.sub(r"\b(\d{1,3})\.(?=\s+[a-záéíóöőúüű])", lambda m: sorszam(int(m.group(1))), s)
     s = re.sub(r"(?<![\d,])\+(\d)", r"plusz \1", s)
     s = re.sub(r"(?<![\d\w])[-−](\d)", r"mínusz \1", s)
-    return s
+    return _szamok_betuvel(s)

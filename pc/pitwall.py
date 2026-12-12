@@ -40,7 +40,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "4.0"
+VERZIO = "4.1"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 

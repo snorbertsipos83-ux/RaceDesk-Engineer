@@ -235,6 +235,8 @@ def esemeny_mondat(nyers, sajat_nev, sajat_id):
             return "Letöltötted a büntetést, rendben vagyunk.", szoveg
         if "removed" in lsz or "cancel" in lsz:
             return "Törölték a büntetésünket.", szoveg
+        if tipus.lower() in ("disqualify", "disqualified", "dq", "black flag"):
+            return "Kizártak minket a futamból. Gyere be a boxba.", szoveg
         nev = BUNTETES_TIPUS.get(tipus.lower())
         if nev and mp and mp not in ("0", "0.0") and nev != "áthajtásos büntetést":
             nev = f"{mp} másodperces {nev}"
