@@ -333,7 +333,7 @@ class Mernok:
         self.q.put(("kerdes", szoveg))
 
     def allapot(self):
-        return {"radio": self.uzenetek[-25:], "lang": self.nyelv, "hasKey": bool(self.api_kulcs()),
+        return {"radio": self.uzenetek[-25:], "lang": self.nyelv, "hasKey": bool(self.api_kulcs()), "hangGazda": getattr(self, "hang_gazda", ""),
                 "kb": len(self.kb), "llm": self.llm_allapot, "debrief": self.kiertekeles,
                 "coach": getattr(self, "coach_eredmeny", None),
                 "palya": {k: v for k, v in self.palya_info.items() if k != "kulcs"} if self.palya_info else None}

@@ -40,7 +40,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "5.2"
+VERZIO = "5.3"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -1349,6 +1349,10 @@ class Kezelo(BaseHTTPRequestHandler):
             MERNOK.knev.kezi(palya, d, str(adat.get("nev", "")), hossz)
             if st:
                 MERNOK.palya_frissit(st, True)
+            return self._kuld(200, "application/json", b'{"ok":true}')
+        if ut == "/hang/gazda" and MERNOK is not None and self._helyi():
+            # a gépen egyszerre csak egy ablak beszél: amelyik utoljára kattintást / billentyűt kapott (vagy épp megnyílt)
+            MERNOK.hang_gazda = str(adat.get("id") or "")[:40]
             return self._kuld(200, "application/json", b'{"ok":true}')
         if ut == "/radio/nemit" and RADIO is not None and self._helyi():
             # a kormánygombbal elnémított hang visszakapcsolása (csak a gépről: a telefon és a tévé csak néző)

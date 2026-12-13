@@ -51,7 +51,8 @@ class Hang:
         return self.beall.get("elevenlabs_modell") or ALAP_MODELL
 
     def allapot(self):
-        return {"tts": self.aktiv() and bool(self.hang_id()), "ttsErr": self.hiba}
+        # ttsKulcs: van ElevenLabs-kulcs – ilyenkor a gépen csak az ElevenLabs beszél (gépi hang soha, tartaléknak sem)
+        return {"tts": self.aktiv() and bool(self.hang_id()), "ttsKulcs": self.aktiv(), "ttsErr": self.hiba}
 
     # ---------------- hanglista ----------------
     def hangok_frissit(self):

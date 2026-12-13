@@ -5,8 +5,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "5.2"
-    CURRENT_PROJECT_VERSION: "42"
+    MARKETING_VERSION: "5.3"
+    CURRENT_PROJECT_VERSION: "43"
 targets:
   RaceDeskEngineer:
     type: application
