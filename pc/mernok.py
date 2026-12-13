@@ -543,7 +543,11 @@ class Mernok:
                     a["helyi"] = True
                     continue
                 if not a["mondva"] and most - a["ota"] >= 2.0 and ram_tartozik and not boxban and most - a["utolso"] > 30:
-                    if jatek_mod:
+                    # A Le Mans Ultimate a szektorjelzőt az egész szektorra, a pálya bármely pontján történt apró esetre is
+                    # felkapcsolja (a zászló-napló szerint percenként többször), a játék viszont csak a baleset előtt mutat
+                    # sárgát. Ezért hely nélkül nem mondjuk be: csak akkor, ha a lassú / álló autót előtted látjuk
+                    # (_lassu_elottem), vagy ha a játék a te autódra jelzi (_jatek_sarga). Itt csak naplózunk.
+                    if jatek_mod or not self.beall.get("szektor_sarga_hang", False):
                         # a játék maga mondja meg, mikor vagy sárga alatt (_jatek_sarga): itt csak naplózunk
                         self.mond(self.T("sector_yellow", s=sz), "log")
                         a["mondva"], a["utolso"], a["helyi"] = True, most, True
