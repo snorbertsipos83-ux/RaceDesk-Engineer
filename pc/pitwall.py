@@ -40,7 +40,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "4.7"
+VERZIO = "4.8"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -61,7 +61,7 @@ def adatmappa():
 
 def beallitasok():
     ut = os.path.join(adatmappa(), "beallitasok.json")
-    alap = {"port": ALAP_PORT, "boxveszteseg_mp": 32, "frissites_hz": 10, "nyelv": "hu",
+    alap = {"port": ALAP_PORT, "boxveszteseg_mp": 32, "frissites_hz": 10, "mintavetel_hz": 30, "nyelv": "hu",
             "anthropic_api_kulcs": "", "mernok_hang": True, "mernok_modell_radio": "claude-haiku-5-5",
             "mernok_modell_elemzes": "claude-sonnet-5-5", "szektor_zaszlo_sorrend": "rf2"}
     try:
@@ -150,6 +150,34 @@ class MegosztottMemoria:
         if not 0 < n <= 65536:
             return ""
         return ctypes.string_at(self.lmu_cim + self.LMU_STREAM, n).split(b"\x00", 1)[0].decode("utf-8", "replace")
+
+    # az LMU saját telemetriája (LMU_Data): a játékos virtuális energiája, gázelvétel-jelzője, akkumulátora, időkülönbségek
+    LMU_TELE_JATEKOS, LMU_TELE_VAN, LMU_TELE_INFO, LMU_TELE_MERET = 128465, 128466, 128468, 1888
+    LMU_T_VE, LMU_T_LC, LMU_T_SOC, LMU_T_ELOTTE, LMU_T_MOGOTTE = 776, 766, 772, 780, 784
+
+    def lmu_jatekos(self):
+        if not self.lmu_stream_kesz():
+            return None
+        c = self.lmu_cim
+        if not ctypes.c_bool.from_address(c + self.LMU_TELE_VAN).value:
+            return None
+        i = ctypes.c_uint8.from_address(c + self.LMU_TELE_JATEKOS).value
+        if i >= 104:
+            return None
+        b = c + self.LMU_TELE_INFO + i * self.LMU_TELE_MERET
+        f = lambda o: ctypes.c_float.from_address(b + o).value
+        ve = f(self.LMU_T_VE)
+        return {"ve": ve if 0 <= ve <= 1.0001 else (ve / 100 if 1 < ve <= 100 else None),
+                "lc": ctypes.c_uint8.from_address(b + self.LMU_T_LC).value, "soc": f(self.LMU_T_SOC),
+                "elotte": f(self.LMU_T_ELOTTE), "mogotte": f(self.LMU_T_MOGOTTE)}
+
+    def lmu_stream_kesz(self):
+        if not getattr(self, "lmu_cim", None):
+            h = self.Open(self.FILE_MAP_READ, False, "LMU_Data")
+            if not h:
+                return False
+            self.lmu_cim = self.Map(h, self.FILE_MAP_READ, 0, 0, self.LMU_MERET)
+        return bool(self.lmu_cim)
 
     def olvas(self, nev):
         if nev not in self.nezetek:
@@ -605,6 +633,11 @@ class Feldolgozo:
                 self.stint[vid] = v.mTotalLaps
             self.inpit[vid] = bent
             cls = osztaly(szoveg(v.mVehicleClass))
+            self.__dict__.setdefault("osztalyok", {})[vid] = cls
+            if v.mIsPlayer:
+                self.sajat_osztaly = cls
+            else:
+                self._mas_profil(vid, v, hossz, bent)
             m = re.search(r"#\s*(\d+)", szoveg(v.mVehicleName))
             ls1 = v.mCurSector1 if v.mSector in (2, 0) and v.mCurSector1 > 0 else v.mLastSector1
             ls2 = (v.mCurSector2 - v.mCurSector1) if v.mSector == 0 and v.mCurSector2 > 0 and v.mCurSector1 > 0 \
@@ -666,12 +699,27 @@ class Feldolgozo:
             if self.elozo_szektor == 2 and jv.mSector == 0:
                 self.szektorhatar[1] = d
             self.elozo_szektor = jv.mSector
-            minta = {"d": round(d, 1), "t": round(kor_ido, 3), "spd": round(sp, 1),
+            # a pályán megtett utat a játék ritkábban (kb. 5–10 Hz) frissíti, mint a telemetriát: a két frissítés között
+            # a sebességből számoljuk tovább, így a nyom (és a coach fékpontja) a sűrűbb mintavételből is pontos
+            # (a játék köríve és a sebességből számolt út kicsit eltérhet: az arányt a frissítések között folyamatosan mérjük)
+            horg = getattr(self, "_d_horgony", None)
+            if horg is None or d != horg[0] or getattr(self, "_d_horgony_kor", None) != t.mLapNumber:
+                if horg is not None and getattr(self, "_d_horgony_kor", None) == t.mLapNumber and sp > 30:
+                    becsult = horg[2] / 3.6 * (t.mElapsedTime - horg[1])
+                    if becsult > 1.0:
+                        r = max(0.7, min(1.4, (d - horg[0]) / becsult))
+                        self._d_arany = 0.8 * getattr(self, "_d_arany", 1.0) + 0.2 * r
+                self._d_horgony, self._d_horgony_kor = (d, t.mElapsedTime, sp), t.mLapNumber
+                d_minta = d
+            else:
+                d_minta = min(hossz - 0.1, d + getattr(self, "_d_arany", 1.0) * sp / 3.6 * max(0.0, t.mElapsedTime - horg[1]))
+            minta = {"d": round(d_minta, 1), "t": round(kor_ido, 3), "spd": round(sp, 1),
+                     "x": round(t.mPos.x, 2), "z": round(t.mPos.z, 2),
                      "thr": round(t.mUnfilteredThrottle * 100, 1), "brk": round(t.mUnfilteredBrake * 100, 1),
                      "str": round(t.mUnfilteredSteering, 3), "gear": t.mGear}
-            if not self.kor_minta or d > self.kor_minta[-1]["d"]:
+            if not self.kor_minta or d_minta > self.kor_minta[-1]["d"]:
                 if self.legjobb:
-                    delta = kor_ido - self._ido_tavnal(self.legjobb["minta"], d)
+                    delta = kor_ido - self._ido_tavnal(self.legjobb["minta"], d_minta)
                 minta["dlt"] = round(delta, 3)
                 self.kor_minta.append(minta)
             elif self.kor_minta:
@@ -705,8 +753,12 @@ class Feldolgozo:
             en = {"num": sajat.get("num", ""), "team": sajat.get("team", ""), "model": tipus,
                   "carName": ((sajat.get("team") + (" · " + tipus if tipus else "")) if sajat.get("team") else jnev)[:48],
                   "lap": jv.mTotalLaps + 1, "lapDist": d, "gear": t.mGear, "speed": sp, "rpm": t.mEngineRPM,
+                  "pedal": {"thr": round(t.mUnfilteredThrottle * 100), "brk": round(t.mUnfilteredBrake * 100), "str": round(t.mUnfilteredSteering, 3)},
                   "maxRpm": t.mEngineMaxRPM or 9000, "delta": delta if abs(delta) < 30 and not jv.mInPits else None, "fuel": t.mFuel, "fuelCap": t.mFuelCapacity or 100,
-                  "fuelPerLap": fpk, "ve": self.ve, "water": t.mEngineWaterTemp, "oil": t.mEngineOilTemp,
+                  "fuelPerLap": fpk,
+                  # virtuális energia: élőben az LMU saját memóriájából, ha nincs, a REST-ből
+                  "ve": (getattr(self, "lmu", None) or {}).get("ve") if (getattr(self, "lmu", None) or {}).get("ve") is not None else self.ve,
+                  "liftCoast": (getattr(self, "lmu", None) or {}).get("lc"), "water": t.mEngineWaterTemp, "oil": t.mEngineOilTemp,
                   "lastLap": jv.mLastLapTime if jv.mLastLapTime > 0 else 0,
                   "best": jv.mBestLapTime if jv.mBestLapTime > 0 else 0,
                   "lastS1": jv.mLastSector1 if jv.mLastSector1 > 0 else 0,
@@ -733,12 +785,15 @@ class Feldolgozo:
         ki = {
             "session": {"name": futam_nev(si.mSession), "elapsed": si.mCurrentET,
                         "timeLeft": max(0.0, si.mEndET - si.mCurrentET) if si.mEndET > 0 else -1,
+                        "maxLaps": si.mMaxLaps if 0 < si.mMaxLaps < 10000 else None,
                         "track": szoveg(si.mTrackName), "air": si.mAmbientTemp, "trackTemp": si.mTrackTemp,
                         "rain": si.mRaining, "flag": zaszlo(si), "cloud": si.mDarkCloud,
                         "wetMin": si.mMinPathWetness, "wetAvg": si.mAvgPathWetness, "wetMax": si.mMaxPathWetness,
                         "windSpeed": round(math.sqrt(si.mWind.x ** 2 + si.mWind.y ** 2 + si.mWind.z ** 2), 1),
                         "windDir": round(math.degrees(math.atan2(si.mWind.x, si.mWind.z)) % 360) if (si.mWind.x or si.mWind.z) else None},
-            "cars": autok, "trackLen": hossz, "pitLoss": float(self.beall.get("boxveszteseg_mp", 32)),
+            "cars": autok, "trackLen": hossz,
+            # boxveszteség: a pályán mért (a saját kiállásaidból), különben az alapérték
+            "pitLoss": float((self.beall.get("boxveszteseg_palyankent") or {}).get(szoveg(si.mTrackName)) or self.beall.get("boxveszteseg_mp", 32)),
             "sectors": [s for s in self.szektorhatar if s],
             "me": en or None,
             "_extra": {"phase": si.mGamePhase, "sectorFlags": [int(si.mSectorFlag[i]) for i in range(3)],
@@ -786,8 +841,9 @@ class Feldolgozo:
                 ki["trackPartial"] = True
             else:
                 ki["track"] = None
-            ki["lapTrace"] = ritkit(self.kor_minta, 600)
-            ki["bestTrace"] = ritkit(self.legjobb["minta"], 600) if self.legjobb else []
+            # a kijelzőkre ritkítva és pozíció nélkül megy (a sűrű, pozíciós nyom csak a gépen kell: archívum, coach)
+            ki["lapTrace"] = [{k: v for k, v in m.items() if k not in ("x", "z")} for m in ritkit(self.kor_minta, 600)]
+            ki["bestTrace"] = [{k: v for k, v in m.items() if k not in ("x", "z")} for m in ritkit(self.legjobb["minta"], 600)] if self.legjobb else []
         return ki
 
     @staticmethod
@@ -809,6 +865,35 @@ class Feldolgozo:
         f = (d - a["d"]) / max(1e-6, b["d"] - a["d"])
         return a["t"] + (b["t"] - a["t"]) * f
 
+    def _mas_profil(self, vid, v, hossz, bent):
+        """A többi autó sebességprofilja a pálya mentén (a játék pozíció-adataiból, kb. 5–10 Hz): a legjobb körükét
+        megjegyezzük, hogy a coach kanyaronként össze tudjon vetni a leggyorsabbal (pedáladatot a játék nem ad róluk)."""
+        P = self.__dict__.setdefault("mas_profilok", {})
+        x = P.setdefault(vid, {"kor": v.mTotalLaps, "pontok": [], "box": bent, "legjobb": None, "legjobb_ido": 0.0})
+        if v.mTotalLaps != x["kor"]:
+            # kör vége: ha ez lett a legjobb köre, és a nyom teljes, eltesszük
+            p = x["pontok"]
+            teljes = len(p) > 40 and p[0][0] < hossz * 0.08 and p[-1][0] > hossz * 0.92 and not x["box"]
+            if teljes and v.mLastLapTime > 0 and v.mBestLapTime > 0 and abs(v.mLastLapTime - v.mBestLapTime) < 0.05 \
+                    and (not x["legjobb_ido"] or v.mBestLapTime < x["legjobb_ido"] - 0.001):
+                x["legjobb"], x["legjobb_ido"] = p, v.mBestLapTime
+            x["kor"], x["pontok"], x["box"] = v.mTotalLaps, [], bent
+        x["box"] = x["box"] or bent
+        d = v.mLapDist
+        if 0 <= d < hossz and (not x["pontok"] or d > x["pontok"][-1][0] + 1):
+            sp = math.sqrt(v.mLocalVel.x ** 2 + v.mLocalVel.y ** 2 + v.mLocalVel.z ** 2) * 3.6
+            x["pontok"].append((round(d, 1), round(sp, 1)))
+
+    def leggyorsabb_profil(self, osztaly_szerint, cls):
+        """Az osztály leggyorsabb autójának legjobb köre (sebességprofil), a név / rajtszám / köridő mellé."""
+        P = getattr(self, "mas_profilok", {})
+        jelolt = [(x["legjobb_ido"], vid) for vid, x in P.items()
+                  if x.get("legjobb") and (osztaly_szerint.get(vid) == cls)]
+        if not jelolt:
+            return None
+        ido, vid = min(jelolt)
+        return {"id": vid, "ido": ido, "pontok": P[vid]["legjobb"]}
+
     def _kor_vege(self, jv, t, hossz):
         minta = self.kor_minta
         teljes = len(minta) > 50 and minta[0]["d"] < hossz * 0.05 and minta[-1]["d"] > hossz * 0.95
@@ -825,7 +910,7 @@ class Feldolgozo:
             self.kor_archiv.append({"n": int(jv.mTotalLaps), "ido": round(korido, 3) if korido > 0 else None,
                                     "teljes": bool(teljes), "box": bool(self.box_volt),
                                     "ora": time.strftime("%H:%M"), "ts": time.time(),
-                                    "minta": ritkit([{k: v for k, v in m.items() if k != "dlt"} for m in minta], 2500)})
+                                    "minta": ritkit([{k: v for k, v in m.items() if k != "dlt"} for m in minta], 4000)})
             self.kor_archiv = self.kor_archiv[-80:]
         self.palya_gyujt = []
         self.kor_minta = []
@@ -1333,8 +1418,12 @@ def hang_elokeszit():
     HANG.elore(mern, HANG.hang_id("mernok"))
 
 
-def fo_ciklus(mem, fd, hz):
-    lepes = 1.0 / hz
+def fo_ciklus(mem, fd, hz, minta_hz=30):
+    """A játék adatait minta_hz-cel olvassuk (a telemetria-nyom és a coach pontossága miatt), a kijelzőknek és a
+    mérnöknek viszont csak hz-cel küldünk tovább (a telefon / tévé terhelése ne nőjön)."""
+    minta_hz = max(hz, int(minta_hz or hz))
+    per = max(1, round(minta_hz / hz))
+    lepes = 1.0 / minta_hz
     i = 0
     nincs_jatek_ota = 0
     while True:
@@ -1347,14 +1436,21 @@ def fo_ciklus(mem, fd, hz):
         else:
             sc = mem.olvas("allas")
             tel = mem.olvas("telemetria")
-            fd.ext = mem.olvas("kiegeszito")
+            if i % per == 0:                    # a kiegészítő adatok elég a kimenő ütemben
+                fd.ext = mem.olvas("kiegeszito")
+                try:
+                    fd.stream = mem.lmu_stream() if hasattr(mem, "lmu_stream") else None
+                    fd.lmu = mem.lmu_jatekos() if hasattr(mem, "lmu_jatekos") else None
+                except (OSError, ValueError):
+                    fd.stream = None
             try:
-                fd.stream = mem.lmu_stream() if hasattr(mem, "lmu_stream") else None
-            except (OSError, ValueError):
-                fd.stream = None
-            try:
-                kuld = (i % max(1, hz // 2) == 0)
+                kimeno = (i % per == 0)
+                kuld = kimeno and ((i // per) % max(1, hz // 2) == 0)
                 uzenet = fd.feldolgoz(sc, tel, kuld) if sc is not None else {"waiting": "Nincs futamadat."}
+                if not kimeno and "waiting" not in uzenet:
+                    i += 1                     # csak mintavétel: a nyom bővült, továbbküldés nincs
+                    time.sleep(max(0.0, lepes - (time.time() - t0)))
+                    continue
                 extra = uzenet.pop("_extra", None)
                 if MERNOK is not None and extra is not None and "waiting" not in uzenet:
                     uzenet["hr"] = pulzus_allapot()
@@ -1456,7 +1552,9 @@ def main():
     fd = FD = Feldolgozo(beall)
     global MERNOK
     MERNOK = Mernok(beall, adatmappa())
+    MERNOK.ment_cb = lambda: beallitas_ment(beall)     # a kitanult beállítások (pl. szektorjelző-sorrend) mentése
     MERNOK.archiv.nyom_forras = lambda: fd.kor_archiv[-1] if fd.kor_archiv else None
+    MERNOK.gyorsabb_forras = lambda: fd.leggyorsabb_profil(getattr(fd, "osztalyok", {}), getattr(fd, "sajat_osztaly", None))
     global HANG
     HANG = Hang(beall, adatmappa())
     global MUHOLD
@@ -1476,7 +1574,8 @@ def main():
     threading.Thread(target=hang_elokeszit, daemon=True).start()
     if not args.demo:
         threading.Thread(target=rest_szal, args=(fd,), daemon=True).start()
-    threading.Thread(target=fo_ciklus, args=(mem, fd, int(beall.get("frissites_hz", 10))), daemon=True).start()
+    threading.Thread(target=fo_ciklus, args=(mem, fd, int(beall.get("frissites_hz", 10)), int(beall.get("mintavetel_hz", 30))),
+                     daemon=True).start()
     srv = CsendesSzerver(("0.0.0.0", port), Kezelo)
     srv.daemon_threads = True
     print("=" * 56)

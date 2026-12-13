@@ -76,15 +76,21 @@ def _toldalekkal(szoveg, tol):
     """A betűvel írt szám végére illeszti a toldalékot (a -t és az -s alakot nyelvtanilag helyesen)."""
     if not tol:
         return szoveg
-    tabla = _T_ALAK if re.fullmatch(r"[aeoö]?t", tol) else (_S_ALAK if re.fullmatch(r"[aeoö]?s", tol) else None)
+    tabla, tovabb = None, ""
+    if re.fullmatch(r"[aeoö]?t", tol):
+        tabla = _T_ALAK
+    else:
+        m = re.fullmatch(r"[aeoö]?s([a-záéíóöőúüű]*)", tol)      # 7-es, 7-esnek, 3-asnál…
+        if m:
+            tabla, tovabb = _S_ALAK, m.group(1)
     if tabla:
         for veg in sorted(tabla, key=len, reverse=True):
             if szoveg.endswith(veg):
-                return szoveg[: -len(veg)] + tabla[veg]
+                return szoveg[: -len(veg)] + tabla[veg] + tovabb
     return szoveg + tol
 
 
-_TOL = r"(?:-([a-záéíóöőúüű]{1,4})\b)?"
+_TOL = r"(?:-([a-záéíóöőúüű]{1,6})\b)?"
 _FONEV_UTAN = r"\s+[a-záéíóöőúüű]"
 
 

@@ -4,6 +4,7 @@ Minden kanyarhoz: fékpont (ahol a fék lenyomódik), legnagyobb fékerő, apex 
 gurulás (se fék, se gáz), gázadás (első gáz és teljes gáz helye), kijárati sebesség, és a kanyarban töltött idő.
 Két kör összevetése megmondja, hol veszett a legtöbb idő és miért (korai / késői fékezés, kisebb kanyarsebesség,
 késői gázadás, gurulás, rosszabb kijárat). Egy körsorozatból a vezetés egyenletességét is méri (fékpont szórása)."""
+import math
 from statistics import pstdev
 
 FEK_BE = 12.0      # % felett fékezésnek számít
@@ -181,10 +182,53 @@ def kor_elemzes(nyom, ref, hossz, nevek=None):
              "min_seb_kul": round(m["min_seb"] - r["min_seb"], 1),
              "gaz_kul_m": _kerek(_tav(r["gaz_teljes"], m["gaz_teljes"], hossz)),  # + : később adtál teljes gázt
              "kijarat_kul": round(m["kijarati_seb"] - r["kijarati_seb"], 1),
-             "gurulas_kul_m": round(m["gurulas_m"] - r["gurulas_m"], 1)}
+             "gurulas_kul_m": round(m["gurulas_m"] - r["gurulas_m"], 1),
+             "vonal_m": vonal_elteres(nyom, ref, r["apex"], hossz)}
         e["ok"] = _ok(e)
         ki.append(e)
     return ki
+
+
+def _pozicio(nyom, d, hossz):
+    """A nyom (x, z) pozíciója a d távolságnál (lineáris interpoláció), ha a nyomban van pozíció."""
+    if not nyom or "x" not in nyom[0]:
+        return None
+    d = d % hossz
+    lo, hi = 0, len(nyom) - 1
+    if d <= nyom[0]["d"] or d >= nyom[hi]["d"]:
+        p = nyom[0] if d <= nyom[0]["d"] else nyom[hi]
+        return (p["x"], p["z"])
+    while hi - lo > 1:
+        m = (lo + hi) // 2
+        if nyom[m]["d"] <= d:
+            lo = m
+        else:
+            hi = m
+    a, b = nyom[lo], nyom[hi]
+    f = (d - a["d"]) / max(1e-6, b["d"] - a["d"])
+    return (a["x"] + (b["x"] - a["x"]) * f, a["z"] + (b["z"] - a["z"]) * f)
+
+
+def vonal_elteres(nyom, ref, apex, hossz):
+    """Az apexnél mennyivel mentél beljebb (+) vagy kijjebb (−) a referenciakör vonalához képest, méterben.
+    A „belső” oldalt a referenciakör íve adja meg (merre fordul a pálya), így a koordináta-rendszertől független."""
+    p0, p1, p2 = _pozicio(ref, apex - 25, hossz), _pozicio(ref, apex, hossz), _pozicio(ref, apex + 25, hossz)
+    m = _pozicio(nyom, apex, hossz)
+    if not (p0 and p1 and p2 and m):
+        return None
+    t1 = (p1[0] - p0[0], p1[1] - p0[1])
+    t2 = (p2[0] - p1[0], p2[1] - p1[1])
+    hossz_t = math.hypot(p2[0] - p0[0], p2[1] - p0[1])
+    if hossz_t < 1:
+        return None
+    tx, tz = (p2[0] - p0[0]) / hossz_t, (p2[1] - p0[1]) / hossz_t
+    kereszt = t1[0] * t2[1] - t1[1] * t2[0]
+    if abs(kereszt) < 1e-6:
+        return None                                  # egyenes: nincs belső oldal
+    nx, nz = -tz, tx                                 # +90°-kal elforgatott irány
+    if kereszt < 0:
+        nx, nz = -nx, -nz                            # a belső oldal felé mutasson
+    return round((m[0] - p1[0]) * nx + (m[1] - p1[1]) * nz, 2)
 
 
 def _kerek(x):
@@ -209,6 +253,12 @@ def _ok(e):
         okok.append("gurulas")
     if e["most"]["max_fek"] < e["ref"]["max_fek"] - 15 and e["ido_kul"] > 0.05:
         okok.append("gyenge_fek")
+    v = e.get("vonal_m")
+    if v is not None and e["ido_kul"] > 0.05:
+        if v <= -1.2:
+            okok.append("szeles_vonal")
+        elif v >= 1.5:
+            okok.append("belso_vonal")
     return okok
 
 
@@ -220,6 +270,8 @@ OK_HU = {
     "kijarat": "a kijáraton {kj} kilométer per órával lassabb voltál",
     "gurulas": "{gu} méteren át gurultál fék és gáz nélkül",
     "gyenge_fek": "a fékezés eleje gyengébb volt, nyomd erősebben az elején",
+    "szeles_vonal": "az apexnél {v} méterrel kijjebb voltál, menj közelebb a belső ívhez",
+    "belso_vonal": "az apexnél {v} méterrel beljebb voltál, mint a legjobb körödön",
 }
 OK_EN = {
     "korai_fek": "you braked {fk} metres earlier",
@@ -229,13 +281,16 @@ OK_EN = {
     "kijarat": "you were {kj} km/h slower on the exit",
     "gurulas": "you coasted for {gu} metres without brake or throttle",
     "gyenge_fek": "the initial brake pressure was lower, hit the brake harder at the start",
+    "szeles_vonal": "you were {v} metres wide at the apex, get closer to the inside",
+    "belso_vonal": "you were {v} metres further inside at the apex than on your best lap",
 }
 
 
 def ok_szoveg(e, nyelv="hu", db=2):
     t = OK_HU if nyelv == "hu" else OK_EN
     kw = {"fk": abs(e["fekpont_kul_m"] or 0), "ms": abs(round(e["min_seb_kul"])), "gz": abs(e["gaz_kul_m"] or 0),
-          "kj": abs(round(e["kijarat_kul"])), "gu": round(e["gurulas_kul_m"])}
+          "kj": abs(round(e["kijarat_kul"])), "gu": round(e["gurulas_kul_m"]),
+          "v": f"{abs(e.get('vonal_m') or 0):.1f}".replace(".", ",") if nyelv == "hu" else f"{abs(e.get('vonal_m') or 0):.1f}"}
     okok = [o for o in e["ok"] if not (o == "kanyarseb" and "tulfekezes" in e["ok"])]
     return (" és " if nyelv == "hu" else " and ").join(t[o].format(**kw) for o in okok[:db])
 
@@ -290,4 +345,21 @@ def kanyar_lista(ref, hossz):
                    "teljes_gaz_m": round(e["gaz_teljes"]) if e["gaz_teljes"] is not None else None,
                    "gaz_tav_m": round(_tav(e["apex"], e["gaz_teljes"], hossz)) if e["gaz_teljes"] is not None else None,
                    "kijarati_seb": e["kijarati_seb"]})
+    return ki
+
+
+def gyorsabb_osszevetes(sajat, profil, hossz):
+    """A saját (legjobb) köröd kanyarjainak apex-sebessége a leggyorsabb autó legjobb körének sebességprofiljához
+    képest. profil: [(d, km/h), …] a játék pozíció-adataiból (pedál nélkül)."""
+    if not teljes_kor(sajat, hossz) or not profil or len(profil) < 40:
+        return []
+    ki = []
+    for k in kanyar_lista(sajat, hossz):
+        a = k["apex_m"]
+        kozel = [v for d, v in profil if min(abs(d - a) % hossz, hossz - abs(d - a) % hossz) <= 60]
+        if not kozel:
+            continue
+        ove = min(kozel)
+        ki.append({"kanyar": k["kanyar"], "apex_m": a, "sajat_min_seb": k["min_seb"], "ove_min_seb": round(ove, 1),
+                   "kul": round(k["min_seb"] - ove, 1)})
     return ki

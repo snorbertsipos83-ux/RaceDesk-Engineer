@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS korok(
 CREATE TABLE IF NOT EXISTS setupok(
   id INTEGER PRIMARY KEY, hash TEXT UNIQUE, adat TEXT, elso_t REAL);
 CREATE TABLE IF NOT EXISTS meta(kulcs TEXT PRIMARY KEY, ertek TEXT);
+CREATE TABLE IF NOT EXISTS erzesek(
+  id INTEGER PRIMARY KEY, szakasz_id INTEGER, t REAL, kor INTEGER, szoveg TEXT, jelleg TEXT, fazis TEXT,
+  sebesseg TEXT, setup_id INTEGER);
 CREATE INDEX IF NOT EXISTS ix_sz_palya ON szakaszok(palya, auto, kezd);
 CREATE INDEX IF NOT EXISTS ix_kor_sz ON korok(szakasz_id, kor);
 """
@@ -406,6 +409,29 @@ class Archivum:
             if len(ki) >= db:
                 break
         return ki
+
+    def erzes(self, kor, szoveg, e, setup_id=None):
+        """A pilóta visszajelzése az autóról (az aktuális szakaszhoz és beállításhoz)."""
+        if not self.akt:
+            return
+        with self.lock:
+            if setup_id is None:
+                r = self.db.execute("SELECT setup_id FROM korok WHERE szakasz_id=? AND setup_id IS NOT NULL ORDER BY kor DESC LIMIT 1",
+                                    (self.akt,)).fetchone()
+                setup_id = r["setup_id"] if r else None
+            self.db.execute("INSERT INTO erzesek(szakasz_id,t,kor,szoveg,jelleg,fazis,sebesseg,setup_id) VALUES(?,?,?,?,?,?,?,?)",
+                            (self.akt, time.time(), kor, str(szoveg)[:300], e["jelleg"], e.get("fazis"), e.get("sebesseg"), setup_id))
+            self.db.commit()
+
+    def erzesek(self, palya, auto="", db=12):
+        """A pilóta visszajelzései ezen a pályán (ezzel az autóval), a legújabb elöl, dátummal."""
+        with self.lock:
+            sor = self.db.execute(
+                "SELECT e.*, s.datum, s.szakasz FROM erzesek e JOIN szakaszok s ON s.id=e.szakasz_id "
+                "WHERE s.palya=? AND (?='' OR s.auto=?) ORDER BY e.t DESC LIMIT ?", (palya or "", auto or "", auto or "", db)).fetchall()
+        return [{"datum": r["datum"], "szakasz": r["szakasz"], "kor": r["kor"], "mondta": r["szoveg"], "jelleg": r["jelleg"],
+                 "fazis": r["fazis"], "sebesseg": r["sebesseg"], "setup_id": r["setup_id"],
+                 "ez_a_szakasz": r["szakasz_id"] == self.akt} for r in sor]
 
     def zar(self):
         with self.lock:
