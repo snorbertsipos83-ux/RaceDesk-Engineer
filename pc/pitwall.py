@@ -40,7 +40,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "4.8"
+VERZIO = "4.9"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -799,6 +799,9 @@ class Feldolgozo:
             "_extra": {"phase": si.mGamePhase, "sectorFlags": [int(si.mSectorFlag[i]) for i in range(3)],
                        "blue": bool(jv.mFlag == 6), "session": si.mSession, "spot": self.spotter_adat(tel, t, sc, n, jv),
                        "mySector": {1: 1, 2: 2, 0: 3}.get(int(jv.mSector), 0), "gameMsgs": self.jatek_uzenetek(self.ext),
+                       # a játék saját döntése a te autódról: 10 = sárga zászló alatt vagy (ugyanúgy autónként, mint a kék)
+                       "myPhase": int(jv.mIndividualPhase), "myRawSector": int(jv.mSector), "yellowState": int(si.mYellowFlagState),
+                       "lap": int(jv.mTotalLaps), "lapDist": round(float(jv.mLapDist), 1),
                        "streamMsgs": self.stream_sorok(self.stream)},
         }
         kesz = False
