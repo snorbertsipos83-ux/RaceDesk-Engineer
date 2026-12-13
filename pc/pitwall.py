@@ -40,7 +40,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "4.9"
+VERZIO = "5.0"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -413,6 +413,23 @@ def zaszlo(si):
     return "NONE"
 
 
+PALYA_RACS = 10.0        # a pályarajz szakaszhossza (m)
+PALYA_MINTA_MAX = 9      # szakaszonként ennyi tiszta áthaladásból számolunk (utána rögzül)
+
+
+def palya_median(m):
+    """A minták mediánja (x, z, d külön), a mediántól 6 m-nél messzebbi minták nélkül újraszámolva."""
+    def med(a):
+        a = sorted(a)
+        n = len(a)
+        return a[n // 2] if n % 2 else (a[n // 2 - 1] + a[n // 2]) / 2
+    if len(m) <= 2:
+        return list(m[-1]) if len(m) == 1 else [round(med([p[i] for p in m]), 1) for i in range(3)]
+    x0, z0 = med([p[0] for p in m]), med([p[1] for p in m])
+    jo = [p for p in m if math.hypot(p[0] - x0, p[1] - z0) <= 6.0] or m
+    return [round(med([p[i] for p in jo]), 1) for i in range(3)]
+
+
 def ritkit(pontok, n):
     if len(pontok) <= n:
         return pontok
@@ -441,7 +458,10 @@ class Feldolgozo:
         self.legjobb = None          # {"ido":..., "minta":[...]} pályánként/autónként mentve
         self.palya = None            # kész pályarajz [[x,z,d],...] (mentve)
         self.palya_gyujt = []        # (régi, a saját körből; már nem használjuk)
-        self.racs = {}               # 10 méteres szakaszonként egy pont az összes autóból
+        self.racs = {}               # 10 méteres szakaszonként a pont becslése (a minták mediánja) az összes autóból
+        self.racs_minta = {}         # 10 méteres szakaszonként a tiszta áthaladások helyei [[x, z, d], …] (mentve)
+        self.racs_latott = {}        # szakasz -> (autó, kör) párok, hogy egy áthaladás egyszer számítson
+        self.palya_valtozott = 0.0
         self.kulcs = None
         self.akt_kor = None
         self.box_volt = False
@@ -471,6 +491,11 @@ class Feldolgozo:
             self.palya = d.get("palya")
             if self.palya and len(self.palya[0]) < 3:   # régi (1.0) formátum távolság nélkül -> újraépítjük
                 self.palya = None
+            self.racs_minta = {int(k): v for k, v in (d.get("palya_minta") or {}).items()}
+            if self.palya and not self.racs_minta:
+                # régebbi mentés: a kész rajz pontjai egy-egy mintaként számítanak, és a további tiszta körök felülírják
+                hossz_r = PALYA_RACS
+                self.racs_minta = {int(p[2] // hossz_r): [list(p)] for p in self.palya}
             self.szektorhatar = d.get("szektorhatar", [None, None])
         except (OSError, ValueError):
             self.legjobb, self.palya, self.szektorhatar = None, None, [None, None]
@@ -478,9 +503,53 @@ class Feldolgozo:
     def _ment(self):
         try:
             with open(self._fajl(), "w", encoding="utf-8") as f:
-                json.dump({"legjobb": self.legjobb, "palya": self.palya, "szektorhatar": self.szektorhatar}, f)
+                json.dump({"legjobb": self.legjobb, "palya": self.palya, "szektorhatar": self.szektorhatar,
+                           "palya_minta": {str(k): v for k, v in self.racs_minta.items()}}, f)
         except OSError:
             pass
+
+    def _racs_minta(self, v, k):
+        """Egy autó áthaladása a pálya k-adik 10 méteres szakaszán. Csak a tiszta áthaladás számít: legalább 60 km/h,
+        nem forog (a haladási irány és az orr iránya közel egyezik), és egy autó egy körben egy szakaszt egyszer ad.
+        A szakasz pontja a minták mediánja – egy pördülés, pályaelhagyás nem rontja el; ha valami mégis kilóg,
+        a medián körül 6 méternél messzebbi minták kiesnek."""
+        vx, vz = v.mLocalVel.x, v.mLocalVel.z
+        seb = math.hypot(vx, vz)
+        most = time.time()
+        if seb == 0.0:
+            # a játék nem adta a sebességet (pl. dedikált szerver): a helyváltozásból becsüljük (legalább 0,1 mp-en át)
+            elozo = self.__dict__.setdefault("_poz_elozo", {}).get(v.mID)
+            if not elozo or most - elozo[0] > 1.0:
+                self._poz_elozo[v.mID] = (most, v.mPos.x, v.mPos.z)
+                return
+            if most - elozo[0] < 0.1:
+                return
+            self._poz_elozo[v.mID] = (most, v.mPos.x, v.mPos.z)
+            seb, vx = math.hypot(v.mPos.x - elozo[1], v.mPos.z - elozo[2]) / (most - elozo[0]), 0.0
+        if seb < 16.7 or abs(vx) > 0.35 * seb:          # lassú, vagy oldalazva / keresztben csúszik
+            return
+        lat = self.racs_latott.setdefault(k, set())
+        par = (v.mID, v.mTotalLaps)
+        if par in lat:
+            return
+        lat.add(par)
+        if len(lat) > 60:
+            lat.clear()
+        m = self.racs_minta.setdefault(k, [])
+        if len(m) >= PALYA_MINTA_MAX:
+            return                                       # ez a szakasz már elég pontos
+        m.append([round(v.mPos.x, 1), round(v.mPos.z, 1), round(v.mLapDist, 1)])
+        uj = palya_median(m)
+        if uj != self.racs.get(k):
+            self.racs[k] = uj
+            if self.palya:
+                self.palya_valtozott = self.palya_valtozott or time.time()
+
+    def palya_ujra(self):
+        """A pályarajz újrakezdése (a gépen, gombbal): a mentett rajz és minták törlődnek, a következő körökből újra épül."""
+        self.palya, self.racs, self.racs_minta, self.racs_latott = None, {}, {}, {}
+        self.palya_valtozott = 0.0
+        self._ment()
 
     def serules_friss(self, en, autok):
         """A REST "wearables" a játék javító-menüjének adata, és javítás után nem mindig frissül.
@@ -615,20 +684,20 @@ class Feldolgozo:
             self._betolt()
             self.kor_minta, self.palya_gyujt, self.akt_kor = [], [], None
             self.kor_archiv = []
-            self.racs = {}
+            self.racs, self.racs_latott = {}, {}
+            if self.palya:
+                self.racs = {int(p[2] // PALYA_RACS): list(p) for p in self.palya}
             self.fogyasztasok, self.uzema_kor_eleje, self.uzema_ref_d = [], None, 0.0
 
         autok = []
-        rac = 10.0
+        rac = PALYA_RACS
         nracs = max(1, int(hossz // rac))
         for i in range(n):
             v = sc.mVehicles[i]
             vid = v.mID
             bent = bool(v.mInPits)
-            if not self.palya and not bent and 0 <= v.mLapDist < hossz and (v.mPos.x or v.mPos.z):
-                k = int(v.mLapDist // rac)
-                if k not in self.racs:
-                    self.racs[k] = [round(v.mPos.x, 1), round(v.mPos.z, 1), round(v.mLapDist, 1)]
+            if not bent and 0 <= v.mLapDist < hossz and (v.mPos.x or v.mPos.z):
+                self._racs_minta(v, int(v.mLapDist // rac))
             if self.inpit.get(vid) and not bent:
                 self.stint[vid] = v.mTotalLaps
             self.inpit[vid] = bent
@@ -804,6 +873,11 @@ class Feldolgozo:
                        "lap": int(jv.mTotalLaps), "lapDist": round(float(jv.mLapDist), 1),
                        "streamMsgs": self.stream_sorok(self.stream)},
         }
+        if self.palya and self.palya_valtozott and time.time() - self.palya_valtozott > 15:
+            # a kész rajzot is pontosítjuk: az új tiszta áthaladások mediánja (15 mp-enként, mentéssel)
+            self.palya = [self.racs[k] for k in sorted(self.racs)]
+            self.palya_valtozott = 0.0
+            self._ment()
         kesz = False
         if not self.palya and len(self.racs) >= 0.6 * nracs:
             ks = sorted(self.racs)
@@ -811,6 +885,7 @@ class Feldolgozo:
             kesz = len(self.racs) >= 0.97 * nracs or maxres <= 3
         if kesz:   # (majdnem) teljes -> kész, mentjük
             self.palya = [self.racs[k] for k in sorted(self.racs)]
+            self.palya_valtozott = 0.0
             self._ment()
         szakasz = (szoveg(si.mTrackName), si.mSession)
         if szakasz != getattr(self, "szakasz", None):
@@ -1241,6 +1316,10 @@ class Kezelo(BaseHTTPRequestHandler):
             if adat.get("cel") == "hang":
                 RADIO.nemit = False                          # gomb nélkül ne maradjon némítva
             beallitas_ment(RADIO.beall)
+            return self._kuld(200, "application/json", b'{"ok":true}')
+        if ut == "/palya/rajz_ujra" and self._helyi() and FD is not None:
+            # a pályarajz újrakezdése (csak a gépről): a következő tiszta körökből újra épül
+            FD.palya_ujra()
             return self._kuld(200, "application/json", b'{"ok":true}')
         if ut == "/palya/kanyarnev" and self._helyi() and MERNOK is not None:
             # kanyar elnevezése a gépen (a pálya mentén a helyéhez kötve; üres név törli)
