@@ -222,8 +222,11 @@ def esemeny_mondat(nyers, sajat_nev, sajat_id):
     if not b:
         return None
     cimke, a, szoveg = b
-    rolam = (a.get("ID") is not None and str(a.get("ID")) == str(sajat_id)) or \
-            (sajat_nev and (a.get("Driver", "").strip().lower() == sajat_nev.lower() or szoveg.lower().startswith(sajat_nev.lower() + "(")))
+    nev_sor = a.get("Driver", "").strip().lower().split("#")[0].strip()
+    nev_egyezik = bool(sajat_nev) and (nev_sor == sajat_nev.lower() or szoveg.lower().startswith(sajat_nev.lower() + "("))
+    # a játék az autó-azonosítót (ID) szakaszonként újraosztja: ha a sorban más pilóta neve áll, az nem rólad szól
+    masik_nev = bool(sajat_nev) and bool(nev_sor) and not nev_egyezik
+    rolam = nev_egyezik or (not masik_nev and a.get("ID") is not None and str(a.get("ID")) == str(sajat_id))
     if not rolam:
         return None
     if cimke == "Penalty":
