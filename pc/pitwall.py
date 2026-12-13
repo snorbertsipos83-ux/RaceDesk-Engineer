@@ -40,7 +40,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "4.6"
+VERZIO = "4.7"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -1018,7 +1018,7 @@ class Kezelo(BaseHTTPRequestHandler):
                 return self._kuld(200, "image/png" if f.endswith(".png") else "image/jpeg", fh.read())
         if ut == "/ping":
             return self._kuld(200, "text/plain; charset=utf-8", f"PITWALL {VERZIO} {socket.gethostname()}".encode())
-        if ut.startswith("/archiv/") and MERNOK is not None:
+        if ut.startswith("/archiv/") and MERNOK is not None and self._helyi():
             # archívum: keresés és visszanézés (csak olvasás, minden eszközről)
             q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).items()}
             A = MERNOK.archiv
@@ -1070,7 +1070,7 @@ class Kezelo(BaseHTTPRequestHandler):
         if ut in ("/", "/index.html"):
             with open(eroforras(os.path.join("web", "index.html")), "rb") as f:
                 return self._kuld(200, "text/html; charset=utf-8", f.read())
-        if ut == "/tts" and HANG is not None and MERNOK is not None:
+        if ut == "/tts" and HANG is not None and MERNOK is not None and self._helyi():
             q = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
             ny = "en" if q.get("l", ["hu"])[0] == "en" else "hu"
             szoveg, hang = None, None
@@ -1123,7 +1123,7 @@ class Kezelo(BaseHTTPRequestHandler):
     def do_POST(self):
         ut = self.path.split("?", 1)[0]
         n = int(self.headers.get("Content-Length") or 0)
-        if ut == "/mernok/hang":
+        if ut == "/mernok/hang" and self._helyi():
             # rádió gombnyomásra: a felvett hang → szöveg (ElevenLabs) → üzenet a mérnöknek
             if n <= 0 or n > 8_000_000:
                 return self._kuld(400, "application/json", b'{"ok":false,"err":"meret"}')
@@ -1169,12 +1169,12 @@ class Kezelo(BaseHTTPRequestHandler):
             if st:
                 MERNOK.palya_frissit(st, True)
             return self._kuld(200, "application/json", b'{"ok":true}')
-        if ut == "/radio/nemit" and RADIO is not None:
-            # a kormánygombbal elnémított hang visszakapcsolása bármelyik eszközről (ártalmatlan, ezért nem csak a gépről)
+        if ut == "/radio/nemit" and RADIO is not None and self._helyi():
+            # a kormánygombbal elnémított hang visszakapcsolása (csak a gépről: a telefon és a tévé csak néző)
             RADIO.nemit = bool(adat.get("nemit"))
             return self._kuld(200, "application/json", b'{"ok":true}')
-        if ut == "/mernok/uzenet":
-            # írásos üzenet a mérnöknek (bármelyik eszközről)
+        if ut == "/mernok/uzenet" and self._helyi():
+            # írásos üzenet a mérnöknek (csak a gépről)
             szoveg_ = str(adat.get("szoveg", "")).strip()[:500]
             if not szoveg_ or MERNOK is None:
                 return self._kuld(400, "application/json", b'{"ok":false}')

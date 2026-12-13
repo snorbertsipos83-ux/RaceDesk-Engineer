@@ -255,10 +255,10 @@ body.portrait #help{display:none}
     <div class="blk trk"><span class="lbl">Pálya</span><span class="val" id="hTrack">–</span></div>
     <div class="blk"><span class="lbl">Levegő / Pálya</span><span class="val" id="hTemp">–</span></div>
     <div class="blk" id="hrBlk" style="display:none"><span class="lbl">Pulzus</span><span class="val" id="hHr" style="color:#ff5a6e">–</span></div>
-    <div class="blk" id="hVol" title="Hang ki/be (M)"><span class="lbl">Hang</span><span class="val" id="hVolV">🔊</span></div>
+    <div class="blk" id="hVol" title="Hang ki/be (M)" style="display:none"><span class="lbl">Hang</span><span class="val" id="hVolV">🔊</span></div>
     <div class="blk" id="flag"><span class="lbl" style="color:#06140a">Zászló</span><span class="val" id="hFlag" style="color:#06140a">–</span></div>
     <div class="grow"></div>
-    <div id="tabs"><div data-p="0"><span>1</span>VERSENY</div><div data-p="1"><span>2</span>TELEMETRIA</div><div data-p="2"><span>3</span>AUTÓ</div><div data-p="3"><span>4</span>IDŐJÁRÁS</div><div data-p="4"><span>5</span>GARÁZS</div><div data-p="5"><span>6</span>MÉRNÖK</div><div data-p="6"><span>7</span>ARCHÍVUM</div></div>
+    <div id="tabs"><div data-p="0"><span>1</span>VERSENY</div><div data-p="1"><span>2</span>TELEMETRIA</div><div data-p="2"><span>3</span>AUTÓ</div><div data-p="3"><span>4</span>IDŐJÁRÁS</div><div data-p="4"><span>5</span>GARÁZS</div><div data-p="5"><span>6</span>MÉRNÖK</div><div data-p="6" id="tabArch" style="display:none"><span>7</span>ARCHÍVUM</div></div>
     <div class="blk"><span class="conn" id="hConn"><span class="dot"></span>DEMÓ</span><span class="val" id="hClock" style="font-size:20px">–</span></div>
   </div>
 
@@ -800,7 +800,7 @@ function teleLista(st){
   if(location.protocol==='file:' || performance.now()-TV.listT<4000) return; TV.listT=performance.now();
   fetch('/tele/korok').then(r=>r.json()).then(j=>{ TV.list=j; teleSelek(); delete TV.cache.best; }).catch(()=>{});
   // korábbi alkalmak legjobb körei ugyanezen a pályán, ugyanezzel az autóval (az archívumból)
-  if(st.session&&st.me&&performance.now()-(TV.archT||0)>60000){ TV.archT=performance.now();
+  if(window.HELYI&&st.session&&st.me&&performance.now()-(TV.archT||0)>60000){ TV.archT=performance.now();
     fetch('/archiv/lista?palya='+encodeURIComponent(st.session.track||'')+'&auto='+encodeURIComponent(st.me.carName||'')).then(r=>r.json()).then(j=>{
       const kesz=(TV.archRef||[]).filter(r=>r.kezi);
       TV.archRef=kesz.concat((j.szakaszok||[]).filter(x=>x.legjobb_kor!=null&&x.nyom_legjobb).slice(0,8).map(x=>({v:`arch:${x.id}:${x.legjobb_kor}`, cim:`${x.datum} · ${x.szakasz} · ${fmtKorido(x.legjobb)}`})).filter(r=>!kesz.some(k=>k.v===r.v)));
@@ -1360,7 +1360,8 @@ let lastRadioId=null, banTimer=null;
 // a kapcsoló állapota elsősorban memóriában él (ha a tárhely nem elérhető, akkor is működjön)
 let localVoice=(()=>{ try{ return localStorage.getItem('rdVoice')!=='0'; }catch(e){ return true; } })();
 let kNemit=false;   // a kormány hang ki/be gombjával elnémítva (minden eszközön egyszerre)
-const voiceOn=()=>localVoice&&!kNemit;
+// a mérnök hangja csak a gépen (fő program) szól; a telefon és a tévé csak kiírja, mit mondott
+const voiceOn=()=>!!window.HELYI&&localVoice&&!kNemit;
 // hangerő ezen az eszközön (10–100 %); a lejátszott hangot ehhez igazítjuk
 let rdVol=(()=>{ try{ const v=+localStorage.getItem('rdVol'); return v>=10&&v<=100?v:100; }catch(e){ return 100; } })();
 let AC=null, hangGain=null;
@@ -1372,14 +1373,14 @@ function hangKijelzo(){ const en=curLang==='en', on=voiceOn();
   const b=$('bVoice'); if(b) b.textContent=(en?'Voice on this device: ':'Hang ezen az eszközön: ')+(on?(en?'ON':'BE')+' · '+rdVol+'%':(en?'OFF':'KI')+(kNemit?(en?' (wheel button)':' (kormánygomb)'):''));
   if($('bVolDn')){ $('bVolDn').textContent=en?'Volume −':'Hangerő −'; $('bVolUp').textContent=en?'Volume +':'Hangerő +'; } }
 function kormanyNemitFel(){ kNemit=false; post('/radio/nemit',{nemit:false}); }
-function hangKiBe(){ if(kNemit){ kormanyNemitFel(); localVoice=true; try{ localStorage.setItem('rdVoice','1'); }catch(e){} acGet(); speak(curLang==='en'?'Radio on.':'Rádió bekapcsolva.', curLang); hangKijelzo(); return; }
+function hangKiBe(){ if(!window.HELYI) return; if(kNemit){ kormanyNemitFel(); localVoice=true; try{ localStorage.setItem('rdVoice','1'); }catch(e){} acGet(); speak(curLang==='en'?'Radio on.':'Rádió bekapcsolva.', curLang); hangKijelzo(); return; }
   const off=localVoice; localVoice=!off; try{ localStorage.setItem('rdVoice', off?'0':'1'); }catch(e){}
   if(off) stopSpeak(); else { acGet(); speak(curLang==='en'?'Radio on.':'Rádió bekapcsolva.', curLang); } hangKijelzo(); }
 // rövid sípszó a beállított hangerőn (nem fogyaszt ElevenLabs-keretet)
 function hangSip(){ const c=acGet(); if(!c||c.state!=='running') return;
   try{ const o=c.createOscillator(), g=c.createGain(), t=c.currentTime; o.frequency.value=880; g.gain.setValueAtTime(0.25*rdVol/100,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.18);
     o.connect(g).connect(c.destination); o.start(t); o.stop(t+0.2); }catch(e){} }
-function hangero(d){ rdVol=Math.max(10,Math.min(100,rdVol+d)); try{ localStorage.setItem('rdVol',rdVol); }catch(e){}
+function hangero(d){ if(!window.HELYI) return; rdVol=Math.max(10,Math.min(100,rdVol+d)); try{ localStorage.setItem('rdVol',rdVol); }catch(e){}
   if(!localVoice){ localVoice=true; try{ localStorage.setItem('rdVoice','1'); }catch(e){} }   // hangosításra a hang visszakapcsol
   if(kNemit) kormanyNemitFel();
   if(hangGain) hangGain.gain.value=rdVol/100; if(hangMost){ try{ hangMost.volume=hangGain?1:rdVol/100; }catch(e){} }
@@ -1388,6 +1389,7 @@ function stopSpeak(){ hangSor=[]; if(hangMost){ try{ hangMost.pause(); }catch(e)
 // ElevenLabs: a PC szerver adja a hangfájlt (/tts). Sorban játsszuk; a spotter üzenete mindent megszakít.
 let TTS_ON=false, hangSor=[], hangMost=null;
 function hangLejatsz(url, fallback, surgos){
+  if(!window.HELYI) return;
   if(surgos){ hangSor=[]; if(hangMost){ try{ hangMost.pause(); }catch(e){} hangMost=null; } }
   hangSor.push({url,fallback}); if(!hangMost) hangKov(); }
 function hangKov(){ const h=hangSor.shift(); if(!h){ hangMost=null; return; }
@@ -1518,7 +1520,7 @@ function pttMod(){ if(window.RaceDeskRadio && RaceDeskRadio.available && RaceDes
   return null; }
 function pttJelez(t, mp){ const e=$('pttInfo'); e.textContent=t; e.style.display=t?'block':'none'; clearTimeout(PTT.ido); if(t&&mp) PTT.ido=setTimeout(()=>e.style.display='none', mp*1000); }
 function pttGombok(be){ document.querySelectorAll('.ptt').forEach(b=>b.classList.toggle('rec',be)); }
-async function pttStart(){ if(PTT.tart||!PTT.mod) return; PTT.tart=true; PTT.t0=performance.now(); pttGombok(true); pttJelez(curLang==='en'?'🎙 Talk… (release to send)':'🎙 Beszélj… (engedd fel a küldéshez)');
+async function pttStart(){ if(!window.HELYI) return; if(PTT.tart||!PTT.mod) return; PTT.tart=true; PTT.t0=performance.now(); pttGombok(true); pttJelez(curLang==='en'?'🎙 Talk… (release to send)':'🎙 Beszélj… (engedd fel a küldéshez)');
   if(PTT.mod==='android') RaceDeskRadio.start();
   else if(PTT.mod==='ios') webkit.messageHandlers.radio.postMessage('start');
   else { try{ const str=await navigator.mediaDevices.getUserMedia({audio:true}); PTT.darabok=[]; PTT.felv=new MediaRecorder(str);
@@ -1540,7 +1542,7 @@ window.pttKesz=j=>{ const en=curLang==='en';
 function uzenetKuld(){ const t=$('msgIn').value.trim(); if(!t) return; $('msgIn').value='';
   post('/mernok/uzenet',{szoveg:t}).then(j=>pttJelez(j&&j.ok?((curLang==='en'?'Sent: ':'Elküldve: ')+'„'+t+'”'):(curLang==='en'?'Could not send.':'Nem sikerült elküldeni.'),4)); }
 document.addEventListener('DOMContentLoaded',()=>{
-  PTT.mod=pttMod(); if(PTT.mod) $('pttFab').style.display='block'; else $('bPtt').style.display='none';
+  PTT.mod=pttMod(); if(!PTT.mod) $('bPtt').style.display='none';     // a lebegő rádiógomb csak a gépen (lásd /helyi)
   document.querySelectorAll('.ptt').forEach(b=>{ b.addEventListener('pointerdown',e=>{ e.preventDefault(); try{ b.setPointerCapture(e.pointerId); }catch(_){} pttStart(); });
     b.addEventListener('pointerup',pttStop); b.addEventListener('pointercancel',pttStop); b.addEventListener('contextmenu',e=>e.preventDefault()); });
   // PC-n: a T billentyű nyomva tartása is rádió (ha nem írsz épp a mezőbe)
@@ -1588,8 +1590,10 @@ document.addEventListener('DOMContentLoaded',()=>{
   mc.addEventListener('touchend',()=>{ csip=null; });
   // az API-kulcs mezőt csak a PC-n mutatjuk (tévén / telefonon nincs értelme, ott a szerver el sem fogadná)
   // csak a PC-n: API-kulcs, mérnök-állapot (tudásbázis, AI, szabály alapú rádió) és hangpróba
-  const csakPC=['keyRow','elRow','numRow','carRow','teleMentRow','msgRow','whlRow','whlHangRow','engStatus','bVoiceTest','bDeb']; csakPC.forEach(id=>$(id).style.display='none');
-  fetch('/helyi').then(r=>r.json()).then(j=>{ if(j&&j.helyi){ csakPC.forEach(id=>$(id).style.display=''); window.HELYI=true; hangLista(); } }).catch(()=>{});
+  // a telefon és a tévé csak követi az adatokat: a vezérlés, a hang és az archívum csak a gépen (fő program) van
+  const csakPC=['keyRow','elRow','numRow','carRow','teleMentRow','msgRow','whlRow','whlHangRow','engStatus','bVoiceTest','bDeb','bVoice','bVolDn','bVolUp','hVol']; csakPC.forEach(id=>$(id).style.display='none');
+  fetch('/helyi').then(r=>r.json()).then(j=>{ if(j&&j.helyi){ csakPC.forEach(id=>$(id).style.display=''); window.HELYI=true; hangLista();
+    $('tabArch').style.display=''; NP=7; if(PTT.mod) $('pttFab').style.display='block'; hangKijelzo(); } }).catch(()=>{});
   $('bTeleMent').onclick=()=>{ $('teleMentInfo').textContent='…'; post('/telemetria/ment',{}).then(r=>r&&r.json?r.json():r).then(j=>{
     $('teleMentInfo').textContent = j&&j.ok ? (curLang==='en'?'Saved: ':'Elmentve: ')+'RaceDesk_adatok/telemetria/'+j.fajl : (curLang==='en'?'No best lap yet':'Még nincs legjobb kör'); }).catch(()=>{ $('teleMentInfo').textContent=curLang==='en'?'Save failed':'A mentés nem sikerült'; }); };
   $('carIn').onchange=()=>{ const f=$('carIn').files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>post('/autokep',{kep:r.result}).then(()=>{ $('carIn').value=''; }); r.readAsDataURL(f); };
@@ -1639,7 +1643,7 @@ function applyLang(l){ curLang=l; trTree(document.body);
 
 // ---------- lapozás (távirányító D-pad: bal/jobb, vagy 1-2-3) ----------
 let page=0;
-const NP=7;
+let NP=6;        // a 7. fül (Archívum) csak a gépen
 const TV_TIPP=['◀ ▶ lapozás · ▲▼ versenyző kijelölése','◀ ▶ lapozás · ▲▼ nagyítás · OK következő kör','◀ ▶ lapozás · ▲▼ görgetés','◀ ▶ lapozás · ▲▼ nagyítás · OK térkép/műhold','◀ ▶ lapozás · ▲▼ görgetés','◀ ▶ lapozás · ▲▼ választás · OK megnyomás','◀ ▶ lapozás · ▲▼ szakasz kiválasztása · OK legjobb köre referenciának'];
 function tippFrissit(){ const h=$('help'); if(h){ h.textContent=TV_TIPP[page]||TV_TIPP[0]; trTree(h); } }
 // az aktív oldal görgethető része (ha van); különben az oldal maga
@@ -1654,7 +1658,7 @@ document.addEventListener('keydown',e=>{ const k=e.key;
   else if(k==='ArrowLeft'||k==='MediaRewind'||k==='PageUp') { setPage(page-1); e.preventDefault(); }
   else if(k==='ArrowDown') { vert(1); e.preventDefault(); }
   else if(k==='ArrowUp') { vert(-1); e.preventDefault(); }
-  else if(k>='1'&&k<='7') setPage(+k-1);
+  else if(k>='1'&&k<=String(NP)) setPage(+k-1);
   else if(/INPUT|SELECT|TEXTAREA/.test((document.activeElement||{}).tagName||'')) return;
   else if(k==='m'||k==='M') { hangKiBe(); e.preventDefault(); }
   else if(k==='+') { hangero(10); e.preventDefault(); }
