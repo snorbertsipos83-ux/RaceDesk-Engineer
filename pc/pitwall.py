@@ -40,7 +40,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "5.1"
+VERZIO = "5.2"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -399,18 +399,32 @@ def futam_nev(s):
     return "VERSENY"
 
 
-def zaszlo(si):
+def zaszlo(si, sajat_sarga=False):
+    """A fejléc zászlója. Helyi sárga csak akkor, ha a játék a te autódra jelzi (mIndividualPhase = 10): a Le Mans
+    Ultimate szektorjelzője a pálya bármely pontján lévő apró esetre is felkapcsol (a zászló-napló szerint percenként
+    többször), a játék pedig csak a baleset előtt mutat sárgát – ezért a szektorjelző itt nem számít."""
     if si.mGamePhase == 7:
         return "RED"
     if si.mGamePhase == 8:
         return "CHK"
     if si.mGamePhase == 6:
         return "FCY"
-    if any(si.mSectorFlag[i] == 1 for i in range(3)):
+    if sajat_sarga:
         return "YELLOW"
     if si.mGamePhase == 5:
         return "GREEN"
     return "NONE"
+
+
+def boxveszteseg_ertek(beall, palya):
+    """A pályán mért boxveszteség, ha hihető (8–60 mp; a 4.8–5.1 a boxban állást is beleszámolta, az ilyen régi
+    mérés kimarad), különben a beállított alapérték (32 mp)."""
+    v = (beall.get("boxveszteseg_palyankent") or {}).get(palya)
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        v = None
+    return v if v and 8 < v < 60 else float(beall.get("boxveszteseg_mp", 32))
 
 
 PALYA_RACS = 10.0        # a pályarajz szakaszhossza (m)
@@ -856,13 +870,13 @@ class Feldolgozo:
                         "timeLeft": max(0.0, si.mEndET - si.mCurrentET) if si.mEndET > 0 else -1,
                         "maxLaps": si.mMaxLaps if 0 < si.mMaxLaps < 10000 else None,
                         "track": szoveg(si.mTrackName), "air": si.mAmbientTemp, "trackTemp": si.mTrackTemp,
-                        "rain": si.mRaining, "flag": zaszlo(si), "cloud": si.mDarkCloud,
+                        "rain": si.mRaining, "flag": zaszlo(si, bool(jv is not None and getattr(jv, "mIndividualPhase", 0) == 10)), "cloud": si.mDarkCloud,
                         "wetMin": si.mMinPathWetness, "wetAvg": si.mAvgPathWetness, "wetMax": si.mMaxPathWetness,
                         "windSpeed": round(math.sqrt(si.mWind.x ** 2 + si.mWind.y ** 2 + si.mWind.z ** 2), 1),
                         "windDir": round(math.degrees(math.atan2(si.mWind.x, si.mWind.z)) % 360) if (si.mWind.x or si.mWind.z) else None},
             "cars": autok, "trackLen": hossz,
             # boxveszteség: a pályán mért (a saját kiállásaidból), különben az alapérték
-            "pitLoss": float((self.beall.get("boxveszteseg_palyankent") or {}).get(szoveg(si.mTrackName)) or self.beall.get("boxveszteseg_mp", 32)),
+            "pitLoss": boxveszteseg_ertek(self.beall, szoveg(si.mTrackName)),
             "sectors": [s for s in self.szektorhatar if s],
             "me": en or None,
             "_extra": {"phase": si.mGamePhase, "sectorFlags": [int(si.mSectorFlag[i]) for i in range(3)],

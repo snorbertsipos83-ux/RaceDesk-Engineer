@@ -197,6 +197,9 @@ def vezeteknev(c):
     return n.split()[-1] if n else "?"
 
 
+ELOTTE_MAX_M = 500     # ennyi méteren belül szólunk a lassú / álló autóról (200 km/h-nál kb. 9 mp)
+
+
 class Mernok:
     def __init__(self, beall, adatmappa):
         self.beall = beall
@@ -358,6 +361,12 @@ class Mernok:
         self.tartottak_kiadasa()
         if me_car.get("inPit"):
             self._box_korben = True
+        # a boxban állva töltött idő (tankolás, kerékcsere): ezt a boxveszteségből kivonjuk, mert a kiszolgálás hossza változik
+        most_l = time.time()
+        dt_l = most_l - getattr(self, "_allas_t", most_l)
+        self._allas_t = most_l
+        if me_car.get("inPit") and (st["me"].get("speed") or 0) < 3 and 0 < dt_l < 1.0:
+            self._allas_korben = getattr(self, "_allas_korben", 0.0) + dt_l
         e = self.elozo
         fazis, sz_flag, blue = extra.get("phase"), extra.get("sectorFlags", [0, 0, 0]), extra.get("blue", False)
         rend = self.beall.get("szektor_zaszlo_sorrend", "rf2")  # rf2: [0]=3. szektor, [1]=1., [2]=2. – mint a játék mSector-a; a játék jelzése igazolja
@@ -392,8 +401,8 @@ class Mernok:
                 if k in lattam:
                     continue                    # a játék ugyanazt a sort többször is kiadja
                 lattam.add(k)
-                if len(lattam) > 5000:
-                    lattam.clear()
+                if len(lattam) > 50000:
+                    lattam.clear()                  # (egy versenyhétvége sorai bőven elférnek benne)
                 self._nyers_naplo("stream", esem["nyers"])
                 r = esemeny_mondat(esem["nyers"], me_car.get("name") or "", me_car.get("id"))
                 if r:
@@ -631,7 +640,13 @@ class Mernok:
             sargaban = csz in sarga_szektorok
             if sargaban:
                 helyi.add(csz)
-            if sajat_seb <= 15 or not (40 < elotte < 1200):
+            if sajat_seb <= 15 or not (40 < elotte < ELOTTE_MAX_M):
+                continue
+            # régóta (90 mp-e) ugyanott álló autó (kiesett, kilépett, a pálya szélén parkol): körönként nem mondjuk újra,
+            # csak egyszer – és akkor újra, ha közben elmozdult (100 m-nél többet)
+            bej = self.__dict__.setdefault("_allo_bejelentve", {})
+            regota = most - lassu_ota.get(c["id"], most) > 90
+            if regota and c["id"] in bej and abs(bej[c["id"]] - c["lapDist"]) < 100:
                 continue
             m = int(round(elotte / 50.0) * 50) or 50
             hu_hol, en_hol = self._kanyar_nal(c["lapDist"], L)
@@ -643,9 +658,13 @@ class Mernok:
                     mi = Ketnyelvu("álló" if seb < 1.5 else "lassú", "álló" if seb < 1.5 else "lassú", "Stopped" if seb < 1.5 else "Slow")
                     self.mond(self.T("yellow_car", m=m, mi=mi, hol=hol_k), "flag", f"sargaauto{c['id']}", 40)
                     aktiv[c["id"]] = {"t": most}
-            elif elotte < 1000 and seb < 8:
+                    if seb < 1.5:
+                        bej[c["id"]] = c["lapDist"]
+            elif seb < 8:
                 self.mond(self.T("stopped_ahead" if seb < 1.5 else "slow_ahead", m=m, nev=c.get("name", ""), hol=hol_k),
                           "flag", f"lassu{c['id']}", 25)
+                if seb < 1.5:
+                    bej[c["id"]] = c["lapDist"]
         # elhagytad: a bemondott sárga autó mögötted van (vagy újra gyors), és előtted nincs másik sárga
         lassu_id = set(lassu_ota)          # amíg nem mérjük újra gyorsnak, lassúnak számít (nem minden lépésben mérünk)
         for cid in list(aktiv):
@@ -789,9 +808,11 @@ class Mernok:
                            "karkasz": [t.get("carcass") for t in tyres], "kopas": [t.get("wear") for t in tyres],
                            "nyomas": [t.get("press") for t in tyres], "fek": [t.get("brake") for t in tyres],
                            "hely": me_car["pos"], "box": bool(me_car.get("inPit")) or bool(getattr(self, "_box_korben", False)),
+                           "allas_s": round(getattr(self, "_allas_korben", 0.0), 1),
                            "pulzus": (st.get("hr") or {}).get("bpm")})
         self.korok = self.korok[-80:]
         self._box_korben = bool(me_car.get("inPit"))
+        self._allas_korben = 0.0
         ses = st["session"]
         try:
             self._strat_kor(st, me_car, me, legjobb or utolso)
@@ -864,6 +885,8 @@ class Mernok:
         if self.kiertekeles.get("busy"):
             return False
         self.kiertekeles.update({"busy": True, "err": ""})
+        # a kiértékelés ahhoz a szakaszhoz tartozik, amelyikben kérték (amíg elkészül, a játék már a következőt indíthatja)
+        self._kiert_cel = self.naplo.cel()
         self.q.put(("debrief", ok))
         return True
 
@@ -1089,11 +1112,14 @@ class Mernok:
         self._ve_tort = h
         vpl = (sum(self._ve_fogy[-3:]) / len(self._ve_fogy[-3:])) if getattr(self, "_ve_fogy", None) else None
         # boxveszteség: a saját kiállásaidból mérve, pályánként megjegyezve
-        bv = strategia.boxveszteseg([{"ido": k.get("ido_s"), "box": k.get("box")} for k in self.korok])
+        bv = strategia.boxveszteseg([{"ido": k.get("ido_s"), "box": k.get("box"), "allas": k.get("allas_s") or 0} for k in self.korok])
         palya = st["session"].get("track")
         if bv and palya:
             tar = self.beall.setdefault("boxveszteseg_palyankent", {})
-            if abs((tar.get(palya) or 0) - bv) >= 0.5:
+            regi = tar.get(palya)
+            if not isinstance(regi, (int, float)) or not 8 < regi < 60:
+                regi = 0                                  # a régi, a boxban állást is tartalmazó mérés nem számít
+            if abs(regi - bv) >= 0.5:
                 tar[palya] = bv
                 cb = getattr(self, "ment_cb", None)
                 if cb:
@@ -1110,7 +1136,9 @@ class Mernok:
         er = strategia.eroforras(me, vpl)
         ab = strategia.ablak(hatra, er["kor"], er["tank_kor"], akt)
         box_v = st.get("pitLoss") or 32
-        vissza = strategia.visszaallas(st, me_car, box_v, kor_ido)
+        # a visszaállás becsléséhez a kiszolgálás (tankolás, kerékcsere) ideje is kell: a legutóbbi mért állásidő
+        allasok = [k.get("allas_s") for k in self.korok if (k.get("allas_s") or 0) > 3]
+        vissza = strategia.visszaallas(st, me_car, box_v + (allasok[-1] if allasok else 0), kor_ido)
         spor = strategia.sporolas(hatra, er["kor"], (ab or {}).get("kiallas"))
         self.strat = {"hatralevo_kor": hatra, "uzemanyag_kor": er["uzemanyag_kor"] and round(er["uzemanyag_kor"], 1),
                       "ve_kor": er["ve_kor"] and round(er["ve_kor"], 1), "korlat": er["korlat"], "kiallas": (ab or {}).get("kiallas"),
@@ -1273,7 +1301,7 @@ class Mernok:
             "uzemanyag_L": round(me.get("fuel", 0), 2),
             "fogyasztas_L_kor": round(me.get("fuelPerLap"), 2) if (me.get("fuelPerLap") or 0) > 0 else "még nincs mérve",
             "virt_energia": me.get("ve") if (me.get("ve") or -1) >= 0 else "ebben az autóban nincs", "korulotted": szomszed, "utolso_korok": self.korok[-8 if reszletes else -4:],
-            "eddigi_radio": [m["text"] for m in self.uzenetek[-6:]],
+            "eddigi_radio": [str(m["text"]) for m in self.uzenetek if m.get("kind") != "log"][-6:],
             "pilota_pulzus_bpm": (st.get("hr") or {}).get("bpm") or "nincs mérés (Apple Watch nincs csatlakoztatva)",
             "gumik_most": self._gumik(me),
             "motor_most": {"viz_C": me.get("water"), "olaj_C": me.get("oil"), "sebesseg_kmh": me.get("speed"), "fokozat": me.get("gear"),
@@ -1486,7 +1514,7 @@ class Mernok:
                           "hol emelkedett meg (pl. forgalom, hibák után), és ha kell, adj tanácsot a nyugodt légzésre és a ritmusra.")
                     v = self._api(self.beall.get("mernok_modell_elemzes", "claude-sonnet-5-5"), self._rendszer(), uz, 8000, folytatas=2)
                     self.kiertekeles.update({"text": v, "t": time.time(), "busy": False, "err": ""})
-                    self.naplo.kiertekeles(v)
+                    self.naplo.kiertekeles(v, getattr(self, "_kiert_cel", None))
                     self.llm_allapot = "ok"
             except urllib.error.HTTPError as e:
                 try:

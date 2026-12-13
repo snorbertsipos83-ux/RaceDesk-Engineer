@@ -44,10 +44,18 @@ class Naplo:
             self.akt["idojaras"] = idojaras
         self.ment()
 
-    def kiertekeles(self, szoveg):
-        if self.akt and szoveg:
-            self.akt["kiertekelesek"].append({"ido": time.strftime("%H:%M"), "szoveg": szoveg})
-            self.ment()
+    def cel(self):
+        """Az aktuális szakasz (adat, fájl) – a később elkészülő kiértékelés ide kerül, akkor is, ha közben új szakasz indult."""
+        return (self.akt, self.fajl) if self.akt else None
+
+    def kiertekeles(self, szoveg, cel=None):
+        if not szoveg:
+            return
+        akt, fajl = cel if cel and cel[0] is not None else (self.akt, self.fajl)
+        if not akt:
+            return
+        akt["kiertekelesek"].append({"ido": time.strftime("%H:%M"), "szoveg": szoveg})
+        self._ment(akt, fajl)
 
     def radio(self, szoveg):
         if self.akt and szoveg:
@@ -55,14 +63,17 @@ class Naplo:
             self.ment()                      # azonnal mentjük, hogy minden rádióüzenet visszanézhető legyen
 
     def ment(self):
-        if not self.akt or not self.akt["korok"] and not self.akt["kiertekelesek"]:
+        self._ment(self.akt, self.fajl)
+
+    def _ment(self, akt, fajl):
+        if not akt or not fajl or not akt["korok"] and not akt["kiertekelesek"]:
             return                       # üres szakaszt (pl. csak menü) nem mentünk
         with self.lock:
             try:
-                tmp = self.fajl + ".tmp"
+                tmp = fajl + ".tmp"
                 with open(tmp, "w", encoding="utf-8") as f:
-                    json.dump(self.akt, f, ensure_ascii=False, indent=1)
-                os.replace(tmp, self.fajl)
+                    json.dump(akt, f, ensure_ascii=False, indent=1)
+                os.replace(tmp, fajl)
             except OSError:
                 pass
 

@@ -92,7 +92,8 @@ def visszaallas(st, me_car, box_veszt, kor_ido):
 
 
 def boxveszteseg(korok):
-    """A saját kiállásokból: (bemenő kör + kijövő kör) − 2 × a tiszta körök mediánja. korok: [{"ido", "box"}] sorrendben."""
+    """A saját kiállásokból: (bemenő kör + kijövő kör) − 2 × a tiszta körök mediánja − a boxban állva töltött idő
+    (a tankolás / kerékcsere hossza kiállásonként más, ezt a stratégia külön számolja). korok: [{"ido", "box", "allas"}]."""
     tiszta = [k["ido"] for k in korok if k.get("ido") and not k.get("box")]
     if len(tiszta) < 3:
         return None
@@ -100,7 +101,7 @@ def boxveszteseg(korok):
     ki = []
     for a, b in zip(korok, korok[1:]):
         if a.get("box") and b.get("box") and a.get("ido") and b.get("ido"):
-            v = a["ido"] + b["ido"] - 2 * ref
-            if 8 < v < 150:
+            v = a["ido"] + b["ido"] - 2 * ref - (a.get("allas") or 0) - (b.get("allas") or 0)
+            if 8 < v < 60:
                 ki.append(v)
     return round(median(ki), 1) if ki else None
