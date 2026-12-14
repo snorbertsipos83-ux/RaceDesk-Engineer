@@ -369,7 +369,7 @@ class Mernok:
             self._allas_korben = getattr(self, "_allas_korben", 0.0) + dt_l
         e = self.elozo
         fazis, sz_flag, blue = extra.get("phase"), extra.get("sectorFlags", [0, 0, 0]), extra.get("blue", False)
-        rend = self.beall.get("szektor_zaszlo_sorrend", "rf2")  # rf2: [0]=3. szektor, [1]=1., [2]=2. – mint a játék mSector-a; a játék jelzése igazolja
+        rend = self._zaszlo_sorrend()
         szektor_nev = (lambda i: {0: 3, 1: 1, 2: 2}[i]) if rend == "rf2" else (lambda i: i + 1)
         if e:
             # --- zászlók ---
@@ -437,6 +437,15 @@ class Mernok:
             if st["session"]["name"] == "VERSENY" and me_car["pos"] != e["pos"]:
                 self.mond(self.T("pos", pos=me_car["pos"]), "pos", "pos", 8)
         self.elozo = {"phase": fazis, "sectorFlags": list(sz_flag), "me": dict(st["me"]), "pos": me_car["pos"]}
+
+    def _zaszlo_sorrend(self):
+        """A szektorjelzők sorrendje. A Le Mans Ultimate-ben egyenes: [0] = 1. szektor, [1] = 2., [2] = 3. – a 2026. 12. 14-i
+        próbaversenyen a játék „sárga zászló az 1. szektorban” üzenetekor (a pilóta megpördült az 1. szektorban) és
+        egy falnak csapódott autónál is a [0] jelző gyulladt fel. (Az rFactor 2 leírása szerinti „[0] = 3. szektor”
+        sorrend az LMU-ban rossz szektort mondott.) Csak a játék autónkénti jelzéséből igazolt sorrend írhatja felül."""
+        if self.beall.get("szektor_zaszlo_forras") == "jatek":
+            return self.beall.get("szektor_zaszlo_sorrend", "egyenes")
+        return "egyenes"
 
     def _zaszlo_naplo(self, extra, fazis, sz_flag):
         """Zászló-napló (RaceDesk_adatok/zaszlo_naplo.log): minden változásnál a játék nyers zászló-adatai –
@@ -525,14 +534,14 @@ class Mernok:
                 pass
 
     def _sarga(self, st, me_car, sz_flag, sajat, szektor_nev, helyi=None, jatek_mod=False):
-        """Sárga zászló úgy, ahogy a játék versenyirányítója mutatja: csak a te szektorodban, vagy ha 400 m-en belül
-        érsz a következő sárga szektorba; a boxban / garázsban nem. A pár másodperces villogást kiszűri
-        (legalább 2 mp-ig kell fennállnia), a „tiszta” csak bemondott sárga után jön, szektoronként legfeljebb félpercenként."""
+        """Sárga zászló úgy, ahogy a játék mondja: amikor a te szektorodban sárga van (felgyullad, amíg ott vagy, vagy
+        sárga szektorba érsz) – a boxban / garázsban nem. Az 1 mp-nél rövidebb villogást kiszűri, szektoronként
+        legfeljebb félpercenként szól; a „tiszta” csak bemondott sárga után jön, ha a szektorodban kialszik."""
         most = time.time()
         S = getattr(self, "_sarga_all", None)
         if S is None:
             S = self._sarga_all = {i: {"ota": None, "mondva": False, "utolso": 0.0, "tiszta_ota": None} for i in range(3)}
-        boxban = bool(me_car.get("inPit")) or (st["me"].get("speed") or 0) < 5
+        boxban = bool(me_car.get("inPit"))       # (megpördülve, állva is szól – a játék is)
         L = st.get("trackLen") or 0
         hatar = st.get("sectors") or []                 # [1. szektor vége, 2. szektor vége] méterben
         d = me_car.get("lapDist") or 0
@@ -545,23 +554,21 @@ class Mernok:
             if sarga:
                 a["tiszta_ota"] = None
                 a["ota"] = a["ota"] or most
-                ram_tartozik = sz == sajat or (sz == kov and kozel_kov)
+                ram_tartozik = sz == sajat
                 if helyi and sz in helyi:
                     # ebben a szektorban a baleset helye ismert: azt a mérnök pontosan, méterre mondja (_lassu_elottem)
                     a["mondva"] = a["mondva"] or most - a["ota"] >= 2.0
                     a["helyi"] = True
                     continue
-                if not a["mondva"] and most - a["ota"] >= 2.0 and ram_tartozik and not boxban and most - a["utolso"] > 30:
-                    # A Le Mans Ultimate a szektorjelzőt az egész szektorra, a pálya bármely pontján történt apró esetre is
-                    # felkapcsolja (a zászló-napló szerint percenként többször), a játék viszont csak a baleset előtt mutat
-                    # sárgát. Ezért hely nélkül nem mondjuk be: csak akkor, ha a lassú / álló autót előtted látjuk
-                    # (_lassu_elottem), vagy ha a játék a te autódra jelzi (_jatek_sarga). Itt csak naplózunk.
-                    if jatek_mod or not self.beall.get("szektor_sarga_hang", False):
+                if not a["mondva"] and most - a["ota"] >= 1.0 and ram_tartozik and not boxban and most - a["utolso"] > 30:
+                    # (5.1–5.3 a rossz szektor-sorrend miatt hamis sárgákat mondott, ezért elhallgattattuk; a helyes
+                    # sorrenddel a játékkal együtt szól. A szektor_sarga_hang = false beállítással kikapcsolható.)
+                    if jatek_mod or not self.beall.get("szektor_sarga_hang", True):
                         # a játék maga mondja meg, mikor vagy sárga alatt (_jatek_sarga): itt csak naplózunk
                         self.mond(self.T("sector_yellow", s=sz), "log")
                         a["mondva"], a["utolso"], a["helyi"] = True, most, True
                         continue
-                    self.mond(self.T("sector_yellow_here" if sz == sajat else "sector_yellow_ahead", s=sz), "flag")
+                    self.mond(self.T("sector_yellow_here", s=sz), "flag")
                     a["mondva"], a["utolso"] = True, most
             else:
                 if a["ota"] and not a["mondva"] and most - a["ota"] >= 2.0:
@@ -570,7 +577,7 @@ class Mernok:
                 if a["mondva"]:
                     a["tiszta_ota"] = a["tiszta_ota"] or most
                     if most - a["tiszta_ota"] >= 3.0:
-                        if not a.get("helyi"):         # a helyhez kötött sárgánál az „elhagytad” már elhangzott
+                        if not a.get("helyi") and sz == sajat:   # csak ha még abban a szektorban vagy (különben elhagytad)
                             self.mond(self.T("sector_clear", s=sz), "log" if boxban else "flag")
                         a["mondva"], a["tiszta_ota"], a["helyi"] = False, None, False
 
@@ -628,7 +635,7 @@ class Mernok:
         self._autopoz, self._lassu_ota = uj, lassu_ota
         if len(lassuk) > 5 or fazis not in (None, 5, 6):  # rajt előtt / garázsban / leintés után mindenki lassú: nem baleset
             return set()
-        rend = self.beall.get("szektor_zaszlo_sorrend", "rf2")
+        rend = self._zaszlo_sorrend()
         sz_nev = (lambda i: {0: 3, 1: 1, 2: 2}[i]) if rend == "rf2" else (lambda i: i + 1)
         sarga_szektorok = {sz_nev(i) for i in range(3) if sz_flag[i] == 1}
         # --- bemondás

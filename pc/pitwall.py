@@ -40,7 +40,7 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 
-VERZIO = "5.3"
+VERZIO = "5.4"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -399,10 +399,21 @@ def futam_nev(s):
     return "VERSENY"
 
 
+def sajat_szektor_sarga(si, jv):
+    """Sárga van-e ott, ahol most vagy – ahogy a játék mutatja: a játék autónkénti jelzése, vagy a saját szektorod
+    jelzője. A Le Mans Ultimate-ben a jelzők sorrendje egyenes ([0] = 1. szektor), a te szektorod (mSector) viszont
+    0 = 3. szektor, 1 = 1., 2 = 2."""
+    if jv is None:
+        return False
+    if getattr(jv, "mIndividualPhase", 0) == 10:
+        return True
+    sz = {1: 1, 2: 2, 0: 3}.get(int(jv.mSector), 0)
+    return bool(sz) and si.mSectorFlag[sz - 1] == 1
+
+
 def zaszlo(si, sajat_sarga=False):
-    """A fejléc zászlója. Helyi sárga csak akkor, ha a játék a te autódra jelzi (mIndividualPhase = 10): a Le Mans
-    Ultimate szektorjelzője a pálya bármely pontján lévő apró esetre is felkapcsol (a zászló-napló szerint percenként
-    többször), a játék pedig csak a baleset előtt mutat sárgát – ezért a szektorjelző itt nem számít."""
+    """A fejléc zászlója: helyi sárga akkor, ha ott, ahol vagy, sárga van (sajat_szektor_sarga) – a más szektorok
+    jelzője nem számít."""
     if si.mGamePhase == 7:
         return "RED"
     if si.mGamePhase == 8:
@@ -870,7 +881,7 @@ class Feldolgozo:
                         "timeLeft": max(0.0, si.mEndET - si.mCurrentET) if si.mEndET > 0 else -1,
                         "maxLaps": si.mMaxLaps if 0 < si.mMaxLaps < 10000 else None,
                         "track": szoveg(si.mTrackName), "air": si.mAmbientTemp, "trackTemp": si.mTrackTemp,
-                        "rain": si.mRaining, "flag": zaszlo(si, bool(jv is not None and getattr(jv, "mIndividualPhase", 0) == 10)), "cloud": si.mDarkCloud,
+                        "rain": si.mRaining, "flag": zaszlo(si, sajat_szektor_sarga(si, jv)), "cloud": si.mDarkCloud,
                         "wetMin": si.mMinPathWetness, "wetAvg": si.mAvgPathWetness, "wetMax": si.mMaxPathWetness,
                         "windSpeed": round(math.sqrt(si.mWind.x ** 2 + si.mWind.y ** 2 + si.mWind.z ** 2), 1),
                         "windDir": round(math.degrees(math.atan2(si.mWind.x, si.mWind.z)) % 360) if (si.mWind.x or si.mWind.z) else None},
