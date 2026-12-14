@@ -41,7 +41,7 @@ from hang import Hang
 from muhold import Muhold
 from jatekok import JATEKOK, JatekValaszto
 
-VERZIO = "5.5"
+VERZIO = "5.6"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -1637,6 +1637,8 @@ def fo_ciklus(mem, fd, hz, minta_hz=30):
                         ALLAPOT.teljes = teljes
             except Exception as e:  # sose álljon le a küldés
                 uzenet = {"waiting": f"Feldolgozási hiba: {e}"}
+        if "waiting" in uzenet:
+            uzenet["jatek"] = getattr(mem, "jatek", None) or "lmu"     # a várakozó képernyő ebből tudja, melyik játékra vár
         szoveg_ = json.dumps(uzenet, separators=(",", ":"))
         with ALLAPOT.lock:
             ALLAPOT.uzenet = szoveg_
