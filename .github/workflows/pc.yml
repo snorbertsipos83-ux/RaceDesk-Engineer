@@ -3,7 +3,7 @@ name: RaceDesk Engineer PC (Windows)
 on:
   push:
     branches: [main]
-    paths: ['pc/**', '.github/workflows/pc.yml']
+    paths: ['pc/**', 'telepito/**', '.github/workflows/pc.yml']
   workflow_dispatch:
 
 permissions:
@@ -60,3 +60,76 @@ jobs:
         run: |
           gh release view app >/dev/null 2>&1 || gh release create app --title "RaceDesk Engineer" --notes "A legfrissebb változatok: PC (RaceDesk-Engineer.exe), Android/tévé (RaceDesk-Engineer.apk), iPhone (RaceDesk-Engineer.ipa)." --latest || true
           gh release upload app RaceDesk-Engineer.exe --clobber
+
+  telepito:
+    # telepítő (RaceDesk-Engineer-Setup.exe) + frissítési jegyzék a foltfrissítésekhez
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Indító és futtatókörnyezet (PyInstaller, mappás változat)
+        shell: pwsh
+        run: |
+          pip install pyinstaller sounddevice pyirsdk pyyaml
+          python telepito/fuggosegek_gen.py pc telepito/_fuggosegek.py
+          pyinstaller --noconfirm --onedir --name RaceDesk-Engineer --paths telepito --hidden-import _fuggosegek `
+            --collect-data _sounddevice_data --distpath pc/dist --workpath build_tel --specpath build_tel telepito/inditas.py
+      - name: A program fájljai (app mappa) és a frissítési jegyzék
+        shell: pwsh
+        run: |
+          $indito = python -c "import re;print(re.search(r'^INDITO_VERZIO = (\d+)', open('telepito/inditas.py',encoding='utf-8').read(), re.M).group(1))"
+          python telepito/app_csomag.py pc pc/dist/RaceDesk-Engineer/app frissites.json $env:GITHUB_SHA $indito
+          $ver = (Get-Content frissites.json -Raw | ConvertFrom-Json).verzio
+          "VERZIO=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Próba a csomagolt programmal (demó)
+        shell: pwsh
+        run: |
+          $p = Start-Process -PassThru -FilePath pc/dist/RaceDesk-Engineer/RaceDesk-Engineer.exe -ArgumentList "--demo","--nincs-ablak","--port","8797"
+          Start-Sleep -Seconds 12
+          $j = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8797/allapot.json).Content | ConvertFrom-Json
+          $h = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8797/helyi).Content | ConvertFrom-Json
+          Stop-Process -Id $p.Id -Force
+          Write-Host "verzio:" $h.verzio "autok:" $j.cars.Count "mikrofon:" $j.engineer.kormany.mikrofon
+          if ($j.cars.Count -ne 20) { throw "nincs autóadat" }
+          if ($h.verzio -ne $env:VERZIO) { throw "rossz verzió" }
+          if (-not $j.engineer.kormany.mikrofon) { throw "a mikrofon-modul hiányzik" }
+      - name: Telepítő (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DVerzio=$env:VERZIO" "/DForras=..\pc\dist\RaceDesk-Engineer" telepito\RaceDesk-Engineer.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC hiba" }
+          Copy-Item telepito\Output\RaceDesk-Engineer-Setup.exe .
+      - name: Telepítés próbája (csendes telepítés, indítás, eltávolítás)
+        shell: pwsh
+        run: |
+          Start-Process -Wait -FilePath .\RaceDesk-Engineer-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/LANG=hu"
+          $exe = Join-Path $env:LOCALAPPDATA "Programs\RaceDesk-Engineer\RaceDesk-Engineer.exe"
+          if (-not (Test-Path $exe)) { throw "nem települt" }
+          $p = Start-Process -PassThru -FilePath $exe -ArgumentList "--demo","--nincs-ablak","--port","8796"
+          Start-Sleep -Seconds 12
+          $h = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8796/helyi).Content | ConvertFrom-Json
+          Stop-Process -Id $p.Id -Force
+          if ($h.verzio -ne $env:VERZIO) { throw "a telepített program nem indul" }
+          Start-Sleep -Seconds 2
+          $un = Join-Path $env:LOCALAPPDATA "Programs\RaceDesk-Engineer\unins000.exe"
+          Start-Process -Wait -FilePath $un -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES"
+          Write-Host "telepítés és eltávolítás rendben"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RaceDesk-Engineer-Setup
+          path: |
+            RaceDesk-Engineer-Setup.exe
+            frissites.json
+      - name: Közzététel (telepítő + frissítési jegyzék)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release view app >/dev/null 2>&1 || gh release create app --title "RaceDesk Engineer" --notes "A legfrissebb változatok." --latest || true
+          gh release upload app RaceDesk-Engineer-Setup.exe --clobber
+          gh release view frissites >/dev/null 2>&1 || gh release create frissites --title "Frissítések" --notes "A telepített RaceDesk Engineer innen tölti le a foltfrissítéseket. Kézzel nem kell semmit letölteni." --latest=false
+          gh release upload frissites frissites.json --clobber

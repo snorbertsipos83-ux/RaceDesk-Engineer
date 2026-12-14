@@ -40,8 +40,9 @@ from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
 from jatekok import JATEKOK, JatekValaszto
+from frissites import Frissito
 
-VERZIO = "5.7"
+VERZIO = "1.0.0"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -49,11 +50,19 @@ REST_ALAP = "http://localhost:6397"
 # Fájlhelyek (PyInstaller-rel csomagolva is működjön)
 # ---------------------------------------------------------------------------
 def eroforras(ut):
-    alap = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(alap, ut)
+    # a telepített változatban a program (és a web mappa) az app mappában van, a forrásfájlok mellett;
+    # az egyfájlos exe-ben a csomag belsejében (_MEIPASS)
+    sajat = os.path.join(os.path.dirname(os.path.abspath(__file__)), ut)
+    if os.path.exists(sajat):
+        return sajat
+    return os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), ut)
 
 
 def adatmappa():
+    if os.environ.get("RACEDESK_ADAT"):          # telepített változat: %APPDATA%\RaceDesk-Engineer
+        m = os.environ["RACEDESK_ADAT"]
+        os.makedirs(m, exist_ok=True)
+        return m
     alap = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
     m = os.path.join(alap, "RaceDesk_adatok")
     os.makedirs(m, exist_ok=True)
@@ -1340,11 +1349,19 @@ class Kezelo(BaseHTTPRequestHandler):
                 return self._kuld(403, "text/plain", b"csak a gepen")
             return self._kuld(200, "application/json", json.dumps({"voices": HANG.hangok, "voice": HANG.hang_id("mernok"),
                                                                    "spotter": HANG.hang_id("spotter"), "err": HANG.hiba}, ensure_ascii=False).encode())
+        if ut == "/frissites/allapot" and FRISSITO is not None:
+            if not self._helyi():
+                return self._kuld(403, "text/plain", b"csak a gepen")
+            return self._kuld(200, "application/json", json.dumps(FRISSITO.adatok()).encode())
         if ut == "/helyi":   # ez a gép-e a kérő (csak itt lehet API-kulcsot beírni)
             ki = {"helyi": self._helyi()}
             if ki["helyi"] and MERNOK is not None:      # a játékválasztó jelenlegi értéke (csak a gépnek)
                 ki["jatek"] = MERNOK.beall.get("jatek") or "lmu"
                 ki["gt7_ip"] = MERNOK.beall.get("gt7_ip") or ""
+                ki["kulcs_anthropic"] = bool(MERNOK.beall.get("anthropic_api_kulcs"))   # csak az, hogy van-e
+                ki["kulcs_eleven"] = bool(MERNOK.beall.get("elevenlabs_api_kulcs"))
+                ki["udvozles_kesz"] = bool(MERNOK.beall.get("udvozles_kesz"))
+                ki["verzio"] = VERZIO
             return self._kuld(200, "application/json", json.dumps(ki).encode())
         if ut == "/favicon.ico":
             return self._kuld(204, "image/x-icon", b"")
@@ -1402,6 +1419,16 @@ class Kezelo(BaseHTTPRequestHandler):
             MERNOK.knev.kezi(palya, d, str(adat.get("nev", "")), hossz)
             if st:
                 MERNOK.palya_frissit(st, True)
+            return self._kuld(200, "application/json", b'{"ok":true}')
+        if ut == "/frissites/ellenoriz" and FRISSITO is not None and self._helyi():
+            try:
+                ki = FRISSITO.ellenoriz()
+            except Exception as e:
+                ki = dict(FRISSITO.adatok(), hiba=f"Nem sikerült ellenőrizni: {e}"[:200])
+            return self._kuld(200, "application/json", json.dumps(ki).encode())
+        if ut == "/frissites/indit" and FRISSITO is not None and self._helyi():
+            # a megváltozott fájlok letöltése (háttérben), utána a program újraindul az új változattal
+            threading.Thread(target=FRISSITO.frissit, daemon=True).start()
             return self._kuld(200, "application/json", b'{"ok":true}')
         if ut == "/hang/gazda" and MERNOK is not None and self._helyi():
             # a gépen egyszerre csak egy ablak beszél: amelyik utoljára kattintást / billentyűt kapott (vagy épp megnyílt)
@@ -1489,6 +1516,8 @@ class Kezelo(BaseHTTPRequestHandler):
                 threading.Thread(target=hang_elokeszit, daemon=True).start()
             if "sajat_rajtszam" in adat and self._helyi():
                 b["sajat_rajtszam"] = re.sub(r"\D", "", str(adat["sajat_rajtszam"]))[:4]
+            if "udvozles_kesz" in adat and self._helyi():
+                b["udvozles_kesz"] = bool(adat["udvozles_kesz"])
             if "jatek" in adat and self._helyi() and adat["jatek"] in JATEKOK:     # játékválasztás csak a gépről
                 b["jatek"] = adat["jatek"]
             if "gt7_ip" in adat and self._helyi():
@@ -1555,6 +1584,7 @@ def helyi_ipk():
 # Fő ciklus
 # ---------------------------------------------------------------------------
 MERNOK = None
+FRISSITO = None
 HANG = None
 MUHOLD = None
 RADIO = None       # kormány rádiógomb (KormanyRadio)
@@ -1639,6 +1669,7 @@ def fo_ciklus(mem, fd, hz, minta_hz=30):
                 uzenet = {"waiting": f"Feldolgozási hiba: {e}"}
         if "waiting" in uzenet:
             uzenet["jatek"] = getattr(mem, "jatek", None) or "lmu"     # a várakozó képernyő ebből tudja, melyik játékra vár
+            uzenet["ver"] = VERZIO
         szoveg_ = json.dumps(uzenet, separators=(",", ":"))
         with ALLAPOT.lock:
             ALLAPOT.uzenet = szoveg_
@@ -1716,7 +1747,8 @@ def main():
         mem = JatekValaszto(beall, lmu_gyar)
     global FD, RADIO
     fd = FD = Feldolgozo(beall)
-    global MERNOK
+    global MERNOK, FRISSITO
+    FRISSITO = Frissito(VERZIO)
     MERNOK = Mernok(beall, adatmappa())
     MERNOK.ment_cb = lambda: beallitas_ment(beall)     # a kitanult beállítások (pl. szektorjelző-sorrend) mentése
     MERNOK.archiv.nyom_forras = lambda: fd.kor_archiv[-1] if fd.kor_archiv else None

@@ -1,0 +1,156 @@
+"""Frissítés foltokkal (csak a telepített változatban).
+
+A GitHubon lévő jegyzék (frissites.json) minden programfájl SHA-256 lenyomatát tartalmazza. Ezt összevetjük a
+telepített fájlokkal, és csak a megváltozottakat töltjük le. Minden letöltött fájlt a lenyomatával ellenőrzünk;
+ha egy is eltér, az egész frissítést eldobjuk. A letöltés a frissites_var mappába megy, a cserét az indító végzi
+újraindításkor (a futó program fájljait nem írjuk felül menet közben).
+"""
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+JEGYZEK_URL = os.environ.get("RACEDESK_JEGYZEK_URL") or \
+    "https://github.com/snorbertsipos83-ux/RaceDesk-Engineer/releases/download/frissites/frissites.json"
+ELLENORZES_MP = 6 * 3600
+
+
+def telepitett():
+    """A telepítővel feltett változat fut-e (csak annál van foltfrissítés)."""
+    return bool(os.environ.get("RACEDESK_TELEPITES"))
+
+
+def verzio_tuple(v):
+    try:
+        return tuple(int(x) for x in str(v).split("."))
+    except ValueError:
+        return (0,)
+
+
+def _letolt(url, idokorlat=20):
+    kerdes = urllib.request.Request(url, headers={"User-Agent": "RaceDesk-Engineer", "Cache-Control": "no-cache"})
+    with urllib.request.urlopen(kerdes, timeout=idokorlat) as v:
+        return v.read()
+
+
+def _lenyomat_fajl(ut):
+    h = hashlib.sha256()
+    with open(ut, "rb") as f:
+        for d in iter(lambda: f.read(65536), b""):
+            h.update(d)
+    return h.hexdigest()
+
+
+class Frissito:
+    def __init__(self, sajat_verzio):
+        self.sajat = sajat_verzio
+        self.app = os.path.join(os.environ.get("RACEDESK_TELEPITES", ""), "app")
+        self.lock = threading.Lock()
+        self.allapot = {"telepitett": telepitett(), "verzio": sajat_verzio, "uj": None, "fajlok": 0, "meret": 0,
+                        "teljes_kell": False, "folyamat": "", "hiba": "", "ellenorizve": None}
+        self.jegyzek = None
+        self.terv = None
+        if telepitett():
+            threading.Thread(target=self._idozito, daemon=True).start()
+
+    def _idozito(self):
+        time.sleep(20)          # induláskor ne a frissítéssel kezdjünk
+        while True:
+            try:
+                self.ellenoriz()
+            except Exception as e:
+                with self.lock:
+                    self.allapot["hiba"] = f"Nem sikerült ellenőrizni: {e}"[:200]
+            time.sleep(ELLENORZES_MP)
+
+    def adatok(self):
+        with self.lock:
+            return dict(self.allapot)
+
+    def kulonbseg(self, jegyzek):
+        """(letöltendő relatív utak, törlendők, összméret) – a helyi fájlok lenyomata alapján."""
+        kell, meret = [], 0
+        for rel, adat in jegyzek.get("fajlok", {}).items():
+            if ".." in rel.split("/") or rel.startswith("/"):
+                continue
+            helyi = os.path.join(self.app, rel)
+            if not os.path.isfile(helyi) or _lenyomat_fajl(helyi) != adat["sha256"]:
+                kell.append(rel)
+                meret += adat.get("meret", 0)
+        torol = []
+        for gyoker, mappak, fajlok in os.walk(self.app):
+            mappak[:] = [m for m in mappak if m != "__pycache__"]
+            for f in fajlok:
+                rel = os.path.relpath(os.path.join(gyoker, f), self.app).replace(os.sep, "/")
+                if rel not in jegyzek.get("fajlok", {}) and (rel.endswith(".py") or rel.startswith("web/")):
+                    torol.append(rel)
+        return kell, torol, meret
+
+    def ellenoriz(self):
+        if not telepitett():
+            return self.adatok()
+        j = json.loads(_letolt(JEGYZEK_URL))
+        uj = j.get("verzio")
+        teljes = int(j.get("indito_min", 1)) > int(os.environ.get("RACEDESK_INDITO", "1") or 1)
+        kell, torol, meret = self.kulonbseg(j) if not teljes else ([], [], 0)
+        with self.lock:
+            self.jegyzek = j
+            self.terv = (kell, torol)
+            ujabb = verzio_tuple(uj) > verzio_tuple(self.sajat) and (kell or torol or teljes)
+            self.allapot.update({"uj": uj if ujabb else None, "fajlok": len(kell) + len(torol), "meret": meret,
+                                 "teljes_kell": bool(ujabb and teljes), "telepito": j.get("telepito"),
+                                 "ellenorizve": time.time(), "hiba": ""})
+        return self.adatok()
+
+    def frissit(self, ujrainditas=True):
+        """Letölti a megváltozott fájlokat, ellenőrzi, előkészíti, majd újraindítja a programot."""
+        with self.lock:
+            j, terv = self.jegyzek, self.terv
+            if not j or not terv or self.allapot.get("teljes_kell"):
+                return False
+            self.allapot["folyamat"] = "letöltés"
+        kell, torol = terv
+        telep = os.environ["RACEDESK_TELEPITES"]
+        var = os.path.join(telep, "frissites_var")
+        try:
+            import shutil
+            shutil.rmtree(var, ignore_errors=True)
+            for n, rel in enumerate(kell, 1):
+                adat = _letolt(j["forras"] + "/".join(urllib.request.quote(r) for r in rel.split("/")), 60)
+                if hashlib.sha256(adat).hexdigest() != j["fajlok"][rel]["sha256"]:
+                    raise ValueError(f"sérült letöltés: {rel}")
+                hova = os.path.join(var, "fajlok", rel)
+                os.makedirs(os.path.dirname(hova), exist_ok=True)
+                with open(hova, "wb") as f:
+                    f.write(adat)
+                with self.lock:
+                    self.allapot["folyamat"] = f"letöltés {n}/{len(kell)}"
+            with open(os.path.join(var, "kesz.json"), "w", encoding="utf-8") as f:   # ez jelzi: minden megvan
+                json.dump({"verzio": j["verzio"], "fajlok": kell, "torol": torol}, f, ensure_ascii=False)
+        except Exception as e:
+            import shutil
+            shutil.rmtree(var, ignore_errors=True)
+            with self.lock:
+                self.allapot.update({"folyamat": "", "hiba": f"A frissítés nem sikerült: {e}"[:200]})
+            return False
+        with self.lock:
+            self.allapot["folyamat"] = "újraindítás"
+        if ujrainditas:
+            threading.Thread(target=self._ujraindit, daemon=True).start()
+        return True
+
+    def _ujraindit(self):
+        time.sleep(1.0)          # a válasz még kimenjen a böngészőnek
+        args = [a for a in sys.argv[1:] if a not in ("--nincs-ablak", "--frissitve")]
+        try:
+            indito = json.loads(os.environ.get("RACEDESK_INDITO_PARANCS") or "") or [sys.executable]
+        except ValueError:
+            indito = [sys.executable]
+        uj = indito + args + ["--nincs-ablak", "--frissitve"]   # a megnyitott ablak marad, és újratölt
+        jelzok = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+        subprocess.Popen(uj, creationflags=jelzok, close_fds=True)
+        os._exit(0)

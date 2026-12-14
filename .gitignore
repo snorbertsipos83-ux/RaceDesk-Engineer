@@ -9,3 +9,6 @@ android/app/build/
 android/build/
 ios/build/
 ios/*.xcodeproj
+telepito/_fuggosegek.py
+telepito/Output/
+build_tel/
