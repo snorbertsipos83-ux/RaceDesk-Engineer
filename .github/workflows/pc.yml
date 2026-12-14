@@ -127,7 +127,7 @@ jobs:
       - name: A jegyzék lenyomatai egyeznek a GitHubról letölthető fájlokkal?
         shell: pwsh
         run: |
-          python -c "import json,hashlib,urllib.request,sys; j=json.load(open('frissites.json',encoding='utf-8')); r=[k for k,a in j['fajlok'].items() if hashlib.sha256(urllib.request.urlopen(j['forras']+k).read()).hexdigest()!=a['sha256']]; print('eltérő:',r); sys.exit(1 if r else 0)"
+          python -c "import json,hashlib,urllib.request,sys; j=json.load(open('frissites.json',encoding='utf-8')); r=[k for k,a in j['fajlok'].items() if hashlib.sha256(urllib.request.urlopen(j['forras']+k).read()).hexdigest()!=a['sha256']]; print('elteres:',r); sys.exit(1 if r else 0)"
       - name: Közzététel (telepítő + frissítési jegyzék)
         env:
           GH_TOKEN: ${{ github.token }}
