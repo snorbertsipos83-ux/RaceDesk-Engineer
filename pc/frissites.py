@@ -151,6 +151,7 @@ class Frissito:
         except ValueError:
             indito = [sys.executable]
         uj = indito + args + ["--nincs-ablak", "--frissitve"]   # a megnyitott ablak marad, és újratölt
-        jelzok = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+        # konzolos indításnál új konzolablak; az ablakos (telepített) változatnál semmi fekete ablak
+        jelzok = getattr(subprocess, "CREATE_NEW_CONSOLE", 0) if os.environ.get("RACEDESK_KONZOL") == "1" else 0
         subprocess.Popen(uj, creationflags=jelzok, close_fds=True)
         os._exit(0)

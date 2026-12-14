@@ -75,7 +75,7 @@ jobs:
         run: |
           pip install pyinstaller sounddevice pyirsdk pyyaml
           python telepito/fuggosegek_gen.py pc telepito/_fuggosegek.py
-          pyinstaller --noconfirm --onedir --name RaceDesk-Engineer --paths telepito --hidden-import _fuggosegek `
+          pyinstaller --noconfirm --onedir --noconsole --name RaceDesk-Engineer --paths telepito --hidden-import _fuggosegek `
             --collect-data _sounddevice_data --distpath pc/dist --workpath build_tel --specpath build_tel telepito/inditas.py
       - name: A program fájljai (app mappa) és a frissítési jegyzék
         shell: pwsh

@@ -42,7 +42,7 @@ from muhold import Muhold
 from jatekok import JATEKOK, JatekValaszto
 from frissites import Frissito
 
-VERZIO = "1.0.0"
+VERZIO = "1.0.1"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -1548,6 +1548,10 @@ class Kezelo(BaseHTTPRequestHandler):
         self.connection.settimeout(10)
         utolso = -1
         elso = True
+        helyi = self._helyi()
+        if helyi:
+            GEP_ABLAK.be()
+        irt = time.time()
         try:
             while True:
                 with ALLAPOT.lock:
@@ -1556,11 +1560,59 @@ class Kezelo(BaseHTTPRequestHandler):
                 if sz != utolso:
                     self.wfile.write(ws_keret(adat))
                     self.wfile.flush()
-                    utolso, elso = sz, False
+                    utolso, elso, irt = sz, False, time.time()
+                elif time.time() - irt > 4:          # ping: így derül ki, ha az ablakot bezárták
+                    self.wfile.write(b"\x89\x00")
+                    self.wfile.flush()
+                    irt = time.time()
                 time.sleep(0.03)
         except (OSError, ValueError):
             pass
+        finally:
+            if helyi:
+                GEP_ABLAK.ki()
         self.close_connection = True
+
+
+class GepAblak:
+    """A telepített változat ablak nélkül (fekete konzol nélkül) fut: akkor lép ki, ha a gépen megnyitott boxfal-ablakot
+    bezárják. Ha volt már a gépről kapcsolódó ablak, és 20 másodpercig egy sincs (újratöltésnél csak egy pillanatra
+    szakad meg), a program leáll. A telefon és a tévé ebbe nem számít bele."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.db = 0
+        self.volt = False
+        self.utoljara = time.time()
+
+    def be(self):
+        with self.lock:
+            self.db += 1
+            self.volt = True
+
+    def ki(self):
+        with self.lock:
+            self.db = max(0, self.db - 1)
+            self.utoljara = time.time()
+
+    def figyel(self, varakozas=20.0):
+        while True:
+            time.sleep(2)
+            with self.lock:
+                if self.db > 0:
+                    self.utoljara = time.time()
+                    continue
+                lejart = self.volt and time.time() - self.utoljara > varakozas
+            if lejart:
+                print("  A boxfal ablakát bezárták – a program leáll.")
+                try:
+                    if MERNOK is not None and hasattr(MERNOK, "leall"):
+                        MERNOK.leall()
+                except Exception:
+                    pass
+                os._exit(0)
+
+
+GEP_ABLAK = GepAblak()
 
 
 def helyi_ipk():
@@ -1690,6 +1742,13 @@ class CsendesSzerver(ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
+def adat_beall():
+    try:
+        return MERNOK.beall if MERNOK is not None else beallitasok()
+    except Exception:
+        return {}
+
+
 def webapp_ablak(port):
     """Indításkor a boxfal saját ablakban nyílik meg (webapp: címsor és fülek nélkül) – Edge vagy Chrome
     „--app” módjával; ha egyik sincs, az alapértelmezett böngészőben. Kikapcsolható: beallitasok.json → webapp_ablak: false."""
@@ -1705,7 +1764,8 @@ def webapp_ablak(port):
             if os.path.exists(exe):
                 try:
                     profil = os.path.join(adatmappa(), "webapp_profil")   # külön profil: saját ablak, megjegyzi a méretet
-                    subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={profil}", "--start-maximized",
+                    teljes = ["--start-fullscreen"] if adat_beall().get("teljes_kepernyo", True) else []
+                    subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={profil}", "--start-maximized", *teljes,
                                       "--autoplay-policy=no-user-gesture-required", "--no-first-run",
                                       # játék közben az ablak a háttérben / a teljes képernyős játék mögött van: a böngésző
                                       # ilyenkor percenként egyszer engedné futni az oldalt, és a mérnök hangja „lemaradna”
@@ -1785,11 +1845,13 @@ def main():
         print(f"     http://{ip}:{port}/")
     print(f"  Beállítások: {os.path.join(adatmappa(), 'beallitasok.json')}")
     print("  Ha a Windows tűzfal rákérdez, engedélyezd (Magánhálózat).")
-    print("  Kilépés: zárd be ezt az ablakot.")
+    print("  Kilépés: zárd be a boxfal ablakát." if os.environ.get("RACEDESK_TELEPITES") else "  Kilépés: zárd be ezt az ablakot.")
     print("=" * 56)
     try:
         if not args.nincs_ablak and beall.get("webapp_ablak", True):
             threading.Thread(target=webapp_ablak, args=(port,), daemon=True).start()
+        if os.environ.get("RACEDESK_TELEPITES"):     # telepített (konzol nélküli) változat: az ablak bezárása = kilépés
+            threading.Thread(target=GEP_ABLAK.figyel, daemon=True).start()
         srv.serve_forever()
     except KeyboardInterrupt:
         pass

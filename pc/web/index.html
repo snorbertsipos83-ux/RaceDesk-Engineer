@@ -1983,7 +1983,11 @@ function tick(){
   try{ render(st); }catch(err){ console.error(err); }
 }
 function fit(){ const b=document.body; const por=innerHeight>innerWidth*1.05; b.classList.toggle('portrait',por);
-  const W=por?1080:1920, Hh=por?1920:1080; const sc=Math.min(innerWidth/W, innerHeight/Hh);
+  // széles (ultrawide) képernyőn a felület kiszélesedik, hogy kitöltse a képernyőt (nem marad üres sáv a két szélén);
+  // a magasság marad 1080 képpont-egység, a rácsok és vásznak a szélességhez igazodnak
+  const W=por?1080:Math.max(1920, Math.min(3840, Math.round(1080*innerWidth/Math.max(1,innerHeight)))), Hh=por?1920:1080;
+  b.style.width=W+'px'; b.style.height=Hh+'px';
+  const sc=Math.min(innerWidth/W, innerHeight/Hh);
   b.style.transform='scale('+sc+')'; b.style.left=Math.max(0,(innerWidth-W*sc)/2)+'px'; b.style.top=Math.max(0,(innerHeight-Hh*sc)/2)+'px'; if(typeof tick==='function') tick(); }
 window.addEventListener('resize',fit); window.addEventListener('orientationchange',()=>setTimeout(fit,250));
 document.querySelectorAll('#tabs div').forEach((el,i)=>el.addEventListener('click',()=>setPage(i)));

@@ -17,7 +17,7 @@ import sys
 import time
 import traceback
 
-INDITO_VERZIO = 1      # növelni kell, ha a futtatókörnyezet / külső csomagok változnak (akkor teljes telepítő kell)
+INDITO_VERZIO = 2      # növelni kell, ha a futtatókörnyezet / külső csomagok változnak (akkor teljes telepítő kell)
 
 import _fuggosegek  # noqa: F401,E402  – a PyInstaller ebből tudja, mely csomagokat kell becsomagolni
 
@@ -106,6 +106,35 @@ def frissites_alkalmaz(telep):
     return terv.get("verzio")
 
 
+def naplo_beallit(adat):
+    """Konzol nélküli (ablakos) indításnál nincs hová írni: a kiírások egy naplófájlba mennek (hibakereséshez)."""
+    if sys.stdout is not None and sys.stderr is not None:
+        os.environ["RACEDESK_KONZOL"] = "1"
+        return
+    os.environ["RACEDESK_KONZOL"] = "0"
+    try:
+        f = open(os.path.join(adat, "naplo.txt"), "w", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stderr = f
+    except OSError:
+        pass
+
+
+def uzenet_ablak(szoveg):
+    """Hiba esetén (konzol nélkül) Windows-üzenetablak; konzollal a szokásos kiírás."""
+    print(szoveg)
+    if os.environ.get("RACEDESK_KONZOL") == "1":
+        try:
+            input("Enter a kilépéshez…")
+        except Exception:
+            pass
+        return
+    try:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, szoveg, "RaceDesk Engineer", 0x10)
+    except Exception:
+        pass
+
+
 def main():
     telep = telepites_mappa()
     os.environ["RACEDESK_TELEPITES"] = telep
@@ -114,6 +143,7 @@ def main():
     parancs = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.abspath(__file__)]
     os.environ["RACEDESK_INDITO_PARANCS"] = json.dumps(parancs)
     adat = adat_mappa()
+    naplo_beallit(adat)
     os.environ["RACEDESK_ADAT"] = adat
     regi_adatok_atvetele(adat)
     uj = frissites_alkalmaz(telep)
@@ -127,8 +157,7 @@ def main():
     os.chdir(app)
     belepo = os.path.join(app, "pitwall.py")
     if not os.path.isfile(belepo):
-        print("Hiányzik a program (app\\pitwall.py). Telepítsd újra a RaceDesk Engineert.")
-        input("Enter a kilépéshez…")
+        uzenet_ablak("Hiányzik a program (app\\pitwall.py). Telepítsd újra a RaceDesk Engineert.")
         return
     sys.argv[0] = belepo
     runpy.run_path(belepo, run_name="__main__")
@@ -141,7 +170,4 @@ if __name__ == "__main__":
         raise
     except Exception:
         traceback.print_exc()
-        try:
-            input("Hiba történt. Enter a kilépéshez…")
-        except Exception:
-            pass
+        uzenet_ablak("Hiba történt a RaceDesk Engineer indításakor:\n\n" + traceback.format_exc()[-1500:])
