@@ -80,6 +80,8 @@ SZOVEG = {
         "gaps": "Előtted {a}, mögötted {b}.",
         "gap_ahead": "{g} másodperc (rajtszám {num})",
         "gap_ahead_nev": "{g} másodperc ({nev})",
+        "gap_kor": "{n} kör (rajtszám {num})", "gap_kor_nev": "{n} kör ({nev})",
+        "rival_out_kor": "{num} kijött a boxból, {n} körrel {hol}.",
         "fuel_box": "Üzemanyag! Ebben a körben gyere be a boxba!",
         "strat_window": "Kiállási ablak nyitva, {a}. és {b}. kör között. Ha most jönnél be, {hely}. helyen jönnél vissza{kihez}.",
         "strat_last": "Ez az ablak utolsó köre: ebben a körben gyere be, különben nem érünk célba!",
@@ -144,6 +146,8 @@ SZOVEG = {
         "gaps": "Ahead {a}, behind {b}.",
         "gap_ahead": "#{num} {g} seconds",
         "gap_ahead_nev": "{nev} {g} seconds",
+        "gap_kor": "#{num} {n} lap(s)", "gap_kor_nev": "{nev} {n} lap(s)",
+        "rival_out_kor": "{num} is out of the pits, {n} lap(s) {hol}.",
         "fuel_box": "Fuel! Box this lap, box this lap!",
         "strat_window": "Pit window open, laps {a} to {b}. If you pitted now you would rejoin P{hely}{kihez}.",
         "strat_last": "Last lap of the window: box this lap or we won't make the finish!",
@@ -973,13 +977,16 @@ class Mernok:
                     self.mond(self.T("fuel_low", l=l.replace(".", ",")), "fuel", "fuellow", 20)
         # hátrányok versenyben, minden 2. körben
         if szakasz == "VERSENY" and me["lap"] % 2 == 0:
-            autok = sorted(st["cars"], key=lambda c: c["pos"])
+            # a saját kategóriádban előtted és mögötted lévő autó (multiclassban egy másik kategória autója nem ellenfél)
+            autok = sorted([c for c in st["cars"] if c.get("cls") == me_car.get("cls")], key=lambda c: c["pos"])
             i = next((k for k, c in enumerate(autok) if c.get("me")), None)
             if i is not None:
                 lapT = legjobb or utolso or 120
                 def gap(c):
-                    g = abs(c["total"] - me_car["total"]) / (st.get("trackLen") or 1) * lapT
-                    s = f"{g:.1f}"
+                    g, korok = self.kulonbseg(me_car, c, st.get("trackLen") or 0, lapT)
+                    if g is None:
+                        return self.T("gap_kor" if c.get("num") else "gap_kor_nev", num=c.get("num"), nev=vezeteknev(c), n=abs(korok))
+                    s = f"{abs(g):.1f}"
                     return self.T("gap_ahead" if c.get("num") else "gap_ahead_nev", num=c.get("num"), nev=vezeteknev(c), g=s.replace(".", ","))
                 a = gap(autok[i - 1]) if i > 0 else "–"
                 b = gap(autok[i + 1]) if i + 1 < len(autok) else "–"
@@ -1295,6 +1302,26 @@ class Mernok:
         else:
             self.mond(self.T("strat_fcy_info", a=a), "strat", "fcyinfo", 60)
 
+    @staticmethod
+    def kulonbseg(me_car, c, L, lap_t):
+        """A c autó és a saját autó közötti különbség: (másodperc, kör). Pozitív = c mögötted van.
+        Ha legalább egy kör a különbség (lekörözött / leköröződ autó), a kört adja (mp = None) – a köridővel
+        felszorzott távolság ilyenkor értelmetlen (pl. „323 másodperc”). Egy körön belül a játék saját időbeli
+        hátránya (a vezetőhöz mért idők különbsége) a pontosabb; ha az nincs vagy nem hihető, a távolságból becsül."""
+        if not L:
+            return None, 0
+        d = (me_car.get("total") or 0) - (c.get("total") or 0)
+        kor = int(abs(d) // L)
+        if kor >= 1:
+            return None, kor if d > 0 else -kor
+        g1, g2 = me_car.get("gap"), c.get("gap")
+        if (g1 is not None and g2 is not None and (me_car.get("lapsBehind") or 0) == (c.get("lapsBehind") or 0)
+                and (g1 > 0 or g2 > 0)):
+            ido = g2 - g1
+            if abs(ido) < lap_t * 1.2 and (ido > 0) == (d > 0):
+                return ido, 0
+        return d / L * lap_t, 0
+
     # ---------------- ellenfelek ----------------
     def _ellenfelek(self, st, me_car):
         """Az osztályodban közvetlenül előtted és mögötted lévő autó kiállása és kijövetele (versenyen), és hogy
@@ -1325,11 +1352,17 @@ class Mernok:
                     self.mond(self.T("rival_in", ki=ki, num=num_k), "rival", f"rivin{c['id']}", 60)
             elif x["box"] and not c.get("inPit"):
                 if verseny and (szomszed or x.get("figyelt")):
-                    g = (me_car["total"] - c["total"]) / L * kor_ido
-                    hol = Ketnyelvu("mögötted" if g > 0 else "előtted", "mögötted" if g > 0 else "előtted", "behind you" if g > 0 else "ahead of you")
+                    g, korok = self.kulonbseg(me_car, c, L, kor_ido)
+                    mogott = (korok > 0) if g is None else (g > 0)
+                    hol = Ketnyelvu("mögötted" if mogott else "előtted", "mögötted" if mogott else "előtted",
+                                    "behind you" if mogott else "ahead of you")
                     alany = self._rajtszam(c, "A")
-                    self.mond(self.T("rival_out", num=Ketnyelvu(alany, alany, num_en), g=f"{abs(g):.1f}".replace(".", ","), hol=hol),
-                              "rival", f"rivout{c['id']}", 60)
+                    if g is None:
+                        self.mond(self.T("rival_out_kor", num=Ketnyelvu(alany, alany, num_en), n=abs(korok), hol=hol),
+                                  "rival", f"rivout{c['id']}", 60)
+                    else:
+                        self.mond(self.T("rival_out", num=Ketnyelvu(alany, alany, num_en), g=f"{abs(g):.1f}".replace(".", ","), hol=hol),
+                                  "rival", f"rivout{c['id']}", 60)
             x["figyelt"] = szomszed or (x.get("figyelt") and c.get("inPit"))
             x["box"], x["pits"] = bool(c.get("inPit")), c.get("pits", 0)
         self._ell = E
@@ -1352,7 +1385,8 @@ class Mernok:
             if c.get("me"):
                 continue
             ki.append({"osztaly_hely": c.get("classPos"), "rajtszam": c.get("num"), "nev": c.get("name"),
-                       "res_hozzad_s": round((c["total"] - me_car["total"]) / L * kor_ido, 1) if L else None,
+                       "res_hozzad_s": (lambda g: round(-g[0], 1) if g[0] is not None else None)(self.kulonbseg(me_car, c, L, kor_ido)),
+                       "kor_kulonbseg": -self.kulonbseg(me_car, c, L, kor_ido)[1],
                        "utolso_kor": c.get("last") or None, "legjobb_kor": c.get("best") or None, "kiallasok": c.get("pits"),
                        "kor_a_gumin": (c.get("laps") or 0) - (c.get("stintStart") or 0), "boxban": bool(c.get("inPit"))})
         return ki

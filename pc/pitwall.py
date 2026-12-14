@@ -41,7 +41,7 @@ from hang import Hang
 from muhold import Muhold
 from jatekok import JATEKOK, JatekValaszto
 
-VERZIO = "5.6"
+VERZIO = "5.7"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
