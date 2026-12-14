@@ -39,8 +39,9 @@ from rf2_structs import rF2Extended, rF2MappedBufferVersionBlock, rF2Scoring, rF
 from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
 from muhold import Muhold
+from jatekok import JATEKOK, JatekValaszto
 
-VERZIO = "5.4"
+VERZIO = "5.5"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -436,6 +437,37 @@ def boxveszteseg_ertek(beall, palya):
     except (TypeError, ValueError):
         v = None
     return v if v and 8 < v < 60 else float(beall.get("boxveszteseg_mp", 32))
+
+
+def archiv_palyarajz(palya, nyom=None):
+    """Egy pálya mentett rajza (bármelyik autóval készült, a vonalvezetés ugyanaz): {"palya": név, "track": [[x,z,d]…],
+    "trackLen"}. Ha a pályáról nincs kész rajz, de a kör nyomában van helyzet (5.0-tól), abból rajzoljuk."""
+    ki = {"palya": palya, "track": [], "trackLen": 0}
+    if palya:
+        elotag = re.sub(r"[^\w\-]+", "_", palya + "__")
+        try:
+            fajlok = sorted((f for f in os.listdir(adatmappa()) if f.startswith(elotag) and f.endswith(".json")),
+                            key=lambda f: -os.path.getmtime(os.path.join(adatmappa(), f)))
+        except OSError:
+            fajlok = []
+        for f in fajlok:
+            try:
+                with open(os.path.join(adatmappa(), f), encoding="utf-8") as fh:
+                    pts = json.load(fh).get("palya")
+            except (OSError, ValueError):
+                continue
+            if pts and len(pts) > 20 and len(pts[0]) >= 3:
+                ki["track"], ki["trackLen"] = pts, round(pts[-1][2] + PALYA_RACS, 1)
+                return ki
+    if nyom and "x" in (nyom[0] if nyom else {}):
+        pts, utolso = [], -1e9
+        for m in nyom:
+            if m["d"] - utolso >= PALYA_RACS:
+                pts.append([m["x"], m["z"], m["d"]])
+                utolso = m["d"]
+        if len(pts) > 20:
+            ki["track"], ki["trackLen"] = pts, round(pts[-1][2] + PALYA_RACS, 1)
+    return ki
 
 
 PALYA_RACS = 10.0        # a pályarajz szakaszhossza (m)
@@ -1219,7 +1251,13 @@ class Kezelo(BaseHTTPRequestHandler):
                 elif ut == "/archiv/szakasz":
                     ki = A.szakasz_adat(int(q.get("id", 0))) or {}
                 elif ut == "/archiv/nyom":
-                    ki = {"minta": A.nyom_olvas(int(q.get("id", 0)), int(q.get("kor", 0)))}
+                    sz = (A.szakasz_adat(int(q.get("id", 0))) or {}).get("szakasz") or {}
+                    ki = {"minta": A.nyom_olvas(int(q.get("id", 0)), int(q.get("kor", 0))), "palya": sz.get("palya")}
+                elif ut == "/archiv/palya":
+                    # az archív kör pályájának rajza (ha más pályán jársz most, mint ahol a kört mentetted)
+                    sid = int(q.get("id", 0))
+                    sz = (A.szakasz_adat(sid) or {}).get("szakasz") or {}
+                    ki = archiv_palyarajz(sz.get("palya") or "", A.nyom_olvas(sid, int(q.get("kor", 0) or 0)) if q.get("kor") else None)
                 else:
                     return self._kuld(404, "text/plain", b"nincs")
             except (ValueError, TypeError):
@@ -1303,7 +1341,11 @@ class Kezelo(BaseHTTPRequestHandler):
             return self._kuld(200, "application/json", json.dumps({"voices": HANG.hangok, "voice": HANG.hang_id("mernok"),
                                                                    "spotter": HANG.hang_id("spotter"), "err": HANG.hiba}, ensure_ascii=False).encode())
         if ut == "/helyi":   # ez a gép-e a kérő (csak itt lehet API-kulcsot beírni)
-            return self._kuld(200, "application/json", json.dumps({"helyi": self._helyi()}).encode())
+            ki = {"helyi": self._helyi()}
+            if ki["helyi"] and MERNOK is not None:      # a játékválasztó jelenlegi értéke (csak a gépnek)
+                ki["jatek"] = MERNOK.beall.get("jatek") or "lmu"
+                ki["gt7_ip"] = MERNOK.beall.get("gt7_ip") or ""
+            return self._kuld(200, "application/json", json.dumps(ki).encode())
         if ut == "/favicon.ico":
             return self._kuld(204, "image/x-icon", b"")
         self._kuld(404, "text/plain", b"nincs ilyen")
@@ -1447,6 +1489,12 @@ class Kezelo(BaseHTTPRequestHandler):
                 threading.Thread(target=hang_elokeszit, daemon=True).start()
             if "sajat_rajtszam" in adat and self._helyi():
                 b["sajat_rajtszam"] = re.sub(r"\D", "", str(adat["sajat_rajtszam"]))[:4]
+            if "jatek" in adat and self._helyi() and adat["jatek"] in JATEKOK:     # játékválasztás csak a gépről
+                b["jatek"] = adat["jatek"]
+            if "gt7_ip" in adat and self._helyi():
+                ip = str(adat["gt7_ip"]).strip()
+                if ip == "" or re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", ip):
+                    b["gt7_ip"] = ip
             if "anthropic_api_kulcs" in adat and self._helyi():
                 b["anthropic_api_kulcs"] = str(adat["anthropic_api_kulcs"]).strip()
             beallitas_ment(b)
@@ -1542,7 +1590,8 @@ def fo_ciklus(mem, fd, hz, minta_hz=30):
         uzenet = None
         if not mem.csatlakozas():
             nincs_jatek_ota += 1
-            uzenet = {"waiting": "Nem fut a Le Mans Ultimate, vagy nincs bekapcsolva az rF2 Shared Memory plugin."}
+            uzenet = {"waiting": mem.varakozas() if hasattr(mem, "varakozas") else
+                      "Nem fut a Le Mans Ultimate, vagy nincs bekapcsolva az rF2 Shared Memory plugin."}
             time.sleep(1.0)
         else:
             sc = mem.olvas("allas")
@@ -1575,6 +1624,7 @@ def fo_ciklus(mem, fd, hz, minta_hz=30):
                 if MERNOK is not None:
                     uzenet["engineer"] = MERNOK.allapot()
                     uzenet["ver"] = VERZIO
+                    uzenet["jatek"] = getattr(mem, "jatek", None) or "lmu"
                     uzenet["now"] = time.time()      # a gép órája: a túl régi rádióüzenetet a kijelzők már nem mondják be
                     if HANG is not None:
                         uzenet["engineer"].update(HANG.allapot())
@@ -1655,10 +1705,13 @@ def main():
     port = args.port or int(beall.get("port", ALAP_PORT))
     if args.demo:
         mem = DemoMemoria(args.gyorsitas)
-    elif os.name == "nt":
-        mem = MegosztottMemoria()
     else:
-        raise SystemExit("A játék adatai csak Windowson érhetők el. Kipróbáláshoz: --demo")
+        # játékválasztó: LMU / iRacing / GT7 (a beállításokban, menet közben is átváltható)
+        def lmu_gyar():
+            if os.name != "nt":
+                raise RuntimeError("a Le Mans Ultimate adatai csak Windowson érhetők el")
+            return MegosztottMemoria()
+        mem = JatekValaszto(beall, lmu_gyar)
     global FD, RADIO
     fd = FD = Feldolgozo(beall)
     global MERNOK
@@ -1690,7 +1743,7 @@ def main():
     srv = CsendesSzerver(("0.0.0.0", port), Kezelo)
     srv.daemon_threads = True
     print("=" * 56)
-    print(f"  RACEDESK ENGINEER {VERZIO}  –  {'DEMÓ mód' if args.demo else 'Le Mans Ultimate'}")
+    print(f"  RACEDESK ENGINEER {VERZIO}  –  {'DEMÓ mód' if args.demo else JATEKOK.get(beall.get('jatek'), 'Le Mans Ultimate')}")
     print("=" * 56)
     print("  A tévés / telefonos app magától megtalálja ezt a gépet.")
     print("  Böngészőből is megnyitható:")

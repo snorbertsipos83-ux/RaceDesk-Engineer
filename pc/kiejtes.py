@@ -105,7 +105,10 @@ def _tizedes(m):
 def _egesz(m):
     tol = m.group(2)
     jelzo = not tol and bool(re.match(_FONEV_UTAN, m.string[m.end():]))
-    return _toldalekkal(szam(int(m.group(1)), jelzo), tol)
+    n = m.group(1)
+    # vezető nulla (rajtszám: 007 → nulla nulla hetes)
+    nullak = len(n) - len(n.lstrip("0")) if len(n) > 1 and n.lstrip("0") else 0
+    return "nulla " * nullak + _toldalekkal(szam(int(n), jelzo), tol)
 
 
 def _szamok_betuvel(s):

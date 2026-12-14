@@ -37,6 +37,11 @@ SZOVEG = {
         "sector_clear": "{Nevelo} {s}. szektor tiszta.",
         "fcy": "Full course yellow! Lassíts, tartsd a tempót a delta szerint.",
         "green": "Zöld, zöld, zöld! Mehet!",
+        "formacio1": "Zöld zászló, indul a felvezető kör.",
+        "formacio2": "Kövesd az előtted haladó autót, ne cikázz túlzottan, és ne fékezz hirtelen.",
+        "utolso_kor_elso": "Az első helyen álló{kat}, {ki}, megkezdte az utolsó kört.",
+        "utolso_kor_osztaly": "A {kat} kategória első helyen álló autója, {ki}, is megkezdte az utolsó kört.",
+        "rossz_irany": "Rossz irányba mész! Fordulj meg!",
         "red": "Piros zászló, a futamot megállították. Lassan a boxba.",
         "chk": "Kockás zászló, leintés! Helyezés: P{pos}.",
         "blue_car": "Kék zászló: közeledik mögötted {cnev} {cls}, rajtszám {num}, {gap} másodperc.",
@@ -96,6 +101,11 @@ SZOVEG = {
         "sector_clear": "Sector {s} is clear.",
         "fcy": "Full course yellow! Slow down, follow the delta.",
         "green": "Green, green, green! Go!",
+        "formacio1": "Green flag, start of the formation lap.",
+        "formacio2": "Follow the car in front, no excessive weaving or erratic braking.",
+        "utolso_kor_elso": "The leading{kat}, {ki}, has started the last lap.",
+        "utolso_kor_osztaly": "The {kat} class leader, {ki}, has also started the last lap.",
+        "rossz_irany": "Wrong way! Turn around!",
         "red": "Red flag, session stopped. Bring it slowly to the pits.",
         "chk": "Chequered flag! Position P{pos}.",
         "blue_car": "Blue flag: car {num}, {cls}, closing behind, {gap} seconds.",
@@ -374,7 +384,11 @@ class Mernok:
         if e:
             # --- zászlók ---
             if fazis != e["phase"]:
-                if fazis == 6:
+                if fazis == 3 and st["session"].get("name") == "VERSENY":
+                    # a játék versenyigazgatója is ezt mondja a felvezető kör elején
+                    self.mond(self.T("formacio1"), "flag", "formacio", 60)
+                    self.mond(self.T("formacio2"), "flag", "formacio2", 60)
+                elif fazis == 6:
                     self.mond(self.T("fcy"), "flag", "fcy", 5)
                 elif fazis == 5 and e["phase"] in (6, 4, 3):
                     self.mond(self.T("green"), "flag", "green", 5)
@@ -383,6 +397,10 @@ class Mernok:
                 elif fazis == 8:
                     self.mond(self.T("chk", pos=me_car["pos"]), "flag", "chk", 60)
                     self.kiertekeles_kerese("leintes")
+            # --- az első helyen álló autó (és a saját kategóriád első helyen álló autója) utolsó köre ---
+            self._utolso_kor(st, me_car, fazis)
+            # --- rossz irány (megpördülés után a menetiránnyal szemben) ---
+            self._rossz_irany(st, me_car)
             # --- sárga zászló a baleset helyéhez kötve + lassú / álló autó előtted ---
             self._zaszlo_naplo(extra, fazis, sz_flag)
             jatek_mod = self._jatek_sarga(st, me_car, extra, sz_flag)
@@ -437,6 +455,100 @@ class Mernok:
             if st["session"]["name"] == "VERSENY" and me_car["pos"] != e["pos"]:
                 self.mond(self.T("pos", pos=me_car["pos"]), "pos", "pos", 8)
         self.elozo = {"phase": fazis, "sectorFlags": list(sz_flag), "me": dict(st["me"]), "pos": me_car["pos"]}
+
+    KATEGORIA = {"HY": "Hypercar", "P2": "LMP2", "P3": "LMP3", "GTE": "GTE", "GT3": "GT3"}
+
+    def _ki_az(self, c):
+        """„a 7-es, Kiss Péter” – rajtszám és név (ami ismert)."""
+        r = self._rajtszam(c, "A") if str(c.get("num") or "").isdigit() else ""
+        r = (r[0].lower() + r[1:]) if r else ""
+        nev = c.get("name") or ""
+        hu = ", ".join(x for x in (r, nev) if x)
+        en = ", ".join(x for x in (("#" + str(c["num"])) if c.get("num") else "", nev) if x)
+        return Ketnyelvu(hu if self.nyelv == "hu" else en, hu, en)
+
+    def _kor_becsles(self, c):
+        return c.get("last") or c.get("best") or 0
+
+    def _utolso_kor(self, st, me_car, fazis=None):
+        """Bemondja, amikor az összesítésben első helyen álló autó megkezdi az utolsó kört (a kategóriájával, rajtszámával,
+        nevével), többosztályos futamon a saját kategóriád első helyen álló autójáét is. Köralapú futamnál a köröszámból,
+        időalapúnál: ha a célvonalon áthaladva a hátralévő idő kevesebb, mint egy köre, ez az utolsó (a futam az idő
+        lejárta utáni első áthaladásnál ér véget). A többiek utolsó köre az, amelyik alatt az első helyezett leint."""
+        ses = st["session"]
+        if ses.get("name") != "VERSENY" or fazis not in (None, 5, 6):
+            return
+        U = self.__dict__.setdefault("_uk", {"korok": {}, "elso_kesz": False, "elso_cel": None, "oszt_kesz": False, "kulcs": None})
+        kulcs = (ses.get("track"), ses.get("maxLaps"))
+        if U["kulcs"] != kulcs:
+            U.update({"korok": {}, "elso_kesz": False, "elso_cel": None, "oszt_kesz": False, "kulcs": kulcs})
+        most = ses.get("elapsed") or 0
+        ido = ses.get("timeLeft")
+        cars = [c for c in st["cars"] if c.get("pos")]
+        if not cars:
+            return
+        atlep = set()
+        for c in cars:
+            elozo = U["korok"].get(c["id"])
+            if elozo is not None and c["laps"] > elozo:
+                atlep.add(c["id"])
+            U["korok"][c["id"]] = c["laps"]
+        elso = min(cars, key=lambda c: c["pos"])
+        sajat_oszt = me_car.get("cls")
+        tobbosztalyos = len({c.get("cls") for c in cars}) > 1
+        osztaly_elso = min((c for c in cars if c.get("cls") == sajat_oszt), key=lambda c: c["pos"], default=None)
+
+        def utolso_e(c):
+            if ses.get("maxLaps"):
+                return c["laps"] == ses["maxLaps"] - 1
+            kb = self._kor_becsles(c)
+            return ido is not None and ido >= 0 and kb > 0 and ido < kb
+
+        if not U["elso_kesz"]:
+            if (elso["id"] in atlep and utolso_e(elso)) or (not ses.get("maxLaps") and ido == 0 and U.get("ido_volt", 1) > 0):
+                # (ha a becslés nem jött be, az idő lejártakor mondjuk: az első helyen álló autó ebben a körben int le)
+                U["elso_kesz"] = True
+                U["elso_cel"] = most + (self._kor_becsles(elso) or 0) if elso["id"] in atlep else most + (self._kor_becsles(elso) or 0) * 0.5
+                kat = self.KATEGORIA.get(elso.get("cls"), elso.get("cls") or "")
+                self.mond(self.T("utolso_kor_elso", kat=(" " + kat) if kat else Ketnyelvu(" autó", " autó", " car"), ki=self._ki_az(elso)),
+                          "flag", "utolsokor", 600)
+                if not tobbosztalyos or (osztaly_elso and osztaly_elso["id"] == elso["id"]):
+                    U["oszt_kesz"] = True
+        elif tobbosztalyos and not U["oszt_kesz"] and osztaly_elso and osztaly_elso["id"] in atlep:
+            kb = self._kor_becsles(osztaly_elso)
+            if U["elso_cel"] is None or kb <= 0 or most + kb > U["elso_cel"]:
+                U["oszt_kesz"] = True
+                kat = self.KATEGORIA.get(osztaly_elso.get("cls"), osztaly_elso.get("cls") or "")
+                self.mond(self.T("utolso_kor_osztaly", kat=kat, ki=self._ki_az(osztaly_elso)), "flag", "utolsokor_o", 600)
+        U["ido_volt"] = ido if ido is not None else 1
+
+    def _rossz_irany(self, st, me_car):
+        """Ha a menetiránnyal szemben haladsz (a pályán megtett út csökken, legalább 15 m-t visszafelé, 8 km/h felett),
+        szól, hogy fordulj meg – ahogy a játék is. A boxban nem."""
+        L = st.get("trackLen") or 0
+        d = me_car.get("lapDist")
+        seb = st["me"].get("speed") or 0 if st.get("me") else 0
+        R = self.__dict__.setdefault("_ri", {"d": None, "vissza": 0.0, "elore": 0.0})
+        if not L or d is None or me_car.get("inPit"):
+            R.update({"d": None, "vissza": 0.0, "elore": 0.0})
+            return
+        if R["d"] is not None:
+            dd = d - R["d"]
+            if dd > L / 2:
+                dd -= L
+            elif dd < -L / 2:
+                dd += L
+            if dd < -0.3 and seb > 8:
+                R["vissza"] += -dd
+                R["elore"] = 0.0
+            elif dd > 0.3:
+                R["elore"] += dd
+                if R["elore"] > 20:
+                    R["vissza"] = 0.0
+        R["d"] = d
+        if R["vissza"] >= 15:
+            self.mond(self.T("rossz_irany"), "flag", "rosszirany", 8)
+            R["vissza"] = 0.0
 
     def _zaszlo_sorrend(self):
         """A szektorjelzők sorrendje. A Le Mans Ultimate-ben egyenes: [0] = 1. szektor, [1] = 2., [2] = 3. – a 2026. 12. 14-i
