@@ -1,0 +1,5 @@
+# a frissítés lenyomatai minden gépen ugyanarra a tartalomra vonatkozzanak (Windows-on se legyen CRLF)
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jks binary
