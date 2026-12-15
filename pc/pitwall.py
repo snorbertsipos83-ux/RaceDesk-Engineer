@@ -42,7 +42,7 @@ from muhold import Muhold
 from jatekok import JATEKOK, JatekValaszto
 from frissites import Frissito
 
-VERZIO = "1.0.5"
+VERZIO = "1.0.6"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -655,6 +655,17 @@ class Feldolgozo:
         except Exception:
             return True
 
+    def fenyszoro_adat(self, t, sc, n, jv):
+        """Fényszórók: a saját autóé (telemetria), a többi autóé (állás) és a játék fényereje (REST, 0–1).
+        A versenyirányítás sötétedéskor szól, hogy kapcsold fel a lámpákat – ezt a mérnök is jelzi."""
+        masok = [bool(sc.mVehicles[i].mHeadlights) for i in range(n)
+                 if sc.mVehicles[i].mID != jv.mID and not sc.mVehicles[i].mInPits]
+        cw = ((self.garazs_rest or {}).get("/rest/garage/UIScreen/CarSetupOverview") or {}).get("currentWeather") or {}
+        feny = cw.get("lightLevel")
+        return {"en": bool(t.mHeadlights) if t is not None else None,
+                "masok": round(sum(masok) / len(masok), 2) if masok else None, "masokDb": len(masok),
+                "feny": round(float(feny), 3) if isinstance(feny, (int, float)) else None}
+
     def spotter_adat(self, tel, t, sc, n, jv):
         """A közeli autók helyzete a saját autóhoz képest (méter): x = balra +, z = hátra + (rF2 helyi koordináták)."""
         if tel is None or t is None:
@@ -936,6 +947,7 @@ class Feldolgozo:
                        "blue": bool(jv.mFlag == 6), "session": si.mSession, "spot": self.spotter_adat(tel, t, sc, n, jv),
                        "mySector": {1: 1, 2: 2, 0: 3}.get(int(jv.mSector), 0), "gameMsgs": self.jatek_uzenetek(self.ext),
                        # a játék saját döntése a te autódról: 10 = sárga zászló alatt vagy (ugyanúgy autónként, mint a kék)
+                       "lights": self.fenyszoro_adat(t, sc, n, jv),
                        "myPhase": int(jv.mIndividualPhase), "myRawSector": int(jv.mSector), "yellowState": int(si.mYellowFlagState),
                        "lap": int(jv.mTotalLaps), "lapDist": round(float(jv.mLapDist), 1),
                        "streamMsgs": self.stream_sorok(self.stream)},

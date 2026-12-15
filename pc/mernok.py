@@ -42,6 +42,7 @@ SZOVEG = {
         "utolso_kor_elso": "Az első helyen álló{kat}, {ki}, megkezdte az utolsó kört.",
         "utolso_kor_osztaly": "A {kat} kategória első helyen álló autója, {ki}, is megkezdte az utolsó kört.",
         "rossz_irany": "Rossz irányba mész! Fordulj meg!",
+        "fenyszoro": "Kapcsold fel a fényszórókat! Besötétedett, a versenyirányítás kéri.",
         "red": "Piros zászló, a futamot megállították. Lassan a boxba.",
         "chk": "Kockás zászló, leintés! Helyezés: P{pos}.",
         "blue_car": "Kék zászló: közeledik mögötted {cnev} {cls}, rajtszám {num}, {gap} másodperc.",
@@ -108,6 +109,7 @@ SZOVEG = {
         "utolso_kor_elso": "The leading{kat}, {ki}, has started the last lap.",
         "utolso_kor_osztaly": "The {kat} class leader, {ki}, has also started the last lap.",
         "rossz_irany": "Wrong way! Turn around!",
+        "fenyszoro": "Turn on your headlights now!",
         "red": "Red flag, session stopped. Bring it slowly to the pits.",
         "chk": "Chequered flag! Position P{pos}.",
         "blue_car": "Blue flag: car {num}, {cls}, closing behind, {gap} seconds.",
@@ -405,6 +407,8 @@ class Mernok:
             self._utolso_kor(st, me_car, fazis)
             # --- rossz irány (megpördülés után a menetiránnyal szemben) ---
             self._rossz_irany(st, me_car)
+            # --- sötétedéskor: fényszórók ---
+            self._fenyszoro(st, me_car, extra.get("lights"))
             # --- sárga zászló a baleset helyéhez kötve + lassú / álló autó előtted ---
             self._zaszlo_naplo(extra, fazis, sz_flag)
             jatek_mod = self._jatek_sarga(st, me_car, extra, sz_flag)
@@ -801,6 +805,37 @@ class Mernok:
         self._sarga_autok = aktiv
         return helyi
 
+    FENY_KUSZOB = 0.45          # a játék fényereje (0–1) ez alatt: sötét van, lámpa kell
+
+    def _fenyszoro(self, st, me_car, L):
+        """A versenyirányítás sötétedéskor felszólít a fényszórók felkapcsolására. A mérnök is szól, ha sötét van
+        (a játék fényereje alacsony, vagy a többi autó többségén már ég a lámpa), és a tiéd nincs felkapcsolva.
+        Egy sötét szakaszban legfeljebb háromszor, 30 másodpercenként; felkapcsolás után elhallgat."""
+        if not L or L.get("en") is None or not me_car:
+            return
+        most = time.time()
+        F = self.__dict__.setdefault("_feny", {"ota": None, "db": 0})
+        seb = (st.get("me") or {}).get("speed") or 0
+        feny, masok = L.get("feny"), L.get("masok")
+        sotet = (feny is not None and feny < self.FENY_KUSZOB) or \
+                (masok is not None and (L.get("masokDb") or 0) >= 4 and masok >= 0.6 and (feny is None or feny < 0.75))
+        if L["en"] or not sotet:
+            F["ota"] = None
+            if not sotet:
+                F["db"] = 0                    # világos lett: a következő sötétedéskor újra szólhat
+            return
+        if me_car.get("inPit") or seb < 30:
+            return
+        if F["ota"] is None:
+            F["ota"] = most
+            return
+        if most - F["ota"] < 3 or F["db"] >= 3 or most - getattr(self, "_feny_jatek", 0) < 30 \
+                or most - F.get("utolso", 0) < 30:
+            return
+        F["utolso"] = most
+        F["db"] += 1
+        self.mond(self.T("fenyszoro"), "rc", "fenyszoro", 30)
+
     def _jatek_uzenet(self, eredeti, forras="uzenet"):
         """A versenyirányítás (Race Control) üzenete: a képernyőn az eredeti, hivatalos szöveg látszik,
         a rádión a mérnök mondja el magyarul – ahogy a valóságban is."""
@@ -808,6 +843,8 @@ class Mernok:
         if not t or len(t) < 3:
             return
         self._nyers_naplo(forras, t)
+        if "headlight" in t.lower():
+            self._feny_jatek = time.time()          # a játék már szólt a lámpák miatt: a saját figyelmeztetés ne ismételje
         hu, ismert = mernok_mondat(t)
         if ismert and not hu:
             return                                   # kezelőfelületi zaj (pl. „PIT READY”)
@@ -822,7 +859,9 @@ class Mernok:
         """Minden nyers játéküzenet fájlba (RaceDesk_adatok/jatek_uzenetek.log) – így látjuk a pontos szövegeket."""
         try:
             ut = os.path.join(self.mappa, "jatek_uzenetek.log")
-            if not os.path.exists(ut) or os.path.getsize(ut) < 3_000_000:
+            if os.path.exists(ut) and os.path.getsize(ut) >= 3_000_000:    # tele: a régi .1 néven marad, új kezdődik
+                os.replace(ut, ut + ".1")
+            if True:
                 with open(ut, "a", encoding="utf-8") as f:
                     f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}\t{forras}\t{t}\n")
         except OSError:

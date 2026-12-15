@@ -173,6 +173,8 @@ def mernok_mondat(eredeti):
     if not t or CSENDES.search(t):
         return None, True
     kulcs = t.lower().rstrip("!. ")
+    if "headlight" in kulcs:           # pl. „TURN ON YOUR HEADLIGHTS NOW: B1”, „Car 83 turn on your headlights”
+        return "Kapcsold fel a fényszórókat, a versenyirányítás kéri!", True
     for k, v in PONTOS.items():
         if kulcs == k.rstrip("!. "):
             return v, True
