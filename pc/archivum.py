@@ -159,6 +159,8 @@ class Archivum:
             illik = not ido or not vege or abs(vege - ido) < 1.5     # a nyom hossza egyezzen a köridővel
             if rec and illik and rec.get("ts", 0) > self._utolso_nyom_ts and time.time() - rec["ts"] < 120 and rec.get("minta"):
                 self._utolso_nyom_ts = rec["ts"]
+                if k.get("excluded"):
+                    rec["minta"][0]["excluded"] = k["excluded"]
                 self.nyom(k["kor"], rec["minta"], sid)
                 self.utolso_nyom = {"szakasz": sid, "kor": k["kor"], "ido": ido, "minta": rec["minta"], "box": bool(k.get("box"))}
         return sid

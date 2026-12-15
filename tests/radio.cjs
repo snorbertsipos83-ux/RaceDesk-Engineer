@@ -1,0 +1,57 @@
+const assert=require("node:assert/strict"), fs=require("node:fs"), vm=require("node:vm");
+const html=fs.readFileSync(__dirname+"/../pc/web/index.html","utf8");
+const code=html.slice(html.indexOf("// Rádió ütemező"),html.indexOf("// Rádió ütemező vége"));
+const events=[];
+let now=0;
+class Audio{
+  play(){ this.onplaying(); return Promise.resolve(); }
+  pause(){}
+}
+const ctx=vm.createContext({
+  window:{HELYI:true}, document:{getElementById:()=>null}, performance:{now:()=>now},
+  AbortController, Audio, URL, setInterval:()=>{}, voiceOn:()=>true, rdVol:80, hangGain:null,
+  curLang:"hu", acGet:()=>null, hangZarJelzes:()=>{}, post:(_,e)=>events.push(e),
+  fetch:async()=>({ok:true,blob:async()=>new Blob(["test"])}),
+  st:{now:100,me:{lapDist:100,speed:180},cars:[{id:2,lapDist:80}],trackLen:5000,
+      engineer:{phase:5,yellowSectors:[3]}}
+});
+const run=s=>vm.runInContext(s,ctx);
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+const push=(id,kind,priority,fields={})=>run("speakMsg("+JSON.stringify({id,kind,priority,text:String(id),...fields})+");hangKov()");
+const has=(id,status)=>events.some(e=>e.id===id&&e.status===status);
+(async()=>{
+  run(code+"\nTTS_ON=TTS_KULCS=true;radioSt=st;");
+  push(1,"lap",3);
+  await flush();
+  const lap=run("hangMost");
+  push(2,"spot",0);
+  await flush();
+  assert(has(1,"paused")&&has(2,"playing"));
+  run("hangMost.onended()");
+  assert.equal(run("hangMost"),lap);
+  assert(has(1,"resumed"));
+  push(3,"traffic",2,{target:2,t:98.9});
+  assert(has(3,"expired"));
+  push(4,"flag",1,{code:"sector_yellow",sector:3});
+  ctx.st.engineer.yellowSectors=[];
+  await flush();
+  assert(has(4,"obsolete")&&!has(4,"playing"));
+  push(5,"traffic",2,{target:2});
+  ctx.st.cars[0].lapDist=101;
+  await flush();
+  assert(has(5,"obsolete"));
+  run("hangMost.onended()");
+  ctx.st.engineer.busy=true;
+  push(6,"coach",4);
+  await flush();
+  assert(!has(6,"playing"));
+  ctx.st.engineer.busy=false;
+  run("hangKov()");
+  assert(has(6,"playing"));
+  run("stopSpeak();TTS_ON=false");
+  push(7,"spot",0);
+  now=1600;
+  run("hangKov()");
+  assert(has(7,"expired"));
+  console.log("Radio scheduler OK");
+})().catch(err=>{console.error(err); process.exitCode=1;});

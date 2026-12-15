@@ -163,6 +163,13 @@ def teljes_kor(nyom, hossz):
             and hossz / len(nyom) <= 25)
 
 
+def zavart(nyom, a, b, hossz):
+    # A 25 méteres szakaszok a célvonal mindkét oldalán számítanak.
+    return bool(nyom and hossz and any(
+        (int(i) * 25 - a + 25) % hossz <= b - a + 25
+        for i in nyom[0].get("excluded", {})))
+
+
 def kor_elemzes(nyom, ref, hossz, nevek=None):
     """A kör összevetése a referenciakörrel kanyaronként. nevek: kanyarszám → kanyarnév (a pálya-adatbázisból)."""
     if not teljes_kor(nyom, hossz) or not teljes_kor(ref, hossz):
@@ -170,6 +177,8 @@ def kor_elemzes(nyom, ref, hossz, nevek=None):
     apexek = kanyarok(ref, hossz)
     ki = []
     for k, (apex, (a, b)) in enumerate(zip(apexek, _hatarok(apexek, hossz))):
+        if zavart(nyom, a, b, hossz) or zavart(ref, a, b, hossz):
+            continue
         r = kanyar_elemzes(ref, apex, a, b, hossz)
         m = kanyar_elemzes(nyom, apex, a, b, hossz)
         if not r or not m:
@@ -310,7 +319,7 @@ def egyenletesseg(korok_nyoma, hossz, ref=None):
     apexek = kanyarok(ref, hossz)
     ki = []
     for k, (apex, (a, b)) in enumerate(zip(apexek, _hatarok(apexek, hossz))):
-        E = [kanyar_elemzes(n, apex, a, b, hossz) for n in korok_nyoma]
+        E = [kanyar_elemzes(n, apex, a, b, hossz) for n in korok_nyoma if not zavart(n, a, b, hossz)]
         E = [x for x in E if x]
         fp = [x["fekpont"] for x in E if x["fekpont"] is not None]
         if len(E) < 3:
@@ -356,6 +365,8 @@ def gyorsabb_osszevetes(sajat, profil, hossz):
     ki = []
     for k in kanyar_lista(sajat, hossz):
         a = k["apex_m"]
+        if zavart(sajat, a - 250, a + 150, hossz):
+            continue
         kozel = [v for d, v in profil if min(abs(d - a) % hossz, hossz - abs(d - a) % hossz) <= 60]
         if not kozel:
             continue

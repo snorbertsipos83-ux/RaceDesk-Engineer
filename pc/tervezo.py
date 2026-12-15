@@ -49,7 +49,7 @@ def boxterv(st, auto, tempo, ve_kor, gumi_kor=None):
 def gumik(korok):
     """Csak három egymást követő, azonos etapon belüli mérésből extrapolál."""
     m = korok[-3:]
-    if len(m)<3 or any(k.get("box") or not k.get("ido_s") for k in m):
+    if len(m)<3 or any(k.get("box") or k.get("excluded") or not k.get("ido_s") for k in m):
         return None
     if any(b["kor"] != a["kor"]+1 for a,b in zip(m,m[1:])):
         return None
@@ -68,7 +68,7 @@ def gumik(korok):
 def beallitas(korok, fokusz):
     """Futófelület közepe a két váll átlagához képest. Csak ismétlődő eltérés."""
     m=korok[-3:]
-    if len(m)<3 or any(k.get("box") or not k.get("ido_s") for k in m):
+    if len(m)<3 or any(k.get("box") or k.get("excluded") or not k.get("ido_s") for k in m):
         return None
     meres=[]
     for i,sor in enumerate(zip(*(k.get("gumi_hok_BE_JE_BH_JH") or [] for k in m))):
@@ -113,7 +113,7 @@ def elozo(archiv, palya, auto, sid):
 
 
 def elemzes(st, auto, korok, ve, regi, edzes):
-    tiszta=[k["ido_s"] for k in korok if k.get("ido_s") and not k.get("box")]
+    tiszta=[k["ido_s"] for k in korok if k.get("ido_s") and not k.get("box") and not k.get("excluded")]
     me=st["me"]
     tempo=median(tiszta[-5:]) if tiszta else me.get("best") or me.get("lastLap")
     gumi=None if auto.get("inPit") else gumik(korok)

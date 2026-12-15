@@ -11,6 +11,7 @@ import json
 import os
 import queue
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -27,10 +28,13 @@ class Hang:
         os.makedirs(self.mappa, exist_ok=True)
         self.hangok = []            # [{"id", "name"}] a fiókban elérhető hangok
         self.hiba = ""
-        self.q = queue.Queue()
+        self.q = queue.PriorityQueue()
+        self.seq = 0
+        self.szünet = 0
         self.folyamatban = {}       # kulcs -> threading.Event
         self.lock = threading.Lock()
-        threading.Thread(target=self._szal, daemon=True).start()
+        for _ in range(2):
+            threading.Thread(target=self._szal, daemon=True).start()
 
     # ---------------- beállítások ----------------
     def kulcs(self):
@@ -75,39 +79,49 @@ class Hang:
         h = hashlib.sha1(f"{self.modell()}|{hang}|{nyelv}|{kiejtes(szoveg, nyelv)}".encode("utf-8")).hexdigest()   # a kiejtett alak a kulcs: a régi, rosszul ejtett felvételek nem jönnek elő
         return os.path.join(self.mappa, h + ".mp3")
 
-    def fajl(self, szoveg, nyelv, hang=None, varj=12.0):
-        """A mondat mp3 fájlja (ha kell, legenerálja). None, ha nem sikerült."""
+    def _ker(self, szoveg, nyelv, hang, prioritas, varj):
         hang = hang or self.hang_id()
         if not self.aktiv() or not hang or not szoveg:
             return None
         ut = self._kulcs_fajl(szoveg, nyelv, hang)
-        if os.path.exists(ut):
-            return ut
         with self.lock:
-            ev = self.folyamatban.get(ut)
-            if ev is None:
-                ev = threading.Event()
-                self.folyamatban[ut] = ev
-                self.q.put((szoveg, nyelv, ut, ev, hang))
-        ev.wait(varj)
-        return ut if os.path.exists(ut) else None
+            if os.path.isfile(ut):
+                return ut
+            if time.monotonic() < self.szünet:
+                return None
+            munka = self.folyamatban.get(ut)
+            if not munka:
+                if len(self.folyamatban) >= 96:
+                    return None
+                munka = {"ev": threading.Event(), "p": 100}
+                self.folyamatban[ut] = munka
+            if prioritas < munka["p"]:
+                self.seq += 1
+                munka["p"] = prioritas
+                munka["hatar"] = time.monotonic() + (varj or 180)
+                self.q.put((prioritas, self.seq, szoveg, nyelv, ut, munka, hang))
+        if varj:
+            munka["ev"].wait(varj)
+        return ut if os.path.isfile(ut) else None
+
+    def fajl(self, szoveg, nyelv, hang=None, varj=12.0, prioritas=2):
+        return self._ker(szoveg, nyelv, hang, prioritas, varj)
 
     def elore(self, mondatok, hang=None):
-        """Rövid, gyakori mondatok előre legenerálása (pl. spotter), hogy azonnal szóljanak."""
-        hang = hang or self.hang_id()
         for szoveg, nyelv in mondatok:
-            ut = self._kulcs_fajl(szoveg, nyelv, hang)
-            if not os.path.exists(ut):
-                with self.lock:
-                    if ut not in self.folyamatban:
-                        ev = threading.Event()
-                        self.folyamatban[ut] = ev
-                        self.q.put((szoveg, nyelv, ut, ev, hang))
+            self._ker(szoveg, nyelv, hang, 9, 0)
 
     def _szal(self):
         while True:
-            szoveg, nyelv, ut, ev, hang = self.q.get()
+            p, _, szoveg, nyelv, ut, munka, hang = self.q.get()
+            with self.lock:
+                if munka["p"] != p:
+                    self.q.task_done()
+                    continue
+                munka["p"] = -1
             try:
+                if not self.aktiv() or not self.szünet <= time.monotonic() < munka["hatar"]:
+                    continue
                 test = {"text": kiejtes(szoveg, nyelv), "model_id": self.modell(), "language_code": nyelv,
                         "voice_settings": {"stability": 0.55, "similarity_boost": 0.75, "speed": 1.08}}
                 req = urllib.request.Request(f"{API}/text-to-speech/{hang}?output_format=mp3_44100_64",
@@ -127,13 +141,16 @@ class Hang:
                     uz = uz.get("message", "") if isinstance(uz, dict) else str(uz)
                 except Exception:
                     uz = ""
+                if e.code == 429:
+                    self.szünet = time.monotonic() + 10
                 self.hiba = f"ElevenLabs hiba ({e.code}) {uz}"[:160]
             except Exception as e:
                 self.hiba = f"ElevenLabs nem érhető el: {e.__class__.__name__}"
             finally:
-                ev.set()
                 with self.lock:
                     self.folyamatban.pop(ut, None)
+                    munka["ev"].set()
+                self.q.task_done()
 
     def atir(self, hang_bytes, tipus, nyelv):
         """Beszéd → szöveg (ElevenLabs Speech-to-Text, scribe_v2). A pilóta rádióüzenetéhez."""

@@ -43,7 +43,7 @@ from jatekok import JATEKOK, JatekValaszto
 from frissites import Frissito
 import lmu_telemetria
 
-VERZIO = "1.1.2"
+VERZIO = "1.2.0"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -1444,7 +1444,7 @@ class Kezelo(BaseHTTPRequestHandler):
         if ut == "/tts" and HANG is not None and MERNOK is not None and self._helyi():
             q = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
             ny = "en" if q.get("l", ["hu"])[0] == "en" else "hu"
-            szoveg, hang = None, None
+            szoveg, hang, m = None, None, None
             if q.get("proba"):
                 szoveg = "Radio check. Loud and clear." if ny == "en" else "Rádiópróba. Tisztán hallak."
                 v = q.get("v", [""])[0]
@@ -1457,9 +1457,12 @@ class Kezelo(BaseHTTPRequestHandler):
                     mid = -1
                 m = next((u for u in MERNOK.uzenetek if u["id"] == mid), None)   # csak létező rádióüzenetet mondunk ki
                 if m:
-                    szoveg = m.get(ny) or m["text"]
+                    szoveg = radio_hang(m, ny)
                     hang = HANG.hang_id("spotter" if m.get("kind") == "spot" else "mernok")
-            fajl = HANG.fajl(szoveg, ny, hang) if szoveg else None
+            varj = 12
+            if m and m["kind"] in ("traffic", "spot", "flag"):
+                varj = min(varj, m["t"] + {"traffic": 1, "spot": 1.5, "flag": 5}[m["kind"]] - time.time())
+            fajl = HANG.fajl(szoveg, ny, hang, varj, (m or {}).get("priority", 2)) if szoveg and varj > 0 else None
             if not fajl:
                 return self._kuld(503, "text/plain", b"nincs hang")
             with open(fajl, "rb") as f:
@@ -1534,6 +1537,14 @@ class Kezelo(BaseHTTPRequestHandler):
             adat = json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n else {}
         except ValueError:
             adat = {}
+        if ut == "/radio/naplo" and self._helyi() and MERNOK and isinstance(adat, dict):
+            status = adat.get("status")
+            if status in ("muted", "ready", "requested", "playing", "ended", "expired", "obsolete", "paused", "resumed",
+                          "interrupted", "cancelled", "timeout", "error", "unavailable", "duplicate", "superseded"):
+                m = next((x for x in MERNOK.uzenetek if x["id"] == adat.get("id")), None)
+                if m:
+                    MERNOK.radio_naplo(m, status)
+            return self._kuld(200, "application/json", b'{}')
         if ut == "/radio/tanit" and self._helyi() and RADIO is not None:
             # a következő megnyomott kormánygomb lesz a rádiógomb (15 mp-ig vár)
             if RADIO.joy is None:
@@ -1801,20 +1812,29 @@ RADIO = None       # kormány rádiógomb (KormanyRadio)
 FD = None          # a futó Feldolgozo (a legjobb kör mentéséhez)
 
 
+FORGALOM = {"hu": "Gyorsabb autó közeledik mögötted.", "en": "Faster car approaching from behind."}
+
+
+def radio_hang(m, ny):
+    # A változó időrés és távolság csak a kijelzőn marad.
+    if m.get("kind") == "traffic":
+        return FORGALOM[ny]
+    kod = {"slow_ahead": "sp_slow", "stopped_ahead": "sp_slow", "yellow_car": "game_yellow_0"}.get(m.get("code"))
+    return MERNOK_SZOVEG[ny][kod] if kod else m.get(ny) or m["text"]
+
+
 def hang_elokeszit():
-    """ElevenLabs: hanglista + a spotter / zászló rövid mondatainak előre generálása (mindkét nyelven)."""
-    if HANG is None or not HANG.kulcs():
+    """Csak az aktív nyelv és mérnökhang hiányzó felvételeit készítjük el."""
+    if not HANG or not HANG.aktiv() or not MERNOK:
         return
     HANG.hangok_frissit()
-    spot, mern = [], []
-    for ny in ("hu", "en"):
-        for k, v in MERNOK_SZOVEG[ny].items():
-            if k.startswith("sp_"):
-                spot.append((v, ny))
-            elif k in ("fcy", "green", "red", "blue"):
-                mern.append((v, ny))
-    HANG.elore(spot, HANG.hang_id("spotter"))
-    HANG.elore(mern, HANG.hang_id("mernok"))
+    ny = MERNOK.nyelv
+    lista = [(v, ny) for k, v in MERNOK_SZOVEG[ny].items()
+             if k.startswith("sp_") or k in ("fcy", "green", "red", "blue", "game_yellow_0", "yellow_passed", "fuel_box")]
+    lista.append((FORGALOM[ny], ny))
+    for k in ("sector_yellow", "sector_yellow_here", "sector_clear", "game_yellow"):
+        lista.extend((getattr(MERNOK.T(k, s=i), ny), ny) for i in (1, 2, 3))
+    HANG.elore(lista, HANG.hang_id())
 
 
 def fo_ciklus(mem, fd, hz, minta_hz=30):
