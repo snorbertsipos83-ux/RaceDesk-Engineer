@@ -43,7 +43,7 @@ from jatekok import JATEKOK, JatekValaszto
 from frissites import Frissito
 import lmu_telemetria
 
-VERZIO = "1.0.11"
+VERZIO = "1.1.0"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 

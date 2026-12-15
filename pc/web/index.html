@@ -52,6 +52,13 @@ table{width:100%;border-collapse:collapse}
 th{font-size:12px;letter-spacing:1.5px;color:var(--dim);font-weight:600;text-align:right;padding:6px 6px;border-bottom:1px solid var(--line);background:var(--panel2);white-space:nowrap}
 td{text-align:right;border-bottom:1px solid #141a21;white-space:nowrap;padding:0 6px}
 th.l,td.l{text-align:left} th.c,td.c{text-align:center}
+#planBtn{background:#10232b;border:1px solid #347584;border-radius:5px;color:#88e6ed;cursor:pointer;font:inherit;letter-spacing:1px;padding:5px 12px}
+#radioP>.ptitle{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#planView{flex:1;min-height:0;overflow:auto;padding:5px 14px 14px;font-size:15px;line-height:1.4}
+#planView section{padding:10px 0;border-bottom:1px solid var(--line)}
+#planView strong{display:block;color:#77dce6;text-transform:uppercase;letter-spacing:1px;font-size:12px;margin-bottom:4px}
+#planView .warn strong{color:#ffbf59}
+#planView span{white-space:pre-line;overflow-wrap:anywhere}
 #radioP{display:flex;flex-direction:column}
 #radioLog{flex:1;min-height:0}
 #msgRow{display:flex;gap:8px;padding-top:10px;border-top:1px solid #1c242d;margin-top:6px}
@@ -372,7 +379,7 @@ body.portrait #help{display:none}
 
   <!-- 6. MÉRNÖK -->
   <div class="page" id="p6">
-    <div class="panel" id="radioP"><div class="ptitle">Rádió · versenymérnök</div><div id="radioLog"></div>
+    <div class="panel" id="radioP"><div class="ptitle"><span>Rádió · versenymérnök</span><button id="planBtn" aria-controls="planView" aria-expanded="false">ELEMZÉS</button></div><div id="planView" tabindex="0" hidden></div><div id="radioLog"></div>
       <div id="msgRow"><input id="msgIn" maxlength="500" placeholder="Üzenet a mérnöknek…"><button id="bMsg">Küldés</button><button id="bPtt" class="ptt">🎙 Rádió – tartsd nyomva</button></div></div>
     <div id="p6r">
       <div class="panel" id="engCtl"><div class="ptitle">Versenymérnök · beállítások</div>
@@ -669,7 +676,7 @@ function strategy(st){
   const m=st.me, me=st.cars.find(c=>c.me); if(!m||!me) return null;
   const lapT = me.best>0? me.best*1.01 : (me.last||120);
   const fuelLaps = m.fuelPerLap>0 ? m.fuel/m.fuelPerLap : null;
-  const lapsLeft = st.session.timeLeft>0 ? Math.ceil((st.session.timeLeft)/lapT + (1-me.lapDist/st.trackLen)) : null;
+  let lapsLeft = st.session.timeLeft>0 ? Math.ceil((st.session.timeLeft)/lapT + (1-me.lapDist/st.trackLen)) : null;
   const tankLaps = m.fuelPerLap>0 ? m.fuelCap/m.fuelPerLap : null;
   let stops=null, winA=null, winB=null;
   if(fuelLaps!=null && lapsLeft!=null){
@@ -677,13 +684,18 @@ function strategy(st){
     const cur=me.laps+1; winB = cur+Math.max(0,Math.floor(fuelLaps-0.3)); winA = Math.max(cur, cur+Math.ceil(lapsLeft - (stops>1? stops*tankLaps : tankLaps)) );
     if(winA>winB) winA=winB;
   }
+  const plan=st.engineer?.plan?.box;
+  if(plan && plan.now===me.laps+1){
+    lapsLeft=Math.ceil(plan.left); stops=plan.stops??null;
+    winA=plan.start??null; winB=plan.end??null;
+  }
   // visszaállási becslés
   const pl=st.pitLoss; const order=[...st.cars].sort((a,b)=>b.total-a.total);
   const myT=me.total - pl/lapT*st.trackLen; // "virtuális" távolság a kiállás után
   let pos=1, cpos=1, beforeId=null, ahead=null, behind=null;
   for(const c of order){ if(c.me) continue; if(c.total>myT){ pos++; if(c.cls===me.cls) cpos++; ahead=c; } else if(!behind){ behind=c; beforeId=c.id; } }
   const gapA = ahead? (ahead.total-myT)/st.trackLen*lapT : null, gapB = behind? (myT-behind.total)/st.trackLen*lapT : null;
-  return {fuelLaps,lapsLeft,stops,winA,winB,cur:me.laps+1,tankLaps,rejoin:{pos,cpos,cls:clsName(me.cls),beforeId,ahead,behind,gapA,gapB,dist:((myT%st.trackLen)+st.trackLen)%st.trackLen}};
+  return {urgent:plan?.urgent,fuelLaps,lapsLeft,stops,winA,winB,cur:me.laps+1,tankLaps,rejoin:{pos,cpos,cls:clsName(me.cls),beforeId,ahead,behind,gapA,gapB,dist:((myT%st.trackLen)+st.trackLen)%st.trackLen}};
 }
 function drawStrategy(st,S){
   const m=st.me, me=st.cars.find(c=>c.me);
@@ -695,7 +707,10 @@ function drawStrategy(st,S){
   const stint=Math.max(0,me.laps-(H.stintStart[me.id]??me.stintStart??0)); const wear=m.tyres.reduce((a,t)=>a+t.wear,0)/4;
   $('sStint').innerHTML = stint+'<small>kör · '+Math.round(wear*100)+'%</small>';
   const bar=$('sWinBar'), lbl=$('sWinLbl');
-  if(S.winB!=null && S.stops>0){
+  if(S.urgent || S.stops==null){
+    bar.replaceChildren();
+    lbl.textContent=S.urgent?(curLang==='en'?'Check range now!':'Ellenőrizd a hatótávot!'):(curLang==='en'?'Waiting for data':'Adatokra várunk');
+  } else if(S.winB!=null && S.stops>0){
     const a=S.cur, b=Math.max(S.winB+3,a+10); const X=l=>((l-a)/(b-a)*100).toFixed(1)+'%';
     bar.innerHTML=`<i style="left:${X(S.winA)};width:calc(${X(S.winB+1)} - ${X(S.winA)});background:rgba(37,211,102,.55)"></i><i style="left:${X(S.winB)};width:calc(${X(S.winB+1)} - ${X(S.winB)});background:var(--red)"></i><i style="left:0;width:3px;background:#fff"></i>`;
     lbl.innerHTML=`<span>most: ${a}.</span><span style="color:var(--green)">nyitva: ${S.winA}.–${S.winB}. kör</span><span>${b}.</span>`;
@@ -1652,7 +1667,68 @@ function kormanyRadio(eng){ const k=eng.kormany; if(!k) return; const en=curLang
   // a kormánygomb minden eszközön egyszerre némít / kapcsol vissza
   const n=!!k.nemit && Date.now()-kNemitFelT>2000;   // a feloldás utáni régi („némítva”) állapot ne kapcsolja vissza egy pillanatra
   if(n!==kNemit){ kNemit=n; if(n) stopSpeak(); else if(localVoice) gepiSorba(en?'Radio on.':'Rádió bekapcsolva.', curLang); hangKijelzo(); } }
+function drawPlan(t){
+  const en=curLang==='en', tr=(hu,english)=>en?english:hu, panel=$('planView'), btn=$('planBtn');
+  btn.textContent=panel.hidden?tr('ELEMZÉS','ANALYSIS'):tr('RÁDIÓ','RADIO');
+  if(panel.hidden) return;
+  const key=curLang+JSON.stringify(t);
+  if(panel._key===key) return;
+  panel._key=key;
+  const content=document.createDocumentFragment();
+  function line(title,body,alert=false){
+    const row=document.createElement('section'), label=document.createElement('strong'), detail=document.createElement('span');
+    label.textContent=title; detail.textContent=body;
+    if(alert) row.className='warn';
+    row.append(label,detail); content.append(row);
+  }
+  if(!t) line(tr('Kapcsolat','Connection'),tr('Élő autóadatokra várunk.','Waiting for live car data.'));
+  else if(t.error) line(tr('Elemzési hiba','Analysis error'),t.error,true);
+  else {
+    const {box:b,tyres:g,pace:p,setup:s}=t, num=(n,k=1)=>n.toFixed(k).replace('.',en?'.':',');
+    const diff=n=>(n>0?'+':'')+num(n,3)+' s';
+    const wheel=i=>(en?['Front left','Front right','Rear left','Rear right']:['Bal első','Jobb első','Bal hátsó','Jobb hátsó'])[i];
+    let plan=tr('Verseny közben, ismert fogyasztással számolható.','Available in a race once consumption is known.');
+    if(b){
+      const what=b.ve?tr('Virtuális energia','Virtual energy'):tr('Üzemanyag','Fuel');
+      plan=what+' · '+num(b.range)+tr(' körre elég, hátra van ',' laps of range, ')+num(b.left)+tr(' kör. ',' laps left. ');
+      if(b.urgent) plan+=tr('A kör végére elfogyhat a tartalék!','Reserve at risk before the lap ends!');
+      else if(b.unknown) plan+=tr('A tankméret még hiányzik.','Tank size unavailable.');
+      else if(!b.stops) plan+=tr('A fogyasztás alapján elérhető a cél.','Enough range to finish.');
+      else {
+        plan+=tr('Javasolt kiállás – '+b.target+'. kör végén. ','Pit at the end of lap '+b.target+'. ')+tr('Ablak ','Window ')+b.start+'–'+b.end+' · '+b.stops+tr(' kiállás.',' stops.');
+        if(b.tyreEarly) plan+=tr(' A gumi már az ablak előtt elérheti a 40%-ot.',' Tyre may reach 40% before the window.');
+      }
+      plan+=tr(' Becsült érték 0,3 kör tartalékkal, kötelező kiállások nélkül.',' Estimate includes 0.3 laps of reserve, excludes mandatory stops.');
+    }
+    line(tr('Boxterv','Pit plan'),plan,b?.urgent||b?.tyreEarly);
+    line(tr('Gumikopás','Tyre wear'),g?wheel(g.wheel)+' · '+g.percent+'% · '+(g.laps?tr('kb. '+num(g.laps)+' kör a 40%-ig','about '+num(g.laps)+' laps to 40%'):tr('elérte a 40%-os jelzést','at or below 40%')):tr('Három egymást követő tiszta kör és mérhető kopás szükséges.','Needs three consecutive clean laps and measurable wear.'),g&&g.laps<=3);
+    let pace=p.n?tr('Utolsó körök mediánja ','Recent median ')+num(p.pace,3)+' s':tr('Még nincs tiszta kör.','No clean lap yet.');
+    if(p.history) pace+=tr(' · Korábbi ',' · Previous ')+p.history+tr(' kör mediánja ',' laps, median ')+num(p.base,3)+' s';
+    if(p.delta!=null) pace+=' ('+diff(p.delta)+')';
+    if(p.trend!=null) pace+=tr(' · Utolsó három az előző háromhoz képest ',' · Last three vs preceding three ')+diff(p.trend);
+    line(tr('Fejlődés · azonos pálya és autó','Progress · same track and car'),pace);
+    const turns=t.corners.map(c=>c.name+'  +'+num(c.loss,3)+' s · '+c.count+'/'+t.samples+'  '+(c[en?'en':'hu']||tr('Hasonlítsd össze az íveket.','Compare racing lines.')));
+    line(tr('Kanyarok · medián veszteség','Corners · median loss'),turns.join('\n')||tr('Két összehasonlítható kör után a legalább 0,08 s-os veszteségek jelennek meg.','After two comparable laps, losses of 0.08 s or more appear here.'));
+    let setup=tr('Nincs ismétlődő eltérés. Tartsd meg a jelenlegi beállítást.','No recurring pattern. Keep current settings.');
+    if(p.n<3) setup=tr('Legalább három tiszta kör szükséges.','At least three clean laps required.');
+    if(s?.tc) setup=tr('Késői gázadás és lassabb kijárat ismétlődik. Ha kipörög a kerék, próbálj egy fokkal erősebb kipörgésgátlót.','Repeated late throttle and slow exits. If wheels spin, try one step more traction control.');
+    else if(s) setup=wheel(s.wheel)+' · '+tr('közép a vállakhoz képest ','centre vs shoulders ')+num(s.delta)+' °C. '+(s.delta>0?tr('Próbálj egy lépéssel kisebb nyomást.','Try one step less pressure.'):tr('Próbálj egy lépéssel nagyobb nyomást.','Try one step more pressure.'));
+    if(s) setup+=tr(' Hasonlíts össze három tiszta kört.',' Compare three clean laps.');
+    line(tr('Setuppróba','Setup test'),setup);
+    const issues=en?{fuel:'consumption',tyres:'tyres',track:'track length',pace:'lap time',archive:'archive'}:{fuel:'fogyasztás',tyres:'gumik',track:'pályahossz',pace:'köridő',archive:'archívum'};
+    line(tr('Adatellenőrzés','Data check'),t.issues.length?tr('Hiányzik vagy nem elérhető – ','Missing or unavailable – ')+t.issues.map(i=>issues[i]).join(', '):tr('A vizsgált adatok elérhetők.','Monitored data available.'),t.issues.length>0);
+  }
+  panel.replaceChildren(content);
+}
+$('planBtn').onclick=()=>{
+  const panel=$('planView');
+  panel.hidden=!panel.hidden;
+  $('radioLog').hidden=!panel.hidden;
+  $('planBtn').setAttribute('aria-expanded',String(!panel.hidden));
+  drawPlan(lastSt?.engineer?.plan);
+};
 function drawEngineer(st){
+  drawPlan(st.engineer?.plan);
   const eng=st.engineer||{}; const L=TR[curLang]||{};
   $('radioLog').innerHTML=(eng.radio||[]).filter(m=>m.kind!=='spot').slice().reverse().map(m=>`<div class="rmsg ${m.kind}"><span class="t">${new Date(m.t*1000).toTimeString().slice(0,5)}</span><span>${radioSzoveg(m).replace(/</g,'&lt;')}${m.rc&&curLang!=='en'?`<span class="rcorig">RACE CONTROL: ${m.rc.replace(/</g,'&lt;')}</span>`:''}</span></div>`).join('') || `<div class="small" style="padding:20px 0">${curLang==='en'?'No radio messages yet.':'Még nincs rádióüzenet.'}</div>`;
   const en=curLang==='en';
@@ -1872,7 +1948,7 @@ const TR_CACHE=new Map();
 function trS(t){ if(curLang!=='en'||t==null) return t; t=String(t); if(!/[\p{L}]/u.test(t)) return t;
   let r=TR_CACHE.get(t); if(r!==undefined) return r; r=t; for(const [re,e] of TR_LIST){ re.lastIndex=0; if(re.test(r)){ re.lastIndex=0; r=r.replace(re,e); } }
   if(TR_CACHE.size>5000) TR_CACHE.clear(); TR_CACHE.set(t,r); return r; }
-const TR_SKIP='#radioLog,#debrief,#radioTxt,script,style';
+const TR_SKIP='#planView,#planBtn,#radioLog,#debrief,#radioTxt,script,style';
 const TR_ORIG=new WeakMap();   // szövegcsomópont → {hu, en}
 function trNode(t){ if(!t.parentElement||t.parentElement.closest(TR_SKIP)) return;
   const v=t.nodeValue, m=TR_ORIG.get(t);

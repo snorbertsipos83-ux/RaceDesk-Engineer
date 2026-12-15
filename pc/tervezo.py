@@ -1,0 +1,150 @@
+"""Helyi mérnöki elemzés. A javaslatok nem változtatják meg az autó beállításait."""
+import math
+from statistics import median
+
+import strategia
+
+
+def boxterv(st, auto, tempo, ve_kor, gumi_kor=None):
+    """A legkevesebb megállással számol, majd egyenletes etapokat keres."""
+    ses, me = st["session"], st["me"]
+    if ses.get("name") != "VERSENY" or auto.get("inPit"):
+        return None
+    hossz = st.get("trackLen") or 0
+    tort = min(1, max(0, (auto.get("lapDist") or 0) / hossz)) if hossz > 0 else 0
+    akt = (auto.get("laps") or 0) + 1
+    ido = ses.get("timeLeft")
+    if ido == 0 or (ido and ido > 0 and not (tempo and tempo > 0)):
+        return None
+    if ido and ido > 0:
+        kor = max(1, math.ceil(ido / tempo + tort))
+    elif ses.get("maxLaps"):
+        kor = ses["maxLaps"] - akt + 1
+    else:
+        return None
+    er = strategia.eroforras(me, ve_kor)
+    tav, tank = er["kor"], er["tank_kor"]
+    if not 0 < kor < 10000 or tav is None or tav < 0 or hossz <= 0:
+        return None
+    # A célhoz 0,3 kör tartalékot hagyunk. A boxot csak egész kör végén érjük el.
+    elso = math.floor(tav + tort - 0.3 + 1e-8)
+    terv = dict(range=round(tav, 2), left=round(kor-tort, 2), ve=er["korlat"] != "üzemanyag",
+                now=akt, margin=round(tav-kor+tort, 2))
+    if elso >= kor:
+        return dict(terv, stops=0)
+    if elso < 1:
+        return dict(terv, urgent=True)
+    if not tank or tank < 1.3:
+        return dict(terv, unknown=True)
+    kap = math.floor(tank-0.3+1e-8)
+    db = math.ceil((kor-elso)/kap)
+    kezd = max(1, kor-db*kap)
+    ideal = min(elso, max(kezd, round((kor-tort)/(db+1)+tort)))
+    if gumi_kor is not None:
+        ideal = min(ideal, max(kezd, math.floor(gumi_kor+tort)))
+    return dict(terv, stops=db, start=akt+kezd-1, end=akt+elso-1, target=akt+ideal-1,
+                tyreEarly=gumi_kor is not None and gumi_kor+tort < kezd)
+
+
+def gumik(korok):
+    """Csak három egymást követő, azonos etapon belüli mérésből extrapolál."""
+    m = korok[-3:]
+    if len(m)<3 or any(k.get("box") or not k.get("ido_s") for k in m):
+        return None
+    if any(b["kor"] != a["kor"]+1 for a,b in zip(m,m[1:])):
+        return None
+    jeloltek = []
+    for i, sor in enumerate(zip(*(k.get("kopas") or [] for k in m))):
+        if not all(isinstance(v,(float,int)) and 0 < v <= 1 for v in sor):
+            continue
+        a,b,c = sor
+        if a >= b >= c and 0.002 <= a-c <= 0.3:
+            jeloltek.append((max(0,(c-0.4)*2/(a-c)), i, c))
+    if jeloltek:
+        kor,i,c = min(jeloltek)
+        return dict(wheel=i, laps=round(kor,1), percent=round(100*c))
+
+
+def beallitas(korok, fokusz):
+    """Futófelület közepe a két váll átlagához képest. Csak ismétlődő eltérés."""
+    m=korok[-3:]
+    if len(m)<3 or any(k.get("box") or not k.get("ido_s") for k in m):
+        return None
+    meres=[]
+    for i,sor in enumerate(zip(*(k.get("gumi_hok_BE_JE_BH_JH") or [] for k in m))):
+        kul=[]
+        for t in sor:
+            if t and len(t)==3 and all(isinstance(v,(float,int)) and 30<v<160 for v in t):
+                kul.append(t[1]-(t[0]+t[2])/2)
+        if len(kul)==3 and (min(kul)>=4 or max(kul)<=-4):
+            meres.append((abs(median(kul)),i,median(kul)))
+    if meres:
+        _,i,d=max(meres)
+        return dict(wheel=i, delta=round(d,1))
+    # Többször késői gázadás és lassabb kijárat esetén összehasonlító próba.
+    if fokusz and fokusz["traction"]>=2:
+        return dict(tc=True)
+
+
+def kanyarok(elemzesek):
+    csoport={}
+    for elem in elemzesek[-5:]:
+        for k in elem["kanyarok"]:
+            if (k.get("ido_kul") or 0)>=0.08:
+                csoport.setdefault(k["kanyar"],[]).append(k)
+    ki=[]
+    for i,sor in csoport.items():
+        k=sor[-1]
+        ki.append(dict(name=k.get("nev") or f"T{i}", count=len(sor),
+                       loss=round(median(x["ido_kul"] for x in sor),3),
+                       hu=k.get("ok_hu"), en=k.get("ok_en"),
+                       traction=sum((x.get("gaz_kul_m") or 0)>=10 and (x.get("kijarat_kul") or 0)<=-4 for x in sor)))
+    return sorted(ki,key=lambda x:x["count"]*x["loss"],reverse=True)[:3]
+
+
+def elozo(archiv, palya, auto, sid):
+    if not palya or not auto:
+        return []
+    with archiv.lock:
+        rows=archiv.db.execute("""SELECT k.ido FROM korok k JOIN szakaszok s ON s.id=k.szakasz_id
+            WHERE s.palya=? AND s.auto=? AND s.id<>? AND k.ervenyes=1 AND k.box=0 AND k.ido>0
+            ORDER BY s.kezd DESC,k.kor DESC LIMIT 30""",(palya,auto,sid)).fetchall()
+    return [r[0] for r in rows]
+
+
+def elemzes(st, auto, korok, ve, regi, edzes):
+    tiszta=[k["ido_s"] for k in korok if k.get("ido_s") and not k.get("box")]
+    me=st["me"]
+    tempo=median(tiszta[-5:]) if tiszta else me.get("best") or me.get("lastLap")
+    gumi=None if auto.get("inPit") else gumik(korok)
+    if gumi:
+        live=me.get("tyres") or []
+        if gumi["wheel"] < len(live):
+            wear=live[gumi["wheel"]].get("wear")
+            if wear is not None and wear*100 > gumi["percent"]+3:
+                gumi=None
+    fokusz=kanyarok(edzes)
+    hiba=[]
+    if not (me.get("fuelPerLap") or 0)>0:
+        hiba.append("fuel")
+    tyres=me.get("tyres") or []
+    if len(tyres)!=4 or any(t.get("wear") is None or not any(t.get("temps") or []) for t in tyres):
+        hiba.append("tyres")
+    if not (st.get("trackLen") or 0)>0:
+        hiba.append("track")
+    if not tempo:
+        hiba.append("pace")
+    if regi is None:
+        hiba.append("archive")
+    p=dict(n=len(tiszta), history=len(regi or []))
+    if tiszta:
+        p.update(best=min(tiszta),pace=round(tempo,3))
+    if regi:
+        p.update(pb=min(regi),base=round(median(regi),3))
+    if len(tiszta)>=3 and len(regi or [])>=3:
+        p["delta"]=round(tempo-median(regi),3)
+    if len(tiszta)>=6:
+        p["trend"]=round(median(tiszta[-3:])-median(tiszta[-6:-3]),3)
+    box=boxterv(st,auto,tempo,median(ve[-3:]) if ve else None,gumi["laps"] if gumi else None)
+    return dict(pace=p, tyres=gumi, setup=beallitas(korok,fokusz[0] if fokusz else None),
+                corners=fokusz, samples=len(edzes), box=box, issues=hiba)

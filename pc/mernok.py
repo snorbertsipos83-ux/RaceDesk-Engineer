@@ -25,6 +25,8 @@ import setup_nevek
 import coach
 import palyak
 import strategia
+import tervezo
+from statistics import median
 import erzes as erzes_mod
 from versenyiranyitas import esemeny_kulcs, esemeny_mondat, mernok_mondat
 
@@ -351,10 +353,41 @@ class Mernok:
     def allapot(self):
         return {"radio": self.uzenetek[-25:], "lang": self.nyelv, "hasKey": bool(self.api_kulcs()), "hangGazda": getattr(self, "hang_gazda", ""),
                 "kb": len(self.kb), "llm": self.llm_allapot, "debrief": self.kiertekeles,
-                "coach": getattr(self, "coach_eredmeny", None),
+                "coach": getattr(self, "coach_eredmeny", None), "plan": getattr(self, "terv", None),
                 "palya": {k: v for k, v in self.palya_info.items() if k != "kulcs"} if self.palya_info else None}
 
     # ---------------- fő lépés (minden frissítéskor) ----------------
+    def _tervezo(self, st, auto, sid, fazis):
+        most = time.monotonic()
+        if most < getattr(self, "_terv_ido", 0):
+            return
+        self._terv_ido = most + 1
+        if not hasattr(self, "_mult"):
+            try:
+                self._mult = tervezo.elozo(self.archiv, st["session"].get("track"), st["me"].get("carName"), sid)
+            except Exception:
+                self._mult = None
+        self.terv = t = tervezo.elemzes(st, auto, self.korok, getattr(self, "_ve_fogy", []),
+                                        self._mult, self._edzes)
+        if auto.get("inPit") or fazis != 5 or (st["me"].get("speed") or 0) < 30:
+            return
+        hu = en = None
+        g, b = t["tyres"], t["box"]
+        if b and b.get("urgent"):
+            hu = "A kör végére elfogyhat a tartalék. Ellenőrizd a hatótávot!"
+            en = "You may run into the reserve before the end of this lap. Check your range."
+            kulcs = "range"
+        elif g and 0 < g["laps"] <= 3:
+            hu = "A kopás alapján három körön belül negyven százalékra eshet az egyik gumi."
+            en = "At this rate one tyre may reach forty percent within three laps."
+            kulcs = "wear"
+        elif b and b.get("target") == b["now"]+1:
+            hu = "Az etaphosszak alapján a következő kör végén érdemes kiállni."
+            en = "Based on stint lengths, consider pitting at the end of next lap."
+            kulcs = "plan"
+        if hu:
+            self.mond(Ketnyelvu(hu if self.nyelv=="hu" else en, hu, en), "strat", "terv_"+kulcs, 120)
+
     def lepes(self, st, extra):
         """st: a képernyőnek küldött állapot; extra: nyers zászló- és szakaszadatok."""
         if not st or "cars" not in st or not st.get("me"):
@@ -367,6 +400,11 @@ class Mernok:
         sid = self.archiv.szakasz(st["session"].get("track"), st["session"].get("name"), st["me"].get("carName"),
                                   st["me"].get("team") or me_car.get("team") or "", me_car.get("num") or "", me_car.get("cls") or "")
         if sid != getattr(self, "_palya_szakasz", None):
+            self.__dict__.pop("_mult", None)
+            self._edzes, self._ve_fogy, self._ve_tort = [], [], []
+            self._terv_ido, self.terv, self.coach_eredmeny = 0, None, None
+            self.elozo = self.fuggo_kor = self.strat = None
+            self._box_korben, self._allas_korben = False, 0
             self._palya_szakasz = sid                  # új szakasz: a pálya kanyarjai a korábbi legjobb körödből
             if not self.palya_info or self.palya_info.get("palya") != st["session"].get("track"):
                 self.palya_info = None
@@ -462,6 +500,10 @@ class Mernok:
             # --- helyezés ---
             if st["session"]["name"] == "VERSENY" and me_car["pos"] != e["pos"]:
                 self.mond(self.T("pos", pos=me_car["pos"]), "pos", "pos", 8)
+        try:
+            self._tervezo(st, me_car, sid, fazis)
+        except Exception as exc:
+            self.terv = {"issues": ["analysis"], "error": type(exc).__name__}
         self.elozo = {"phase": fazis, "sectorFlags": list(sz_flag), "me": dict(st["me"]), "pos": me_car["pos"]}
 
     KATEGORIA = {"HY": "Hypercar", "P2": "LMP2", "P3": "LMP3", "GTE": "GTE", "GT3": "GT3"}
@@ -1170,6 +1212,7 @@ class Mernok:
                                "kanyarok": [{k: e[k] for k in ("kanyar", "nev", "apex_m", "ido_kul", "fekpont_kul_m", "min_seb_kul", "gaz_kul_m", "kijarat_kul", "gurulas_kul_m", "vonal_m")}
                                             | {"ok_hu": coach.ok_szoveg(e, "hu"), "ok_en": coach.ok_szoveg(e, "en"),
                                                "min_seb": e["most"]["min_seb"], "ref_min_seb": e["ref"]["min_seb"]} for e in el]}
+        self._edzes = (self._edzes + [self.coach_eredmeny])[-5:]
         # menet közben: verseny alatt ritkábban, és ha épp sok minden történik, akkor nem
         verseny = szakasz == "VERSENY"
         if un["ido"] < ref["ido"]:
@@ -1275,7 +1318,7 @@ class Mernok:
                 self._ve_fogy = (getattr(self, "_ve_fogy", []) + [h[-1] - ve])[-4:]
             h = (h + [ve])[-6:]
         self._ve_tort = h
-        vpl = (sum(self._ve_fogy[-3:]) / len(self._ve_fogy[-3:])) if getattr(self, "_ve_fogy", None) else None
+        vpl = median(self._ve_fogy[-3:]) if getattr(self, "_ve_fogy", None) else None
         # boxveszteség: a saját kiállásaidból mérve, pályánként megjegyezve
         bv = strategia.boxveszteseg([{"ido": k.get("ido_s"), "box": k.get("box"), "allas": k.get("allas_s") or 0} for k in self.korok])
         palya = st["session"].get("track")
@@ -1297,14 +1340,20 @@ class Mernok:
             self.strat = None
             return
         akt = me_car.get("laps", 0) + 1
-        hatra = strategia.hatralevo_korok(st, me_car, kor_ido)
+        tiszta = [k["ido_s"] for k in self.korok if k.get("ido_s") and not k.get("box")]
+        kor_ido = median(tiszta[-5:]) if tiszta else kor_ido
+        terv = tervezo.boxterv(st, me_car, kor_ido, vpl)
+        if not terv:
+            self.strat = None
+            return
+        hatra = terv["left"]
         er = strategia.eroforras(me, vpl)
-        ab = strategia.ablak(hatra, er["kor"], er["tank_kor"], akt)
+        ab = {"kiallas": terv.get("stops"), "ablak": [terv["start"], terv["end"]] if "start" in terv else None}
         box_v = st.get("pitLoss") or 32
         # a visszaállás becsléséhez a kiszolgálás (tankolás, kerékcsere) ideje is kell: a legutóbbi mért állásidő
         allasok = [k.get("allas_s") for k in self.korok if (k.get("allas_s") or 0) > 3]
         vissza = strategia.visszaallas(st, me_car, box_v + (allasok[-1] if allasok else 0), kor_ido)
-        spor = strategia.sporolas(hatra, er["kor"], (ab or {}).get("kiallas"))
+        spor = strategia.sporolas(hatra+0.3, er["kor"], ab["kiallas"])
         self.strat = {"hatralevo_kor": hatra, "uzemanyag_kor": er["uzemanyag_kor"] and round(er["uzemanyag_kor"], 1),
                       "ve_kor": er["ve_kor"] and round(er["ve_kor"], 1), "korlat": er["korlat"], "kiallas": (ab or {}).get("kiallas"),
                       "ablak": (ab or {}).get("ablak"), "boxveszteseg_s": box_v, "ha_most_kiallsz": vissza, "sporolas_szazalek": spor,
