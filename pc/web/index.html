@@ -1352,6 +1352,9 @@ function setupKovet(gv){ const most={}; Object.keys(gv).forEach(k=>{ const v=sv(
   GAR.elozo=most; }
 function setupVal(k,v){ const c=GAR.valt[k]; if(!c||Date.now()-c.t>60000) return v;
   return `<span class="gvalt" title="${curLang==='en'?'was':'korábban'}: ${c.regi}">${v}</span><small class="gregi"> ← ${c.regi}</small>`; }
+const EGYEB_NEV={VM_FRONT_TIRE_COMPOUND:'Gumikeverék elöl', VM_REAR_TIRE_COMPOUND:'Gumikeverék hátul', VM_TORQUE_SPLIT:'Hajtás (nyomatékelosztás)',
+  VM_FRONT_TIRE_COMPOUND_CHOICE:'Gumikeverék elöl', VM_HEADLIGHTS:'Fényszórók', VM_RIDE_HEIGHT_FRONT:'Hasmagasság elöl', VM_RIDE_HEIGHT_REAR:'Hasmagasság hátul'};
+const EGYEB_ERT={RWD:'hátsókerék (RWD)', AWD:'összkerék (AWD)', FWD:'elsőkerék (FWD)', Soft:'lágy (Soft)', Medium:'közepes (Medium)', Hard:'kemény (Hard)', Wet:'esőgumi (Wet)'};
 function setupHtml(gv){
   const used=new Set(); const out=[];
   for(const [cim,lista] of SETUP_GRP){ const sorok=lista.map(([k,n])=>{ used.add(k); const v=sv(gv,k); return v==null?'':`<div class="r"><span>${n}</span><b>${setupVal(k,v)}</b></div>`; }).join('');
@@ -1367,7 +1370,7 @@ function setupHtml(gv){
   if(rows) out.push(`<table><thead><tr><th class="l">KERÉK</th><th>BAL ELSŐ</th><th>JOBB ELSŐ</th><th>BAL HÁTSÓ</th><th>JOBB HÁTSÓ</th></tr></thead><tbody>${rows}</tbody></table>`);
   // ami kimaradt, de állítható
   const egyeb=Object.keys(gv).filter(k=>!used.has(k) && /^VM_/.test(k)).map(k=>[k,sv(gv,k)]).filter(x=>x[1]!=null && !/^(Standard|Available|Off|0|0%|Fixed)$/i.test(x[1]));
-  if(egyeb.length) out.push(`<div class="grp"><div class="h">Egyéb</div>${egyeb.map(([k,v])=>`<div class="r"><span>${prettyKey(k.replace(/^VM_/,'')).toLowerCase()}</span><b>${v}</b></div>`).join('')}</div>`);
+  if(egyeb.length) out.push(`<div class="grp"><div class="h">Egyéb</div>${egyeb.map(([k,v])=>`<div class="r"><span>${EGYEB_NEV[k]||prettyKey(k.replace(/^VM_/,'')).toLowerCase()}</span><b>${setupVal(k,EGYEB_ERT[v]||v)}</b></div>`).join('')}</div>`);
   return out.join('');
 }
 // Több REST-válasz közül azt választja, amelyikben a legtöbb beállítás-jellegű érték van.

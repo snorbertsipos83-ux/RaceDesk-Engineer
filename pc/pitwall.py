@@ -42,7 +42,7 @@ from muhold import Muhold
 from jatekok import JATEKOK, JatekValaszto
 from frissites import Frissito
 
-VERZIO = "1.0.6"
+VERZIO = "1.0.8"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -655,6 +655,26 @@ class Feldolgozo:
         except Exception:
             return True
 
+    def fek_c(self, ertek, levego):
+        """Féktárcsa-hőmérséklet °C-ban. Az rF2 Celsiusban adja, az LMU (az 1.4-es fékhő-átdolgozás óta) Kelvinben:
+        a játék 24 °C-ot mutatott, a program 297-et. Az egységet a hideg féken döntjük el (a levegő hőmérsékletéhez
+        közel van: ha ehhez +273 kell, Kelvin), és a döntést megjegyezzük."""
+        mod = self.beall.get("fek_kelvin")
+        if mod is None and ertek > 0:
+            if abs(ertek - (levego + 273.15)) < 40:
+                mod = True
+            elif abs(ertek - levego) < 40:
+                mod = False
+            if mod is not None:
+                self.beall["fek_kelvin"] = mod
+                try:
+                    beallitas_ment(self.beall)
+                except Exception:
+                    pass
+        if mod is None:
+            mod = ertek > 1100                 # 1100 °C fölötti féktárcsa nincs: ez Kelvin
+        return ertek - 273.15 if mod else ertek
+
     def fenyszoro_adat(self, t, sc, n, jv):
         """Fényszórók: a saját autóé (telemetria), a többi autóé (állás) és a játék fényereje (REST, 0–1).
         A versenyirányítás sötétedéskor szól, hogy kapcsold fel a lámpákat – ezt a mérnök is jelzi."""
@@ -878,7 +898,7 @@ class Feldolgozo:
                                 "carcass": round(w.mTireCarcassTemperature - 273.15, 1) if w.mTireCarcassTemperature > 0 else None,
                                 "inner": [round(w.mTireInnerLayerTemperature[j] - 273.15, 1) for j in range(3)] if w.mTireInnerLayerTemperature[1] > 0 else None,
                                 "wear": round(w.mWear, 4), "press": round(w.mPressure, 1),
-                                "brake": round(w.mBrakeTemp, 0),
+                                "brake": round(self.fek_c(w.mBrakeTemp, si.mAmbientTemp), 0),
                                 "compound": szoveg(t.mFrontTireCompoundName if k < 2 else t.mRearTireCompoundName).upper()})
             fpk = sum(self.fogyasztasok[-3:]) / len(self.fogyasztasok[-3:]) if self.fogyasztasok else 0
             megtett = d - getattr(self, "uzema_ref_d", 0.0)
