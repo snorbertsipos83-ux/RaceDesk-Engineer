@@ -41,8 +41,9 @@ from hang import Hang
 from muhold import Muhold
 from jatekok import JATEKOK, JatekValaszto
 from frissites import Frissito
+import lmu_telemetria
 
-VERZIO = "1.0.9"
+VERZIO = "1.0.10"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -1477,6 +1478,15 @@ class Kezelo(BaseHTTPRequestHandler):
                 return self._kuld(403, "text/plain", b"csak a gepen")
             return self._kuld(200, "application/json", json.dumps({"voices": HANG.hangok, "voice": HANG.hang_id("mernok"),
                                                                    "spotter": HANG.hang_id("spotter"), "err": HANG.hiba}, ensure_ascii=False).encode())
+        if ut == "/lmutele/lista":
+            # az LMU saját telemetriafájljai (menetenként egy .duckdb) – csak a gépen
+            if not self._helyi():
+                return self._kuld(403, "text/plain", b"csak a gepen")
+            try:
+                ki = lmu_telemetria.lista(adat_beall())
+            except Exception as e:
+                ki = {"ok": False, "err": "hiba", "reszlet": str(e)[:200]}
+            return self._kuld(200, "application/json", json.dumps(ki, ensure_ascii=False).encode())
         if ut == "/frissites/allapot" and FRISSITO is not None:
             if not self._helyi():
                 return self._kuld(403, "text/plain", b"csak a gepen")
@@ -1605,6 +1615,15 @@ class Kezelo(BaseHTTPRequestHandler):
             with open(os.path.join(mappa, nev + ".json"), "w", encoding="utf-8") as f:
                 json.dump({"palya_auto": fd.kulcs, "korido_s": ido, "mentve": time.strftime("%Y-%m-%d %H:%M:%S"), "minta": minta}, f, ensure_ascii=False)
             return self._kuld(200, "application/json", json.dumps({"ok": True, "fajl": nev + ".csv", "mappa": mappa}, ensure_ascii=False).encode())
+        if ut == "/lmutele/export" and self._helyi():
+            # a kiválasztott LMU-menet becsomagolása .zip-be (Letöltések\RaceDesk telemetria), majd a Fájlkezelő megnyitása
+            try:
+                ki = lmu_telemetria.export(str(adat.get("nev") or ""), adat_beall())
+                if ki.get("ok") and adat.get("mutat", True):
+                    lmu_telemetria.mutat(ki["fajl"])
+            except Exception as e:
+                ki = {"ok": False, "err": "hiba", "reszlet": str(e)[:200]}
+            return self._kuld(200, "application/json", json.dumps(ki, ensure_ascii=False).encode())
         if ut == "/autokep" and self._helyi():
             # a sérülés-ábra háttere: felülnézeti autókép (csak erről a gépről tölthető fel)
             try:
