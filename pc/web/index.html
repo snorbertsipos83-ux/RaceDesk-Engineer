@@ -1408,7 +1408,10 @@ function drawGarage(st){
       row('Guminyomás',(x,ty)=>f(ty.press,0,' kPa')) + row('Gumiváz',(x,ty)=>ty.carcass!=null?f(ty.carcass,0,' °C'):'–');
   }
   const gv=setupVals(st.garageRest);
-  if(gv){ $('garSrc').textContent='a nem állítható és üres tételek elrejtve'; $('garBody').innerHTML=setupHtml(gv)||'<div class="empty">Nincs állítható érték.</div>'; return; }
+  if(gv){ const sm=st.garageRest&&st.garageRest['/rest/garage/summary'], kor=st.garageAge;
+    const korSz=kor==null?'':(kor<90?(curLang==='en'?'updated just now':'frissült most'):(curLang==='en'?`unchanged for ${Math.round(kor/60)} min`:`${Math.round(kor/60)} perce változatlan`));
+    $('garSrc').textContent=[(sm&&sm.activeSetup)?((curLang==='en'?'setup: ':'setup: ')+sm.activeSetup):'', (sm&&sm.unsavedChanges)?(curLang==='en'?'unsaved changes':'nem mentett módosítás'):'', korSz].filter(Boolean).join(' · ');
+    $('garSrc').title=curLang==='en'?'LMU publishes the garage as a snapshot: a change made in the garage may only show up after you leave the garage or reload the setup.':'Az LMU a garázsadatokat pillanatképként adja ki: a garázsban végzett módosítás lehet, hogy csak kihajtás vagy a setup újratöltése után jelenik meg itt.'; $('garBody').innerHTML=setupHtml(gv)||'<div class="empty">Nincs állítható érték.</div>'; return; }
   const g=pickGarage(st.garageRest);
   $('garSrc').textContent = g? ('forrás: '+g.src+(g.files?' · (csak setupfájl-lista érkezett)':'')) : '';
   $('garBody').innerHTML = treeHtml(g&&g.data, 'Az autó teljes beállítását (szárnyak, rugók, csillapítók, stabilizátorok stb.) az LMU helyi REST API-ja adja, ami csak akkor érhető el, ha a játék fut. Ha itt semmi nem jelenik meg játék közben, szólj, és a formátumhoz igazítom.');
@@ -1960,7 +1963,7 @@ function connect(){
   ws.onmessage=e=>{ try{ const d=JSON.parse(e.data);
       // frissítés után a gépen futó új változat más verziót küld: az oldal is töltődjön újra (új felület)
       if(d.ver){ if(!window.ELSO_VER) window.ELSO_VER=d.ver; else if(d.ver!==window.ELSO_VER){ window.ELSO_VER=d.ver; location.reload(); return; } }
-      if(d.cars){ for(const k of ['track','trackPartial','lapTrace','bestTrace','weatherHist','garageRest','weatherRest','damageRest','sat','carImg']){ if(d[k]===undefined && live && live[k]!==undefined) d[k]=live[k]; } }
+      if(d.cars){ for(const k of ['track','trackPartial','lapTrace','bestTrace','weatherHist','garageRest','garageAge','weatherRest','damageRest','sat','carImg']){ if(d[k]===undefined && live && live[k]!==undefined) d[k]=live[k]; } }
       live=d; lastLive=Date.now();
       // a rádiót rögtön az üzenet megérkezésekor dolgozzuk fel: a háttérben lévő ablakban a böngésző az időzítőket lelassítja,
       // az érkező üzeneteket viszont nem – így a mérnök akkor is időben szól, ha a játék van előtérben

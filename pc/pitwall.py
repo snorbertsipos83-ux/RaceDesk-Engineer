@@ -42,7 +42,7 @@ from muhold import Muhold
 from jatekok import JATEKOK, JatekValaszto
 from frissites import Frissito
 
-VERZIO = "1.0.1"
+VERZIO = "1.0.2"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -626,6 +626,7 @@ class Feldolgozo:
             return w
         sajat = next((a for a in autok if a.get("me")), {})
         bent, kiall = bool(sajat.get("inPit")), sajat.get("pits", 0)
+        self.utolso_boxban = bent
         d = en.get("damage") or {}
         dent = sum(d.get("dent") or []) + (5 if d.get("detached") else 0)
         lenyomat = json.dumps({k: w.get(k) for k in ("suspension", "body")}, sort_keys=True)
@@ -963,6 +964,7 @@ class Feldolgozo:
         if kuld_nyomvonal:
             ki["weatherHist"] = self.idojaras
             ki["garageRest"] = self.garazs_rest
+            ki["garageAge"] = round(time.time() - self.garazs_frissult) if getattr(self, "garazs_frissult", None) else None
             ki["damageRest"] = self.serules_friss(en, autok)
             f = autokep_fajl()
             ki["carImg"] = int(os.path.getmtime(f)) if f else None
@@ -1132,6 +1134,49 @@ def allas_feldolgoz(v):
     return ki
 
 
+def garazs_kivonat(garazs):
+    """A garázs-adatok rövid kivonata: aktív setup neve, mentetlen-e, és minden állítható érték (kulcs → szöveg)."""
+    if not garazs:
+        return None
+    sm = garazs.get("/rest/garage/summary") or {}
+    ov = ((garazs.get("/rest/garage/UIScreen/CarSetupOverview") or {}).get("carSetup") or {}).get("garageValues") or {}
+    pg = garazs.get("/rest/garage/getPlayerGarageData") or {}
+    ert = lambda d: {k: v.get("stringValue") for k, v in d.items() if isinstance(v, dict) and "stringValue" in v}
+    return {"aktiv": sm.get("activeSetup") if isinstance(sm, dict) else None,
+            "mentetlen": sm.get("unsavedChanges") if isinstance(sm, dict) else None,
+            "attekintes": ert(ov), "jatekos": ert(pg)}
+
+
+def garazs_valtozas(fd, garazs):
+    """Ha a játék garázs-adatai megváltoztak, felírjuk (garazs_naplo.jsonl): így kiderül, mikor frissíti az LMU a
+    beállítást (garázsban azonnal, kihajtáskor, vagy csak új szakasznál), és mi változott. A képernyő is megkapja,
+    mikor frissült utoljára."""
+    k = garazs_kivonat(garazs)
+    if k is None:
+        return
+    lny = hashlib.sha1(json.dumps(k, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    elozo = getattr(fd, "garazs_kivonat", None)
+    if lny == getattr(fd, "garazs_lenyomat", None):
+        return
+    fd.garazs_lenyomat = lny
+    fd.garazs_frissult = time.time()
+    valt = {}
+    if elozo:
+        for forras in ("attekintes", "jatekos"):
+            for kulcs, v in (k.get(forras) or {}).items():
+                if (elozo.get(forras) or {}).get(kulcs) != v:
+                    valt[f"{forras}:{kulcs}"] = [(elozo.get(forras) or {}).get(kulcs), v]
+    fd.garazs_kivonat = k
+    try:
+        bejegyzes = {"ido": time.strftime("%Y-%m-%d %H:%M:%S"), "aktiv": k["aktiv"], "mentetlen": k["mentetlen"],
+                     "boxban": bool(getattr(fd, "utolso_boxban", None)), "palya_auto": fd.kulcs,
+                     "valtozas": valt if elozo else "első minta", "ertekek": k["attekintes"] if not elozo else None}
+        with open(os.path.join(adatmappa(), "garazs_naplo.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps(bejegyzes, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
 def rest_szal(fd):
     szamlalo = 0
     while True:
@@ -1151,6 +1196,7 @@ def rest_szal(fd):
                 except Exception:
                     pass
             fd.garazs_rest = garazs or None
+            garazs_valtozas(fd, garazs)
             try:
                 v = rest_json("/rest/watch/standings", 3.0)
                 uj = allas_feldolgoz(v)
