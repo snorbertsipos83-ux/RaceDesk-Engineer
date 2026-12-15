@@ -42,7 +42,7 @@ from muhold import Muhold
 from jatekok import JATEKOK, JatekValaszto
 from frissites import Frissito
 
-VERZIO = "1.0.8"
+VERZIO = "1.0.9"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -781,6 +781,7 @@ class Feldolgozo:
                 MUHOLD.palya(szoveg(si.mTrackName))   # pályaváltás: a régi műholdas illesztés ne maradjon meg
             self._betolt()
             self.kor_minta, self.palya_gyujt, self.akt_kor = [], [], None
+            self.legjobb_jelolt = None
             self.kor_archiv = []
             self.racs, self.racs_latott = {}, {}
             if self.palya:
@@ -858,6 +859,7 @@ class Feldolgozo:
             if t.mLapNumber != self.akt_kor:
                 self._kor_vege(jv, t, hossz)
                 self.akt_kor = t.mLapNumber
+            self.legjobb_ellenoriz(jv)
             if jv.mInPits:
                 self.box_volt = True
             # szektorhatárok tanulása
@@ -884,7 +886,13 @@ class Feldolgozo:
                      "x": round(t.mPos.x, 2), "z": round(t.mPos.z, 2),
                      "thr": round(t.mUnfilteredThrottle * 100, 1), "brk": round(t.mUnfilteredBrake * 100, 1),
                      "str": round(t.mUnfilteredSteering, 3), "gear": t.mGear}
-            if not self.kor_minta or d_minta > self.kor_minta[-1]["d"]:
+            # Kör elején a telemetria már új kört jelez, de a (ritkábban frissülő) állásadat egy pillanatig még az előző
+            # kör végét mutatja (pl. 5440 m). Ha ez lenne az első minta, a kör többi mintája (0–5440 m) mind elveszne,
+            # mert csak növekvő távot teszünk el: így veszett el korábban sok kör (és a legjobb kör sem frissült).
+            uj_kor_eleje = not self.kor_minta and d_minta > hossz * 0.5
+            if uj_kor_eleje:
+                pass
+            elif not self.kor_minta or d_minta > self.kor_minta[-1]["d"]:
                 if self.legjobb:
                     delta = kor_ido - self._ido_tavnal(self.legjobb["minta"], d_minta)
                 minta["dlt"] = round(delta, 3)
@@ -1072,24 +1080,54 @@ class Feldolgozo:
         ido, vid = min(jelolt)
         return {"id": vid, "ido": ido, "pontok": P[vid]["legjobb"]}
 
+    def legjobb_ellenoriz(self, jv):
+        """A félretett kör akkor lehet új legjobb, ha a játék hivatalos köridejével egyezik (érvénytelen körnél a játék
+        0-t ad, akkor nem). Legalább 1 mp-et várunk, hogy biztosan a friss hivatalos idő legyen előttünk."""
+        u = getattr(self, "kor_utolag", None)
+        if u and time.time() - u[1] >= 1.0:
+            # a lezárt kör sorszáma a játék szerint (a körváltáskor az állásadat még a régi körszámot mutatta)
+            if int(jv.mTotalLaps) > u[0]["n"]:
+                u[0]["n"] = int(jv.mTotalLaps)
+            self.kor_utolag = None
+        j = getattr(self, "legjobb_jelolt", None)
+        if not j:
+            return
+        eltelt = time.time() - j["ts"]
+        if eltelt < 1.0:
+            return
+        hivatalos = float(jv.mLastLapTime)
+        if hivatalos > 0 and abs(hivatalos - j["t"]) < 0.3:
+            if not self.legjobb or hivatalos < self.legjobb["ido"] - 0.0005:
+                self.legjobb = {"ido": hivatalos, "minta": j["minta"]}
+                self._ment()
+            self.legjobb_jelolt = None
+        elif eltelt > 6.0:
+            self.legjobb_jelolt = None          # érvénytelen kör, vagy nem egyezik az idő: nem legjobb
+
     def _kor_vege(self, jv, t, hossz):
         minta = self.kor_minta
         teljes = len(minta) > 50 and minta[0]["d"] < hossz * 0.05 and minta[-1]["d"] > hossz * 0.95
         korido = jv.mLastLapTime
-        if teljes and not self.box_volt and korido > 0:
+        if teljes and not self.box_volt:
+            # a kör saját, mért ideje (a játék hivatalos ideje ilyenkor még az előző köré lehet)
+            korido = minta[-1].get("t") or korido
             if self.uzema_kor_eleje is not None:
                 fogy = self.uzema_kor_eleje - t.mFuel
                 if 0 < fogy < 30:
                     self.fogyasztasok.append(fogy)
-            if not self.legjobb or korido < self.legjobb["ido"]:
-                self.legjobb = {"ido": korido, "minta": [{k: v for k, v in m.items() if k != "dlt"} for m in minta]}
-                self._ment()
+            # A játék hivatalos köridejét (és hogy érvényes-e) az állásadat csak a körváltás után néhány tized
+            # másodperccel adja meg: addig itt még az előző köré látszik. Ezért a jelöltet félretesszük, és a
+            # legjobb_ellenoriz() akkor dönt, amikor a hivatalos idő megérkezett és egyezik a kör mért idejével.
+            if minta[-1].get("t", 0) > 5:
+                self.legjobb_jelolt = {"t": minta[-1]["t"], "ts": time.time(),
+                                       "minta": [{k: v for k, v in m.items() if k != "dlt"} for m in minta]}
         if len(minta) > 20:
             self.kor_archiv.append({"n": int(jv.mTotalLaps), "ido": round(korido, 3) if korido > 0 else None,
                                     "teljes": bool(teljes), "box": bool(self.box_volt),
                                     "ora": time.strftime("%H:%M"), "ts": time.time(),
                                     "minta": ritkit([{k: v for k, v in m.items() if k != "dlt"} for m in minta], 4000)})
             self.kor_archiv = self.kor_archiv[-80:]
+            self.kor_utolag = (self.kor_archiv[-1], time.time())    # körszám a hivatalos adat megérkezése után
         self.palya_gyujt = []
         self.kor_minta = []
         self.box_volt = bool(jv.mInPits)
