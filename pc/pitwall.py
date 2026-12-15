@@ -42,7 +42,7 @@ from muhold import Muhold
 from jatekok import JATEKOK, JatekValaszto
 from frissites import Frissito
 
-VERZIO = "1.0.2"
+VERZIO = "1.0.3"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -1780,12 +1780,54 @@ def fo_ciklus(mem, fd, hz, minta_hz=30):
 
 class CsendesSzerver(ThreadingHTTPServer):
     """Ha egy telefon / tévé menet közben bontja a kapcsolatot (app bezárva, képernyő lezárva, wifi-szakadás),
-    az ártalmatlan: nem írunk ki miatta hibaüzenetet a konzolra."""
+    az ártalmatlan: nem írunk ki miatta hibaüzenetet a konzolra.
+    Windowson a SO_REUSEADDR (amit a HTTPServer alapból bekapcsol) engedi, hogy két program ugyanazt a portot
+    foglalja: így futhatott két példány egyszerre. Ezért ott kizárólagos foglalást kérünk (SO_EXCLUSIVEADDRUSE)."""
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
     def handle_error(self, request, client_address):
         hiba = sys.exc_info()[1]
         if isinstance(hiba, (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, TimeoutError)):
             return
         super().handle_error(request, client_address)
+
+
+def mar_fut(port):
+    """Fut-e már egy RaceDesk Engineer ezen a gépen ezen a porton."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/helyi", timeout=1.5) as r:
+            return "helyi" in json.loads(r.read().decode("utf-8", "replace"))
+    except Exception:
+        return False
+
+
+def szerver_inditas(port, args, beall):
+    """A webszerver elindítása. Ha a port foglalt, mert már fut a program, nem indul második példány: csak a
+    meglévő boxfal ablakát nyitjuk meg. Frissítés utáni újraindításnál megvárjuk, amíg a régi elengedi a portot."""
+    hatarido = time.time() + (20 if os.environ.get("RACEDESK_FRISSITVE") else 0)
+    while True:
+        try:
+            srv = CsendesSzerver(("0.0.0.0", port), Kezelo)
+            srv.daemon_threads = True
+            return srv
+        except OSError as e:
+            if time.time() < hatarido:
+                time.sleep(0.5)
+                continue
+            if mar_fut(port):
+                print(f"  A RaceDesk Engineer már fut ezen a gépen – a meglévő ablakot nyitom meg.")
+                if not args.nincs_ablak and beall.get("webapp_ablak", True):
+                    webapp_ablak(port)
+                return None
+            if not getattr(szerver_inditas, "vart", False):   # épp leálló példány: még egyszer 10 mp-et várunk
+                szerver_inditas.vart = True
+                hatarido = time.time() + 10
+                continue
+            raise RuntimeError(f"A {port}-es port foglalt (egy másik program használja): {e}")
 
 
 def adat_beall():
@@ -1875,13 +1917,14 @@ def main():
         RADIO.indit()
     else:
         RADIO.hiba = "a kormánygomb csak Windowson érhető el"
+    srv = szerver_inditas(port, args, beall)      # előbb a port: ha már fut egy példány, ez nem indul el mellette
+    if srv is None:
+        return
     threading.Thread(target=hang_elokeszit, daemon=True).start()
     if not args.demo:
         threading.Thread(target=rest_szal, args=(fd,), daemon=True).start()
     threading.Thread(target=fo_ciklus, args=(mem, fd, int(beall.get("frissites_hz", 10)), int(beall.get("mintavetel_hz", 30))),
                      daemon=True).start()
-    srv = CsendesSzerver(("0.0.0.0", port), Kezelo)
-    srv.daemon_threads = True
     print("=" * 56)
     print(f"  RACEDESK ENGINEER {VERZIO}  –  {'DEMÓ mód' if args.demo else JATEKOK.get(beall.get('jatek'), 'Le Mans Ultimate')}")
     print("=" * 56)

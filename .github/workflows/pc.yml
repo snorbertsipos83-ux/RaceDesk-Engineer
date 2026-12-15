@@ -91,6 +91,12 @@ jobs:
           Start-Sleep -Seconds 12
           $j = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8797/allapot.json).Content | ConvertFrom-Json
           $h = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8797/helyi).Content | ConvertFrom-Json
+          # második példány ugyanarra a portra: nem indulhat el mellette (Windowson a port kizárólagos)
+          $p2 = Start-Process -PassThru -FilePath pc/dist/RaceDesk-Engineer/RaceDesk-Engineer.exe -ArgumentList "--demo","--nincs-ablak","--port","8797"
+          $kilepett = $p2.WaitForExit(15000)
+          if (-not $kilepett) { Stop-Process -Id $p2.Id -Force; Stop-Process -Id $p.Id -Force; throw "elindult egy második példány" }
+          $h2 = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8797/helyi).Content | ConvertFrom-Json
+          Write-Host "második példány kilépett, az első fut tovább:" $h2.verzio
           Stop-Process -Id $p.Id -Force
           Write-Host "verzio:" $h.verzio "autok:" $j.cars.Count "mikrofon:" $j.engineer.kormany.mikrofon
           if ($j.cars.Count -ne 20) { throw "nincs autóadat" }

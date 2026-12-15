@@ -151,6 +151,7 @@ def main():
         print(f"  Frissítve: {uj}")
     if "--frissitve" in sys.argv:
         sys.argv.remove("--frissitve")
+        os.environ["RACEDESK_FRISSITVE"] = "1"     # a program megvárja, amíg a régi példány elengedi a portot
         time.sleep(1.5)        # a régi példány közben elengedi a portot
     app = os.path.join(telep, "app")
     sys.path.insert(0, app)
