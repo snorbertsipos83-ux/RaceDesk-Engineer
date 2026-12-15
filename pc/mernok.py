@@ -39,7 +39,17 @@ SZOVEG = {
         "sector_clear": "{Nevelo} {s}. szektor tiszta.",
         "fcy": "Full course yellow! Lassíts, tartsd a tempót a delta szerint.",
         "green": "Zöld, zöld, zöld! Mehet!",
-        "formacio1": "Zöld zászló, indul a felvezető kör.",
+        "formacio1": "Indul a felvezető kör.",
+        "check_damage": "Sérülést jelez az autó. Ellenőrizd az állapotát!",
+        "critical": "Súlyos kerék- vagy futóműsérülés! Ne folytasd a versenyt!",
+        "suspension_left": "Bal elöl és hátul súlyos futóműsérülés! Ne folytasd!",
+        "left_wheels": "Mindkét bal keréknél súlyos futómű- és gumisérülés! Ne folytasd!",
+        "suspension_right": "Jobb elöl és hátul súlyos futóműsérülés! Ne folytasd!",
+        "right_wheels": "Mindkét jobb keréknél súlyos futómű- és gumisérülés! Ne folytasd!",
+        "engine_hot": "Túlmelegszik a motor! Ellenőrizd a hőmérsékletet!",
+        "impact": "Ütközés! Ellenőrizzük a sérülést.",
+        "aero_damage": "Jelentős aerodinamikai sérülés. Óvatosan a boxig!",
+        "susp_damage": "Sérült a futómű. Óvatosan a boxig!",
         "formacio2": "Kövesd az előtted haladó autót, ne cikázz túlzottan, és ne fékezz hirtelen.",
         "utolso_kor_elso": "Az első helyen álló{kat}, {ki}, megkezdte az utolsó kört.",
         "utolso_kor_osztaly": "A {kat} kategória első helyen álló autója, {ki}, is megkezdte az utolsó kört.",
@@ -52,7 +62,7 @@ SZOVEG = {
         "dmg": "Kontakt! Sérülés: {hol}.",
         "sp_left": "Autó balról!", "sp_right": "Autó jobbról!", "sp_three": "Három széles, középen vagy!",
         "sp_clear_left": "Tiszta balra.", "sp_clear_right": "Tiszta jobbra.", "sp_clear": "Tiszta.",
-        "sector_yellow_here": "Sárga zászló a te szektorodban, {nevelo} {s}. szektorban! Lassíts, ne előzz!",
+        "sector_yellow_here": "Sárga a te szektorodban, {nevelo} {s}. szektorban! Ne előzz!",
         "sector_yellow_ahead": "Sárga zászló előtted, {nevelo} {s}. szektorban.",
         "slow_ahead": "Lassú autó előtted, kb. {m} méterre{hol}! ({nev})",
         "yellow_car": "Sárga zászló! {m} méterre előtted {mi} autó{hol}. Lassíts, ne előzz!",
@@ -106,7 +116,17 @@ SZOVEG = {
         "sector_clear": "Sector {s} is clear.",
         "fcy": "Full course yellow! Slow down, follow the delta.",
         "green": "Green, green, green! Go!",
-        "formacio1": "Green flag, start of the formation lap.",
+        "formacio1": "Formation lap starting.",
+        "check_damage": "Damage reported. Check the car!",
+        "critical": "Severe wheel or suspension damage! Do not continue racing!",
+        "left_wheels": "Severe suspension and tyre damage on both left wheels. Stop racing!",
+        "right_wheels": "Severe suspension and tyre damage on both right wheels. Stop racing!",
+        "suspension_left": "Severe suspension damage on both left corners. Do not continue racing!",
+        "suspension_right": "Severe suspension damage on both right corners. Do not continue racing!",
+        "engine_hot": "Engine overheating! Check temperatures!",
+        "impact": "Contact! Checking damage.",
+        "aero_damage": "Significant aero damage. Take it easy back to the pits.",
+        "susp_damage": "Suspension damage. Take it easy back to the pits.",
         "formacio2": "Follow the car in front, no excessive weaving or erratic braking.",
         "utolso_kor_elso": "The leading{kat}, {ki}, has started the last lap.",
         "utolso_kor_osztaly": "The {kat} class leader, {ki}, has also started the last lap.",
@@ -119,7 +139,7 @@ SZOVEG = {
         "dmg": "Contact! Damage: {hol}.",
         "sp_left": "Car left!", "sp_right": "Car right!", "sp_three": "Three wide, you're in the middle!",
         "sp_clear_left": "Clear left.", "sp_clear_right": "Clear right.", "sp_clear": "Clear.",
-        "sector_yellow_here": "Yellow flag in your sector, sector {s}! Slow down, no overtaking!",
+        "sector_yellow_here": "Yellow in your sector, sector {s}! No passing!",
         "sector_yellow_ahead": "Yellow flag ahead, in sector {s}.",
         "slow_ahead": "Slow car ahead, about {m} metres{hol}! ({nev})",
         "yellow_car": "Yellow flag! {mi} car {m} metres ahead{hol}. Slow down, no overtaking!",
@@ -272,6 +292,7 @@ class Mernok:
         kw_en = {k: ", ".join(EN_SZO.get(x, x) for x in v.split(", ")) if isinstance(v, str) else v for k, v in kw_en.items()}
         en = SZOVEG["en"][kulcs].format(**kw_en)
         u = Ketnyelvu(hu if self.nyelv == "hu" else en, hu, en)
+        u.pos = kw.get("pos") if kulcs == "pos" else None
         u.code = kulcs
         u.sector = kw.get("s") if kulcs.startswith(("sector_", "game_yellow")) else None
         return u
@@ -304,17 +325,29 @@ class Mernok:
         if kenyszer or not self._elfoglalt() or time.time() - T[0]["t"] > self.TARTAS_MAX:
             self._tartott = []
             for x in T:
+                if x["kind"] in ("pos", "gaps") and time.time() - x["t"] > 4:
+                    continue
+                if x["kind"] == "engineer" and x.get("context") != getattr(self, "_tanacs_id", 0):
+                    continue
+                if x["kind"] in ("lap", "pb", "gaps", "strat") and x.get("lap") != getattr(self, "_radio_kor", None):
+                    continue
                 self._kiad(x["text"], x["kind"], x["rc"])
 
     def mond(self, text, kind="info", kulcs=None, szunet=0.0, rc=None, azonnal=False):
         """azonnal: a pilóta kérdésére adott válasz – ő kérdezett, tehát akkor is most kell, ha épp kanyarban van."""
+        if self._tiltott(kind, getattr(text, "code", "")):
+            return
         most = time.time()
         if kulcs:
             if most - self.utoljara.get(kulcs, 0) < szunet:
                 return
             self.utoljara[kulcs] = most
         if kind in self.TARTHATO and kind != "coach" and not azonnal and self._elfoglalt():
-            self._tartott = getattr(self, "_tartott", []) + [{"text": text, "kind": kind, "rc": rc, "t": most}]
+            if kind in ("pos", "lap", "pb", "gaps"):
+                self._tartott = [x for x in getattr(self, "_tartott", []) if x["kind"] != kind]
+            self._tartott = getattr(self, "_tartott", []) + [
+                {"text": text, "kind": kind, "rc": rc, "t": most,
+                 "context": getattr(self, "_tanacs_id", 0), "lap": getattr(self, "_radio_kor", None)}]
             return
         if kind in self.TARTHATO and kind != "coach":
             self.tartottak_kiadasa(kenyszer=True)   # ami eddig várt, az előbb megy ki (a sorrend marad)
@@ -338,6 +371,10 @@ class Mernok:
 
     def _kiad(self, text, kind, rc=None):
         most = time.time()
+        if self._tiltott(kind, getattr(text, "code", "")):
+            return
+        if kind == "pos" and getattr(text, "pos", None) != getattr(self, "_pozicio", None):
+            return
         uz = {"id": self.kov_id, "t": most, "text": str(text), "kind": kind, "lang": self.nyelv}
         if isinstance(text, Ketnyelvu):
             uz["hu"], uz["en"] = text.hu, text.en
@@ -345,8 +382,20 @@ class Mernok:
             uz["rc"] = rc                      # a versenyirányítás eredeti, hivatalos szövege (képernyőre)
         uz["code"] = getattr(text, "code", "")
         uz["sector"] = getattr(text, "sector", None)
-        uz["priority"] = (0 if kind == "spot" else 1 if kind in ("flag", "dmg") else
-                          2 if kind in ("blue", "rc", "fuel", "traffic", "pen") else 4 if kind == "coach" else 3)
+        kod = uz["code"]
+        uz["liveFlag"] = kod in ("sector_yellow", "sector_yellow_here", "game_yellow", "game_yellow_0",
+                                 "yellow_car", "fcy", "red")
+        uz["priority"] = (-4 if kind == "critical" else -3 if uz["liveFlag"] and kod != "sector_yellow"
+                          else -2 if uz["liveFlag"] or kod in ("impact", "engine_hot", "sp_spin", "sp_slow", "slow_ahead", "stopped_ahead")
+                          else -1 if kind in ("spot", "blue") or kod in ("flat", "green")
+                          else 0 if kind in ("rc", "fuel", "pen", "dmg", "flag")
+                          else 1 if kind == "traffic" else 4 if kind == "coach" else 3)
+        if kind == "engineer":
+            uz["context"] = getattr(self, "_tanacs_id", 0)
+        if kind == "pos":
+            uz["position"] = getattr(text, "pos", None)
+        if kind in ("lap", "pb", "gaps", "strat"):
+            uz["lap"] = getattr(self, "_radio_kor", None)
         if kind == "traffic" or uz["code"] in ("slow_ahead", "stopped_ahead", "yellow_car"):
             uz["target"] = getattr(self, "_cel_auto", None)
         self.radio_naplo(uz, "created")
@@ -359,6 +408,11 @@ class Mernok:
     def pilota_uzenet(self, szoveg, forras="irasos"):
         """A pilóta üzenete (írásban vagy rádión): bekerül a rádiónaplóba, és a mérnök válaszol rá."""
         self.mond(szoveg, "pilot")
+        v = getattr(self, "_veszely", {})
+        if v.get("hold"):
+            kod = v.get("warning") or ("engine_hot" if v.get("hot") else "check_damage")
+            self.mond(self.T(kod), "critical" if v.get("critical") else "dmg", kod, 5)
+            return
         e = erzes_mod.felismer(szoveg)
         if e:
             try:
@@ -380,6 +434,9 @@ class Mernok:
     def allapot(self):
         return {"radio": self.uzenetek[-25:], "lang": self.nyelv, "hasKey": bool(self.api_kulcs()), "hangGazda": getattr(self, "hang_gazda", ""),
                 "kb": len(self.kb), "llm": self.llm_allapot, "debrief": self.kiertekeles,
+                "safety": getattr(self, "_veszely", {}),
+                "context": getattr(self, "_tanacs_id", 0),
+                "position": getattr(self, "_pozicio", None),
                 "busy": self._elfoglalt() or bool(getattr(self, "_zavar", None)),
                 "blueActive": getattr(self, "_kek_aktiv", False),
                 "spotState": getattr(self, "spot", {}),
@@ -446,7 +503,7 @@ class Mernok:
                 c.get("id") in getattr(self, "_lassu_ota", {}) and c.get("lapDist") is not None
                 and L and d is not None and (c["lapDist"] - d) % L < 200 for c in st.get("cars", [])):
             ok.add("incident")
-        if dmg.get("detached") or any(dmg.get("dent") or []) or any(
+        if getattr(self, "_veszely", {}).get("hold") or dmg.get("detached") or any(dmg.get("dent") or []) or any(
                 w.get("flat") or w.get("detached") for w in dmg.get("wheels", [])):
             ok.add("damage")
         if any(0 < (t.get("carcass") or 0) < 60 for t in me.get("tyres") or []):
@@ -477,7 +534,11 @@ class Mernok:
             self._forgalom_utan = 0
             self._sarga_all, self.sarga_szektorok, self._sarga_autok = {}, [], {}
             self._jatek_sarga_volt = False
-            self._zavarok, self._tartott = {}, []
+            self._zavarok, self._tartott, self._ell, self._veszely = {}, [], {}, {}
+            self.spot = {"bal": False, "jobb": False, "valt": 0.0, "off": False, "mogott": False}
+            self._utkozes = -100
+            self._tanacs_id = getattr(self, "_tanacs_id", 0) + 1
+            self.utoljara.clear()
             self._edzes, self._ve_fogy, self._ve_tort = [], [], []
             self._terv_ido, self.terv, self.coach_eredmeny = 0, None, None
             self.elozo = self.fuggo_kor = self.strat = None
@@ -489,6 +550,7 @@ class Mernok:
         ped = st["me"].get("pedal") or {}
         self._vezetes = {"spd": st["me"].get("speed") or 0, "brk": ped.get("brk"), "str": ped.get("str"), "d": me_car.get("lapDist"),
                          "L": st.get("trackLen") or 0, "box": bool(me_car.get("inPit"))}
+        self._biztonsag(st, me_car, extra.get("phase"))
         self.tartottak_kiadasa()
         if me_car.get("inPit"):
             self._box_korben = True
@@ -503,7 +565,6 @@ class Mernok:
         rend = self._zaszlo_sorrend()
         szektor_nev = (lambda i: {0: 3, 1: 1, 2: 2}[i]) if rend == "rf2" else (lambda i: i + 1)
         self._sajat_szektor = extra.get("mySector")
-        self._radio_phase = fazis
         self._korulmeny(st, me_car, extra, szektor_nev)
         if e:
             # --- zászlók ---
@@ -553,13 +614,23 @@ class Mernok:
                     hu, hivatalos = r
                     hivatalos = re.sub(r"\s*Result:.*$", "", hivatalos).strip()
                     azon, szunet = radio_kulcs(esem["nyers"], k)
+                    if azon.startswith("kontakt:"):
+                        if not self._veszely.get("critical"):
+                            self.mond(self.T("impact"), "dmg", "impact", 8, rc=hivatalos)
+                        continue
                     self.mond(Ketnyelvu(hu if self.nyelv == "hu" else hivatalos, hu, hivatalos), "rc", azon, szunet, rc=hivatalos)
             # --- spotter ---
-            self._spotter(extra.get("spot"))
+            if fazis in (None, 3, 4, 5, 6) and not me_car.get("inPit"):
+                self._spotter(extra.get("spot"))
             # --- sérülés ---
-            self._serules(st["me"].get("damage"), e["me"].get("damage"))
+            if not self._veszely.get("critical"):
+                self._serules(st["me"].get("damage"), e["me"].get("damage"))
             # --- kék zászló / közeledő gyorsabb autó ---
-            self._kek(st, me_car, blue)
+            if fazis in (None, 5, 6):
+                self._kek(st, me_car, blue)
+            else:
+                self._kek_aktiv = False
+                self.mogotte_tav.clear()
             # --- ellenfelek: kiállás, kijövetel, stint ---
             try:
                 self._ellenfelek(st, me_car)
@@ -798,10 +869,11 @@ class Mernok:
             if a.pop("box", False):
                 a.clear()
                 a["ota"] = most
+                continue
             if sz == sajat and (getattr(self, "_jatek_sarga_volt", False) or (helyi and sz in helyi)):
                 a["helyi"] = a["jelzett"] = a["sajat"] = True
                 continue
-            if not hang or most - a["ota"] < 0.5:
+            if not hang or (sz != sajat and most - a["ota"] < 0.25):
                 continue
             if sz == sajat and not jatek_mod and not a.get("helyi"):
                 self.mond(self.T("sector_yellow_here", s=sz), "flag")
@@ -1039,6 +1111,97 @@ class Mernok:
         if abs(sp.get("yaw", 0)) > 1.6 and sajat_seb < 120:
             self.mond(self.T("sp_spin"), "spot", "sp_spin", 10)
 
+    def _biztonsag(self, st, auto, fazis):
+        """A gyors telemetria már a részletes javítási adatok beérkezése előtt vétózhat."""
+        me = st["me"]
+        d = me.get("damage") or {}
+        regi = ((getattr(self, "elozo", None) or {}).get("me") or {}).get("damage") or {}
+        most = time.monotonic()
+        box = bool(auto.get("inPit"))
+        ido = d.get("impactAgo")
+        becsapodas = (ido is not None and 0 <= ido < 2 and (d.get("impactMag") or 0) >= 100)
+        uj = (becsapodas and (regi.get("impactAgo") is None or regi["impactAgo"] > ido
+                             or regi.get("impactMag") != d.get("impactMag")))
+        uj = uj or (bool(d.get("detached")) and not regi.get("detached"))
+        if uj and not box:
+            self._utkozes = most
+        w = st.get("damageRest") or {}
+        if w.get("javitva") or st.get("damageStamp", most) < getattr(self, "_utkozes", -1):
+            w = {}
+        def szam(x):
+            return x if isinstance(x, (float, int)) and math.isfinite(x) else None
+        def lista(v):
+            return v if isinstance(v, list) and len(v) == 4 else [None]*4
+        fut = lista(w.get("suspension"))
+        gumi = lista(w.get("tires"))
+        aero = szam((w.get("body") or {}).get("aero"))
+        kerek = d.get("wheels") or []
+        torott = [i for i, v in enumerate(fut) if szam(v) is not None and v >= 0.99]
+        hiany = [i for i, v in enumerate(kerek) if v.get("detached")]
+        defekt = any(v.get("flat") for v in kerek)
+        nulla = [i for i, v in enumerate(gumi) if v == 0 and
+                 (i in torott or i in hiany or any((szam(t) or 0) > 0 for t in gumi))]
+        # A motor leállása önmagában nem bizonyít motorhibát.
+        forro = bool(d.get("overheat"))
+        kritikus = bool(torott or hiany or (nulla and defekt))
+        elozo = getattr(self, "_veszely", {})
+        if not w and (elozo.get("suspension") or elozo.get("zeroTyres")) and elozo.get("critical") and not (st.get("damageRest") or {}).get("javitva"):
+            kritikus = True
+            torott = elozo["suspension"]
+            nulla = elozo["zeroTyres"]
+        var = most - getattr(self, "_utkozes", -100) < 6
+        if not w and st.get("damageStamp") and st["damageStamp"] < getattr(self, "_utkozes", -1):
+            var = True
+        serult = bool(kritikus or nulla or forro or defekt or d.get("detached") or (aero or 0) >= 0.4
+                      or any((szam(x) or 0) >= 0.4 for x in fut))
+        rest_serult = bool((aero or 0) >= 0.4 or any((szam(x) or 0) >= 0.4 for x in fut))
+        if not w and elozo.get("restDamage") and not (st.get("damageRest") or {}).get("javitva"):
+            serult = rest_serult = True
+        tilt = serult or var
+        self._veszely = dict(critical=kritikus, hold=tilt, pit=box, hot=forro, suspension=torott,
+                             zeroTyres=nulla, detachedWheels=hiany, aero=aero,
+                             restDamage=rest_serult)
+        self._pozicio = auto.get("pos")
+        self._radio_phase = fazis
+        self._radio_kor = me.get("lap")
+        if box or fazis not in (None, 3, 4, 5, 6):
+            self.spot = {"bal": False, "jobb": False, "valt": 0.0, "off": False, "mogott": False}
+        if (tilt and not elozo.get("hold")) or box != elozo.get("pit", False) or fazis != getattr(self, "_ai_fazis", None):
+            self._ai_fazis = fazis
+            self._tanacs_id = getattr(self, "_tanacs_id", 0) + 1
+        if tilt:
+            self._tartott = [x for x in getattr(self, "_tartott", []) if x["kind"] in ("lap", "pb")]
+        if box or fazis not in (5, 6, None):
+            return
+        if kritikus:
+            if torott == [0, 2]:
+                kod = "left_wheels" if nulla == torott else "suspension_left"
+            elif torott == [1, 3]:
+                kod = "right_wheels" if nulla == torott else "suspension_right"
+            else:
+                kod = "critical"
+            if kod != elozo.get("warning") or elozo.get("pit"):
+                self.mond(self.T(kod), "critical", kod, 8)
+            self._veszely["warning"] = kod
+        elif forro and not elozo.get("hot"):
+            self.mond(self.T("engine_hot"), "dmg", "engine_hot", 30)
+        elif (aero or 0) >= 0.4 and not elozo.get("restDamage"):
+            self.mond(self.T("aero_damage"), "dmg", "aero_damage", 30)
+        elif self._veszely["restDamage"] and not elozo.get("restDamage"):
+            self.mond(self.T("susp_damage"), "dmg", "susp_damage", 30)
+        elif uj and not defekt:
+            self.mond(self.T("impact"), "dmg", "impact", 8)
+
+    def _tiltott(self, kind, kod):
+        v = getattr(self, "_veszely", {})
+        fazis = getattr(self, "_radio_phase", None)
+        if kind in ("pos", "rival") and (fazis not in (None, 5, 6) or v.get("pit")):
+            return True
+        if kind in ("engineer", "coach", "gaps", "rival", "strat", "info", "pos") or kod.startswith("strat_"):
+            if v.get("hold"):
+                return True
+        return kind in ("coach", "gaps", "strat") and fazis not in (None, 5, 6)
+
     def _serules(self, d, elozo):
         if not d or not elozo:
             return
@@ -1178,7 +1341,7 @@ class Mernok:
                 b = gap(autok[i + 1]) if i + 1 < len(autok) else "–"
                 self.mond(self.T("gaps", a=a, b=b), "gaps", "gaps", 30)
         # Claude-alapú rádió (ha van kulcs)
-        if self.api_kulcs():
+        if self.api_kulcs() and getattr(self, "_radio_phase", 5) == 5 and not me_car.get("inPit") and not self._tiltott("engineer", ""):
             self.q.put(("radio", self._osszefoglalo(st, me_car, reszletes=False)))
         # kiállás edzésen -> kiértékelés
         if szakasz in ("SZABADEDZÉS", "TESZTNAP") and me_car.get("inPit") and len(self.korok) >= 3:
@@ -1523,6 +1686,9 @@ class Mernok:
         L = st.get("trackLen") or 0
         if not L:
             return
+        if getattr(self, "_radio_phase", 5) not in (5, 6):
+            self._ell = {}
+            return
         E = getattr(self, "_ell", {})
         verseny = st["session"].get("name") == "VERSENY"
         osztaly = sorted([c for c in st["cars"] if c.get("cls") == me_car.get("cls")], key=lambda c: c.get("pos") or 999)
@@ -1660,6 +1826,9 @@ class Mernok:
             "gumik_most": self._gumik(me),
             "motor_most": {"viz_C": me.get("water"), "olaj_C": me.get("oil"), "sebesseg_kmh": me.get("speed"), "fokozat": me.get("gear"),
                            "delta_a_legjobbhoz_s": me.get("delta")},
+            "tanacs_id": getattr(self, "_tanacs_id", 0),
+            "serules_ertekeles": getattr(self, "_veszely", {}),
+            "futomu_es_aero": st.get("damageRest") or "nincs friss adat",
             "serules_most": (me.get("damage") or {}) or "nincs adat",
         }
         try:
@@ -1779,6 +1948,10 @@ class Mernok:
                    "Ha valamihez nincs adat, azt egyszer, röviden mondd ki, és ne találgass.")
         return ("TUDÁSBÁZIS (versenymérnöki kivonat):\n" + kb, szabaly)
 
+    def _ai_ervenyes(self, adat):
+        return (adat.get("tanacs_id", getattr(self, "_tanacs_id", 0)) == getattr(self, "_tanacs_id", 0)
+                and not self._tiltott("engineer", ""))
+
     def _llm_szal(self):
         while True:
             feladat, adat = self.q.get()
@@ -1792,13 +1965,15 @@ class Mernok:
                         else:
                             self.q.put((f2, a2))
                             break
+                    if not self._ai_ervenyes(adat):
+                        continue
                     uz = ("Aktuális adatok JSON-ban:\n" + json.dumps(adat, ensure_ascii=False) +
                           "\n\nAdj EGY rövid rádióüzenetet (legfeljebb 20 szó) a pilótának, ami ÚJ és hasznos "
                           "(stratégia, gumi, tempó, ellenfél, technika). Az 'eddigi_radio' tartalmát ne ismételd. "
                           "Ha nincs érdemi új mondanivaló, válaszolj pontosan ezzel: -")
                     v = self._api(self.beall.get("mernok_modell_radio", "claude-haiku-5-5"), self._rendszer(), uz, 2000, folytatas=1)
                     v = v.strip().strip('"')
-                    if v and v != "-" and len(v) > 2:
+                    if v and v != "-" and len(v) > 2 and self._ai_ervenyes(adat):
                         self.mond(v, "engineer")
                     self.llm_allapot = "ok"
                 elif feladat == "forditas":
@@ -1839,7 +2014,7 @@ class Mernok:
                     v = v.strip().strip('"')
                     if not v or (len(v) < 15 and v.endswith("…")):
                         raise RuntimeError("csonka válasz")      # „A…” helyett inkább szóljon, hogy próbáld újra
-                    if v:
+                    if v and self._ai_ervenyes(adatok):
                         self.mond(v, "engineer", azonnal=True)
                     self.llm_allapot = "ok"
                 elif feladat == "debrief":

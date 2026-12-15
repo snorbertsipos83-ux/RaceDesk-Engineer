@@ -43,7 +43,7 @@ from jatekok import JATEKOK, JatekValaszto
 from frissites import Frissito
 import lmu_telemetria
 
-VERZIO = "1.2.0"
+VERZIO = "1.2.1"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -542,6 +542,9 @@ class Feldolgozo:
         self.idojaras = []
         self.garazs_rest = None      # az LMU REST API garázs-adatai (ha elérhető)
         self.idojaras_rest = None    # az LMU REST API időjárás-terve (ha elérhető)
+        self.serules_keres = threading.Event()
+        self.serules_menet = None
+        self.serules_jel = None
         self.serules_rest = None     # REST RepairAndRefuel → wearables (futómű / aero / karosszéria / fékkopás)
         self.allas_rest = {}         # REST állás: slot-azonosító / pilótanév → {"num", "team"} (valódi rajtszám, ha a játék adja)
         self.allas_minta = None
@@ -646,6 +649,7 @@ class Feldolgozo:
             w["suspension"] = [0.0, 0.0, 0.0, 0.0] if isinstance(w.get("suspension"), list) else w.get("suspension")
             if isinstance(w.get("body"), dict):
                 w["body"] = dict(w["body"], aero=0.0)
+            w.pop("tires", None)
             w["javitva"] = True
         return w
 
@@ -997,11 +1001,27 @@ class Feldolgozo:
             self.idojaras.append({"t": round(si.mCurrentET), "air": round(si.mAmbientTemp, 1), "track": round(si.mTrackTemp, 1),
                                   "rain": round(si.mRaining, 3), "cloud": round(si.mDarkCloud, 3), "wet": round(si.mAvgPathWetness, 3)})
             self.idojaras = self.idojaras[-1500:]
+        if en and hasattr(self, "serules_keres"):
+            menet = (kulcs, int(si.mSession))
+            dmg = en.get("damage") or {}
+            jel = (tuple(dmg.get("dent", [])), dmg.get("detached"), bool(jv.mInPits),
+                   tuple((w["flat"], w["detached"]) for w in dmg.get("wheels", [])),
+                   getattr(t, "mLastImpactET", 0) if dmg.get("impactMag", 0) >= 100 else 0)
+            if menet != self.serules_menet:
+                self.serules_menet = menet
+                self.serules_rest = self._jav = None
+                self.serules_jel = None
+            if jel != self.serules_jel:
+                self.serules_jel = jel
+                self.serules_keres.set()
         if kuld_nyomvonal:
             ki["weatherHist"] = self.idojaras
             ki["garageRest"] = self.garazs_rest
             ki["garageAge"] = round(time.time() - self.garazs_frissult) if getattr(self, "garazs_frissult", None) else None
-            ki["damageRest"] = self.serules_friss(en, autok)
+            friss = (getattr(self, "serules_forras", None) == self.serules_menet and
+                     time.monotonic() - getattr(self, "serules_ido", 0) < 75)
+            ki["damageRest"] = self.serules_friss(en, autok) if friss else None
+            ki["damageStamp"] = getattr(self, "serules_ido", 0) if friss else 0
             f = autokep_fajl()
             ki["carImg"] = int(os.path.getmtime(f)) if f else None
             ki["sat"] = {"fit": MUHOLD.eredmeny, "state": MUHOLD.allapot} if MUHOLD is not None else None
@@ -1255,6 +1275,43 @@ def garazs_valtozas(fd, garazs):
         pass
 
 
+def serules_szal(fd):
+    """Az ütközés utáni frissítés nem vár a garázs és az időjárás lekérésére."""
+    ujra = 0
+    while True:
+        if fd.serules_keres.wait(1.5 if ujra else 60):
+            fd.serules_keres.clear()
+            ujra = 2
+        elif ujra:
+            ujra -= 1
+        menet = fd.serules_menet
+        if not menet or not fd.beall_serules():
+            continue
+        try:
+            kezdes = time.monotonic()
+            v = rest_json("/rest/garage/UIScreen/RepairAndRefuel", 2.0)
+            w = v.get("wearables") if isinstance(v, dict) else None
+            if not isinstance(w, dict) or menet != fd.serules_menet:
+                continue
+            fd.serules_rest = w
+            fd.serules_ido = kezdes
+            fd.serules_forras = menet
+            if fd.serules_rest is not None and not getattr(fd, "serules_minta_mentve", False):
+                with open(os.path.join(adatmappa(), "serules_minta.json"), "w", encoding="utf-8") as f:
+                    json.dump(v, f, ensure_ascii=False, indent=1)
+                fd.serules_minta_mentve = True
+            lny = json.dumps(fd.serules_rest, sort_keys=True)
+            if fd.serules_rest is not None and lny != getattr(fd, "serules_utolso", None):   # változásnapló (javítás utáni frissülés vizsgálatához)
+                fd.serules_utolso = lny
+                naplo = os.path.join(adatmappa(), "serules_naplo.jsonl")
+                if not os.path.exists(naplo) or os.path.getsize(naplo) < 2_000_000:
+                    with open(naplo, "a", encoding="utf-8") as f:
+                        f.write(json.dumps({"ido": time.strftime("%H:%M:%S"), "w": fd.serules_rest}, ensure_ascii=False) + "\n")
+        except Exception:
+            pass
+        time.sleep(1.0)
+
+
 def rest_szal(fd):
     szamlalo = 0
     while True:
@@ -1304,23 +1361,6 @@ def rest_szal(fd):
                     fd.minta_mentve = fd.kulcs
                 except OSError:
                     pass
-        if szamlalo % 10 == 0 and fd.beall_serules():
-            try:
-                v = rest_json("/rest/garage/UIScreen/RepairAndRefuel", 2.0)
-                fd.serules_rest = v.get("wearables") if isinstance(v, dict) else None
-                if fd.serules_rest is not None and not getattr(fd, "serules_minta_mentve", False):
-                    with open(os.path.join(adatmappa(), "serules_minta.json"), "w", encoding="utf-8") as f:
-                        json.dump(v, f, ensure_ascii=False, indent=1)
-                    fd.serules_minta_mentve = True
-                lny = json.dumps(fd.serules_rest, sort_keys=True)
-                if fd.serules_rest is not None and lny != getattr(fd, "serules_utolso", None):   # változásnapló (javítás utáni frissülés vizsgálatához)
-                    fd.serules_utolso = lny
-                    naplo = os.path.join(adatmappa(), "serules_naplo.jsonl")
-                    if not os.path.exists(naplo) or os.path.getsize(naplo) < 2_000_000:
-                        with open(naplo, "a", encoding="utf-8") as f:
-                            f.write(json.dumps({"ido": time.strftime("%H:%M:%S"), "w": fd.serules_rest}, ensure_ascii=False) + "\n")
-            except Exception:
-                fd.serules_rest = None
         szamlalo += 1
         try:
             with urllib.request.urlopen(REST_ALAP + "/rest/strategy/usage", timeout=1.0) as r:
@@ -1460,7 +1500,7 @@ class Kezelo(BaseHTTPRequestHandler):
                     szoveg = radio_hang(m, ny)
                     hang = HANG.hang_id("spotter" if m.get("kind") == "spot" else "mernok")
             varj = 12
-            if m and m["kind"] in ("traffic", "spot", "flag"):
+            if m and m["kind"] in ("traffic", "spot", "flag") and not m.get("liveFlag"):
                 varj = min(varj, m["t"] + {"traffic": 1, "spot": 1.5, "flag": 5}[m["kind"]] - time.time())
             fajl = HANG.fajl(szoveg, ny, hang, varj, (m or {}).get("priority", 2)) if szoveg and varj > 0 else None
             if not fajl:
@@ -1832,6 +1872,9 @@ def hang_elokeszit():
     lista = [(v, ny) for k, v in MERNOK_SZOVEG[ny].items()
              if k.startswith("sp_") or k in ("fcy", "green", "red", "blue", "game_yellow_0", "yellow_passed", "fuel_box")]
     lista.append((FORGALOM[ny], ny))
+    for k in ("critical", "engine_hot", "impact", "suspension_left", "suspension_right",
+              "left_wheels", "right_wheels", "susp_damage", "aero_damage"):
+        lista.append((MERNOK_SZOVEG[ny][k], ny))
     for k in ("sector_yellow", "sector_yellow_here", "sector_clear", "game_yellow"):
         lista.extend((getattr(MERNOK.T(k, s=i), ny), ny) for i in (1, 2, 3))
     HANG.elore(lista, HANG.hang_id())
@@ -2080,6 +2123,8 @@ def main():
         return
     threading.Thread(target=hang_elokeszit, daemon=True).start()
     if not args.demo:
+        if (getattr(mem, "jatek", None) or "lmu") == "lmu":
+            threading.Thread(target=serules_szal, args=(fd,), daemon=True).start()
         threading.Thread(target=rest_szal, args=(fd,), daemon=True).start()
     threading.Thread(target=fo_ciklus, args=(mem, fd, int(beall.get("frissites_hz", 10)), int(beall.get("mintavetel_hz", 30))),
                      daemon=True).start()

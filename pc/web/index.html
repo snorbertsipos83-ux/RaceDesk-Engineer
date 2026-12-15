@@ -1066,7 +1066,8 @@ function wearHtml(w){ // REST "wearables" (RepairAndRefuel): suspension és body
   if(Array.isArray(w.suspension)&&w.suspension.length===4){ const s=w.suspension; const ep=s.every(v=>v<=0.005);
     out.push(`<div>Futómű: <b style="color:${ep?'var(--green)':szin(Math.max(...s))}">${ep?'ép':(curLang==='en'?['FL','FR','RL','RR']:['BE','JE','BH','JH']).map((k,i)=>k+' '+pc(s[i])).join(' · ')+' sérült'}</b></div>`); }
   const aero=w.body&&typeof w.body.aero==='number'?w.body.aero:null;
-  if(aero!=null) out.push(`<div>Aerodinamika: <b style="color:${szin(aero)}">${aero<=0.005?'ép':pc(aero)+' sérült'}</b></div>`);
+  if(aero!=null && aero>1) out.push(curLang==='en'?'Severe aerodynamic damage':'Súlyos aerodinamikai sérülés');
+  else if(aero!=null) out.push(`<div>Aerodinamika: <b style="color:${szin(aero)}">${aero<=0.005?'ép':pc(aero)+' sérült'}</b></div>`);
   if(Array.isArray(w.brakes)&&w.brakes.length===4) out.push(`<div>Fékbetét (maradék): <b>${w.brakes.map(v=>(v*1000).toFixed(1)).join(' / ')} mm</b></div>`);
   if(w.javitva) out.push(`<div style="color:var(--green)">${curLang==='en'?'Repaired in the pits':'Javítva a boxban'}</div>`);
   return out.join(''); }
@@ -1557,6 +1558,21 @@ function ervenyes(h){
   const m=h.m, st=radioSt, e=st.engineer||{}, c=m.code||'', sectors=e.yellowSectors||[];
   if(!h.manual && (!voiceOn() || e.sessionId!==h.sid)) return false;
   if(h.gepi && csakEleven()) return false;
+  const safety=e.safety||{};
+  if(m.kind==='critical' && (!safety.critical || safety.warning!==c)) return false;
+  if(safety.critical && (m.kind==='dmg'||m.kind==='traffic'||c==='green')) return false;
+  if(c==='engine_hot'&&!safety.hot) return false;
+  if((c==='aero_damage'||c==='susp_damage')&&!safety.restDamage) return false;
+  if(c==='impact' && (e.inPit||performance.now()-h.added>6500)) return false;
+  if(m.kind==='engineer' && m.context!==e.context) return false;
+  if(safety.critical && m.kind==='fuel') return false;
+  if(safety.hold && (['engineer','coach','pos','gaps','rival','strat','info'].includes(m.kind)||c.startsWith('strat_'))) return false;
+  if(m.kind==='pos' && (e.position!==m.position||e.inPit)) return false;
+  if(m.lap!=null && st.me?.lap!==m.lap) return false;
+  if(m.kind==='rival' && (e.inPit||![5,6].includes(e.phase))) return false;
+  if(c.startsWith('formacio') && e.phase!==3) return false;
+  if(e.phase===8 && ['gaps','strat','rival','coach','pos','traffic','spot'].includes(m.kind)) return false;
+  if(m.kind==='spot' && e.inPit) return false;
   if(m.kind==='spot' && e.spotState){
     const {bal,jobb,mogott}=e.spotState;
     const valid={sp_left:bal,sp_right:jobb,sp_three:bal&&jobb,sp_clear_left:!bal,
@@ -1578,6 +1594,7 @@ function ervenyes(h){
     const d=(st.me?.lapDist-a.lapDist+L)%L;
     return d>5 && d<Math.max(20,st.me.speed/3.6)*2;
   }
+  if(c==='sector_clear' && m.sector!==e.mySector) return false;
   if(c==='sector_clear') return !sectors.includes(m.sector)&&!e.localYellow&&e.phase===5;
   if(c.startsWith('sector_yellow')) return sectors.includes(m.sector)&&(c!=='sector_yellow_here'||m.sector===e.mySector);
   if(c.startsWith('game_yellow')) return e.localYellow;
@@ -1604,6 +1621,9 @@ function hangKov(){
     if(!ervenyes(h)){ hangTorol(h,'obsolete'); continue; }
     if(h===aktivHang){
       if(now>h.watch) hangTorol(h,'timeout');
+      else if(radioSt.engineer?.safety?.critical && ['lap','pb'].includes(h.m.kind)){
+        hangSzünet(); hangEsemeny(h,'paused');
+      }
       else if(h.m.kind==='coach' && busy){ hangSzünet(); hangEsemeny(h,'paused'); }
       else continue;
     }
@@ -1612,12 +1632,13 @@ function hangKov(){
     if(h.url && !h.abort && (TTS_ON||h.manual)) hangBetolt(h);
   }
   if(document.getElementById('hangZar')) return;
-  const h=hangSor.find(x=>(x.blob||x.gepi) && !(busy&&x.m.kind==='coach'));
+  const h=hangSor.find(x=>(x.blob||x.gepi) && !(busy&&x.m.kind==='coach') &&
+      !(radioSt.engineer?.safety?.critical && ['lap','pb'].includes(x.m.kind)));
   if(!h||aktivHang && aktivHang.p<=h.p) return;
   if(aktivHang){
     const old=aktivHang;
     hangSzünet();
-    if(old.p>=1 && old.m.kind!=='traffic') hangEsemeny(old,'paused');
+    if(!['spot','traffic','pos','gaps'].includes(old.m.kind)) hangEsemeny(old,'paused');
     else hangTorol(old,'interrupted');
   }
   aktivHang=h;
@@ -1659,14 +1680,17 @@ function hangKov(){
 function hangFelvesz(m,lang,url,gepi,manual=false){
   if(!window.HELYI) return;
   const now=performance.now(), st=radioSt;
-  const ttl=({traffic:1,spot:1.5,flag:5,blue:3,coach:25})[m.kind]||20;
+  const ttl=m.liveFlag || m.kind==='critical' ? Infinity :
+    ({traffic:1,spot:1.5,flag:6,blue:3,coach:25,pos:4,gaps:5,lap:90,pb:90,rival:8})[m.kind]||20;
   const age=m.t&&st.now?Math.max(0,st.now-m.t):0;
-  const h={m,lang,url,gepi,manual,p:m.priority??3,sid:st.engineer?.sessionId,until:now+1000*(ttl-age)};
+  const h={m,lang,url,gepi,manual,added:now,p:m.priority??3,sid:st.engineer?.sessionId,until:now+1000*(ttl-age)};
   for(const x of [...hangSor]){
     if(manual||x.manual) continue;
     if(m.id===x.m.id){ hangEsemeny(h,'duplicate'); return; }
     const side=/^sp_(left|right|three|clear)/;
-    if(side.test(m.code)&&side.test(x.m.code) || m.kind==='traffic'&&x.m.kind==='traffic' ||
+    if(m.kind==='pos'&&x.m.kind==='pos' || m.kind==='critical'&&x.m.kind==='critical' ||
+       ['pb','lap'].includes(m.kind)&&['pb','lap'].includes(x.m.kind) ||
+       side.test(m.code)&&side.test(x.m.code) || m.kind==='traffic'&&x.m.kind==='traffic' ||
        m.kind==='flag'&&m.sector&&m.sector===x.m.sector&&m.code.includes('yellow')&&x.m.code.includes('yellow'))
       hangTorol(x,'superseded');
     else if(m.kind===x.m.kind && m.text===x.m.text){ hangEsemeny(h,'duplicate'); return; }
@@ -1757,7 +1781,7 @@ function radioCheck(st){
   const ids=eng.radio.map(m=>m.id); const maxId=ids.length?Math.max(...ids):0;
   if(lastRadioId===null){ lastRadioId=maxId; return; }       // a régi üzeneteket nem mondjuk be újra
   const uj=eng.radio.filter(m=>m.id>lastRadioId && m.kind!=='pilot' && m.kind!=='log'); lastRadioId=maxId; if(!uj.length){ if(hangSor.length) hangKov(); return; }
-  const m=uj[uj.length-1]; $('radioTxt').textContent=radioSzoveg(m); $('radioBan').style.display='block';
+  const m=uj.reduce((a,b)=>(a.priority??3)<(b.priority??3)?a:b); $('radioTxt').textContent=radioSzoveg(m); $('radioBan').style.display='block';
   $('rcTxt').textContent=m.rc||''; $('rcTxt').style.display=m.rc?'block':'none';   // a versenyirányítás hivatalos szövege fölötte
   clearTimeout(banTimer); banTimer=setTimeout(()=>$('radioBan').style.display='none', 7000);
 
