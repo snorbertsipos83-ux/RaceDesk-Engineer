@@ -257,9 +257,16 @@ def esemeny_mondat(nyers, sajat_nev, sajat_id):
             p = float(pont)
         except ValueError:
             p = 0.0
-        if "cut" in szoveg.lower():
+        dontes = " ".join(szoveg.lower().split()).rstrip(".!")
+        if dontes == "no further action":
+            mondat = "Pályaelhagyás, de ezért nem kaptál büntetést."
+        elif dontes == "warning":
+            mondat = "Pályaelhagyás miatt figyelmeztetést kaptál."
+        elif dontes in ("drive through penalty", "drive-through penalty"):
+            mondat = "Pályaelhagyásért áthajtásos büntetést kaptál."
+        elif "cut" in dontes and ("invalid" in dontes or "deleted" in dontes):
             mondat = "Levágtad a pályát, ezt a kört érvénytelenítették."
-        elif "off track" in szoveg.lower() or "invalid" in szoveg.lower():
+        elif "invalid" in dontes or "lap deleted" in dontes:
             mondat = "Pályaelhagyás, ezt a kört érvénytelenítették."
         else:
             mondat = "Pályaelhagyás."
@@ -272,6 +279,16 @@ def esemeny_mondat(nyers, sajat_nev, sajat_id):
             return "Ütközés, figyelj az autóra. Megnézzük a sérülést.", szoveg
         return None
     return None
+
+
+def radio_kulcs(nyers, kulcs):
+    """Egy kontakt több impulzusát összevonjuk, másik ellenfelet külön jelzünk."""
+    b = esemeny_bontas(nyers)
+    if b and b[0] == "Incident":
+        _, _, partner = b[2].casefold().partition(") with ")
+        if partner:
+            return "kontakt:" + partner.strip(), 2
+    return "rc:" + kulcs, 5
 
 
 def esemeny_kulcs(nyers):

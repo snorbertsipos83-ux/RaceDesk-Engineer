@@ -28,7 +28,7 @@ import strategia
 import tervezo
 from statistics import median
 import erzes as erzes_mod
-from versenyiranyitas import esemeny_kulcs, esemeny_mondat, mernok_mondat
+from versenyiranyitas import esemeny_kulcs, esemeny_mondat, mernok_mondat, radio_kulcs
 
 API_URL = "https://api.anthropic.com/v1/messages"
 OSZTALY_RANG = {"HY": 0, "P2": 1, "P3": 2, "GTE": 3, "GT3": 4}
@@ -47,8 +47,8 @@ SZOVEG = {
         "fenyszoro": "Kapcsold fel a fényszórókat! Besötétedett, a versenyirányítás kéri.",
         "red": "Piros zászló, a futamot megállították. Lassan a boxba.",
         "chk": "Kockás zászló, leintés! Helyezés: P{pos}.",
-        "blue_car": "Kék zászló: közeledik mögötted {cnev} {cls}, rajtszám {num}, {gap} másodperc.",
-        "blue_car_nev": "Kék zászló: közeledik mögötted {cnev} {cls}, {nev}, {gap} másodperc.",
+        "blue_car": "Közeledik mögötted {cnev} {cls}, rajtszám {num}, {gap} másodperc.",
+        "blue_car_nev": "Közeledik mögötted {cnev} {cls}, {nev}, {gap} másodperc.",
         "dmg": "Kontakt! Sérülés: {hol}.",
         "sp_left": "Autó balról!", "sp_right": "Autó jobbról!", "sp_three": "Három széles, középen vagy!",
         "sp_clear_left": "Tiszta balra.", "sp_clear_right": "Tiszta jobbra.", "sp_clear": "Tiszta.",
@@ -114,8 +114,8 @@ SZOVEG = {
         "fenyszoro": "Turn on your headlights now!",
         "red": "Red flag, session stopped. Bring it slowly to the pits.",
         "chk": "Chequered flag! Position P{pos}.",
-        "blue_car": "Blue flag: car {num}, {cls}, closing behind, {gap} seconds.",
-        "blue_car_nev": "Blue flag: {nev}, {cls}, closing behind, {gap} seconds.",
+        "blue_car": "Car {num}, {cls}, closing behind, {gap} seconds.",
+        "blue_car_nev": "{nev}, {cls}, closing behind, {gap} seconds.",
         "dmg": "Contact! Damage: {hol}.",
         "sp_left": "Car left!", "sp_right": "Car right!", "sp_three": "Three wide, you're in the middle!",
         "sp_clear_left": "Clear left.", "sp_clear_right": "Clear right.", "sp_clear": "Clear.",
@@ -401,6 +401,9 @@ class Mernok:
                                   st["me"].get("team") or me_car.get("team") or "", me_car.get("num") or "", me_car.get("cls") or "")
         if sid != getattr(self, "_palya_szakasz", None):
             self.__dict__.pop("_mult", None)
+            self.mogotte_tav.clear()
+            self._kek_aktiv = False
+            self._forgalom_utan = 0
             self._edzes, self._ve_fogy, self._ve_tort = [], [], []
             self._terv_ido, self.terv, self.coach_eredmeny = 0, None, None
             self.elozo = self.fuggo_kor = self.strat = None
@@ -472,7 +475,8 @@ class Mernok:
                 if r:
                     hu, hivatalos = r
                     hivatalos = re.sub(r"\s*Result:.*$", "", hivatalos).strip()
-                    self.mond(Ketnyelvu(hu if self.nyelv == "hu" else hivatalos, hu, hivatalos), "rc", "rc:" + k, 5, rc=hivatalos)
+                    azon, szunet = radio_kulcs(esem["nyers"], k)
+                    self.mond(Ketnyelvu(hu if self.nyelv == "hu" else hivatalos, hu, hivatalos), "rc", azon, szunet, rc=hivatalos)
             # --- spotter ---
             self._spotter(extra.get("spot"))
             # --- sérülés ---
@@ -887,6 +891,10 @@ class Mernok:
         self._nyers_naplo(forras, t)
         if "headlight" in t.lower():
             self._feny_jatek = time.time()          # a játék már szólt a lámpák miatt: a saját figyelmeztetés ne ismételje
+        if t.casefold() == "blue flag - stay predictable":
+            self._forgalom_utan = time.monotonic() + 5
+            self.mond(self.T("blue"), "blue", "kek", 5, rc=t)
+            return
         hu, ismert = mernok_mondat(t)
         if ismert and not hu:
             return                                   # kezelőfelületi zaj (pl. „PIT READY”)
@@ -973,11 +981,23 @@ class Mernok:
         # boxban, garázsban vagy állva (nem ülsz az autóban) nincs kék zászló
         if me_car.get("inPit") or (st["me"].get("speed") or 0) < 30:
             self.mogotte_tav.clear()
+            self._kek_aktiv = False
             return
-        L = st.get("trackLen") or 1
+        most = time.monotonic()
+        if blue_jatek:
+            if not getattr(self, "_kek_aktiv", False):
+                self.mond(self.T("blue"), "blue", "kek", 5)
+            self._kek_aktiv = True
+            self._forgalom_utan = most + 5
+            self.mogotte_tav.clear()
+            return
+        self._kek_aktiv = False
+        if most < getattr(self, "_forgalom_utan", 0) or not st.get("trackLen"):
+            return
+        L = st["trackLen"]
         seb = max(20.0, (st["me"].get("speed") or 0) / 3.6)
         sajat_rang = OSZTALY_RANG.get(me_car["cls"], 9)
-        bemondva = False
+        jelolt = None
         for c in st["cars"]:
             # saját autó soha: azonosító, rajtszám vagy név egyezése esetén sem (pl. duplikált bejegyzés)
             # (rajtszám szerint nem szűrünk: az LMU-ban minden egyedi csapatautó 397-nek látszik)
@@ -993,12 +1013,17 @@ class Mernok:
             gyorsabb_kat = OSZTALY_RANG.get(c["cls"], 9) < sajat_rang
             lekorozo = c.get("total", 0) > me_car.get("total", 0) + L * 0.5
             if (gyorsabb_kat or lekorozo) and elozo is not None and tav < elozo - 0.5 and tav / seb < 2.0:
-                self.mond(self.T("blue_car" if c.get("num") else "blue_car_nev", num=c.get("num"), nev=vezeteknev(c),
-                                 cls=CLS_NEV.get(c["cls"], c["cls"]), gap=f"{tav / seb:.1f}".replace(".", ",")),
-                          "blue", f"kek{c['id']}", 45)
-                bemondva = True
-        if blue_jatek and not bemondva:
-            self.mond(self.T("blue"), "blue", "kek", 30)
+                if time.time() - self.utoljara.get(f"forgalom:{c['id']}", 0) < 45:
+                    continue
+                if jelolt is None or tav < jelolt[0]:
+                    jelolt = tav, c
+        if jelolt:
+            tav, c = jelolt
+            self.mond(self.T("blue_car" if c.get("num") else "blue_car_nev", num=c.get("num"), nev=vezeteknev(c),
+                             cls=CLS_NEV.get(c["cls"], c["cls"]), gap=f"{tav / seb:.1f}".replace(".", ",")),
+                      "traffic", f"forgalom:{c['id']}", 45)
+            self._forgalom_utan = most + 8
+            self.mogotte_tav.clear()
 
     def _kor_vege(self, st, me_car, me, ervenyes=True, kor=None):
         szakasz = st["session"]["name"]

@@ -43,7 +43,7 @@ from jatekok import JATEKOK, JatekValaszto
 from frissites import Frissito
 import lmu_telemetria
 
-VERZIO = "1.1.0"
+VERZIO = "1.1.1"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -909,12 +909,7 @@ class Feldolgozo:
                                 "wear": round(w.mWear, 4), "press": round(w.mPressure, 1),
                                 "brake": round(self.fek_c(w.mBrakeTemp, si.mAmbientTemp), 0),
                                 "compound": szoveg(t.mFrontTireCompoundName if k < 2 else t.mRearTireCompoundName).upper()})
-            fpk = sum(self.fogyasztasok[-3:]) / len(self.fogyasztasok[-3:]) if self.fogyasztasok else 0
-            megtett = d - getattr(self, "uzema_ref_d", 0.0)
-            if not fpk and self.uzema_kor_eleje is not None and megtett > hossz * 0.3 and not jv.mInPits:
-                elhasznalt = self.uzema_kor_eleje - t.mFuel     # még nincs teljes kör: becslés a megtett távból
-                if elhasznalt > 0:
-                    fpk = elhasznalt / (megtett / hossz)
+            fpk = self._fogyasztas(t.mFuel, d, hossz, jv.mInPits)
             sajat = next((a for a in autok if a["me"]), {})
             if not sajat.get("team"):      # tartalék: a garázs csapatadatai (teamInfo.teamName)
                 try:
@@ -1105,11 +1100,23 @@ class Feldolgozo:
         elif eltelt > 6.0:
             self.legjobb_jelolt = None          # érvénytelen kör, vagy nem egyezik az idő: nem legjobb
 
+    def _fogyasztas(self, liter, tav, hossz, box):
+        # Boxban az új tankolás után is együtt mozog a liter- és távolságreferencia.
+        if box or self.uzema_kor_eleje is None or liter > self.uzema_kor_eleje:
+            self.uzema_kor_eleje, self.uzema_ref_d = liter, tav
+        if self.fogyasztasok:
+            utolso = self.fogyasztasok[-3:]
+            return sum(utolso) / len(utolso)
+        megtett = tav - self.uzema_ref_d
+        if not box and hossz > 0 and hossz * 0.3 < megtett <= hossz:
+            return max(0, self.uzema_kor_eleje - liter) * hossz / megtett
+        return 0
+
     def _kor_vege(self, jv, t, hossz):
         minta = self.kor_minta
         teljes = len(minta) > 50 and minta[0]["d"] < hossz * 0.05 and minta[-1]["d"] > hossz * 0.95
         korido = jv.mLastLapTime
-        if teljes and not self.box_volt:
+        if teljes and not self.box_volt and not jv.mInPits:
             # a kör saját, mért ideje (a játék hivatalos ideje ilyenkor még az előző köré lehet)
             korido = minta[-1].get("t") or korido
             if self.uzema_kor_eleje is not None:
