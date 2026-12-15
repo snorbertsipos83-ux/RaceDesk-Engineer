@@ -43,13 +43,41 @@ class RadioTeszt(unittest.TestCase):
         self.assertEqual(self.m._kiad.call_args.args[1], "blue")
 
     def test_sarga_masik_szektor(self):
-        with patch("mernok.time.time", side_effect=[100, 103]):
-            for _ in range(2):
+        # Daytona: 9 másodperc sárga a harmadikban, a pilóta még a másodikban van.
+        for t in (100,101,108):
+            with patch("mernok.time.time", return_value=t):
                 self.m._sarga(self.st, self.me, [11,11,1], 2, lambda i: i+1)
+        self.m._kiad.assert_called_once()
+        self.assertEqual(self.m._kiad.call_args.args[0].hu,"Sárga zászló a 3. szektorban!")
+        self.assertEqual(self.m._kiad.call_args.args[1],"flag")
+        self.assertEqual(self.m.sarga_szektorok,[3])
+        for t, sz in [(109,2),(111,2),(114,3)]:
+            with patch("mernok.time.time",return_value=t):
+                self.m._sarga(self.st,self.me,[11,11,11],sz,lambda i:i+1)
+        self.assertEqual(self.m.sarga_szektorok,[])
+        self.m._kiad.assert_called_once()
+
+    def test_sarga_belepes(self):
+        for t,sz in [(100,2),(101,2),(102,3),(103,3)]:
+            with patch("mernok.time.time",return_value=t):
+                self.m._sarga(self.st,self.me,[11,11,1],sz,lambda i:i+1)
+        self.assertEqual(self.m._kiad.call_count,2)
+        self.assertIn("te szektorodban",self.m._kiad.call_args.args[0].hu)
+
+    def test_sarga_szures(self):
+        for t,box,phase in [(100,True,5),(102,True,5),(103,False,6),(104,False,6),(105,False,5)]:
+            with patch("mernok.time.time",return_value=t):
+                self.m._sarga(self.st,dict(self.me,inPit=box),[11,11,1],2,lambda i:i+1,fazis=phase)
         self.m._kiad.assert_not_called()
-        with patch("mernok.time.time", return_value=104):
-            self.m._sarga(self.st, self.me, [11,11,1], 3, lambda i: i+1)
-        self.assertEqual(self.m._kiad.call_args.args[1], "flag")
+
+    def test_sarga_egyeni_jelzessel(self):
+        for t in (100,101,102):
+            with patch("mernok.time.time",return_value=t):
+                self.m._jatek_sarga_volt=True
+                self.m._sarga(self.st,self.me,[1,11,1],1,lambda i:i+1,jatek_mod=True)
+        self.m._kiad.assert_called_once()
+        self.assertEqual(self.m._kiad.call_args.args[0].hu,"Sárga zászló a 3. szektorban!")
+        self.assertEqual(self.m.sarga_szektorok,[1,3])
 
     def test_palyahatar(self):
         for raw, expected in [("No Further Action","nem kaptál büntetést"),

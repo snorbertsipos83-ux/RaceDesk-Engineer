@@ -353,6 +353,7 @@ class Mernok:
     def allapot(self):
         return {"radio": self.uzenetek[-25:], "lang": self.nyelv, "hasKey": bool(self.api_kulcs()), "hangGazda": getattr(self, "hang_gazda", ""),
                 "kb": len(self.kb), "llm": self.llm_allapot, "debrief": self.kiertekeles,
+                "yellowSectors": getattr(self, "sarga_szektorok", []),
                 "coach": getattr(self, "coach_eredmeny", None), "plan": getattr(self, "terv", None),
                 "palya": {k: v for k, v in self.palya_info.items() if k != "kulcs"} if self.palya_info else None}
 
@@ -404,6 +405,8 @@ class Mernok:
             self.mogotte_tav.clear()
             self._kek_aktiv = False
             self._forgalom_utan = 0
+            self._sarga_all, self.sarga_szektorok, self._sarga_autok = {}, [], {}
+            self._jatek_sarga_volt = False
             self._edzes, self._ve_fogy, self._ve_tort = [], [], []
             self._terv_ido, self.terv, self.coach_eredmeny = 0, None, None
             self.elozo = self.fuggo_kor = self.strat = None
@@ -454,7 +457,7 @@ class Mernok:
             self._zaszlo_naplo(extra, fazis, sz_flag)
             jatek_mod = self._jatek_sarga(st, me_car, extra, sz_flag)
             helyi = self._lassu_elottem(st, me_car, sz_flag, fazis, jatek_mod)
-            self._sarga(st, me_car, sz_flag, extra.get("mySector") or 0, szektor_nev, helyi, jatek_mod)
+            self._sarga(st, me_car, sz_flag, extra.get("mySector") or 0, szektor_nev, helyi, jatek_mod, fazis)
             # --- a játék saját üzenetei (büntetés, szembeforgalom, boxutca…) ---
             for t in extra.get("gameMsgs") or []:
                 self._jatek_uzenet(t)
@@ -668,7 +671,7 @@ class Mernok:
                 sz = extra.get("mySector")
                 self.mond(self.T("game_yellow", s=sz) if sz in (1, 2, 3) else self.T("game_yellow_0"), "flag")
             self._jatek_sarga_ota = most
-        elif not sarga and elozo and not boxban and most - getattr(self, "_jatek_sarga_ota", 0) >= 1.0:
+        elif not sarga and elozo and not boxban and extra.get("phase") in (None, 5) and most - getattr(self, "_jatek_sarga_ota", 0) >= 1.0:
             self.mond(self.T("yellow_passed"), "flag", "sargaelhagy", 5)
         return bool(self.beall.get("jatek_sarga_jelzes"))
 
@@ -699,53 +702,49 @@ class Mernok:
             except Exception:
                 pass
 
-    def _sarga(self, st, me_car, sz_flag, sajat, szektor_nev, helyi=None, jatek_mod=False):
-        """Sárga zászló úgy, ahogy a játék mondja: amikor a te szektorodban sárga van (felgyullad, amíg ott vagy, vagy
-        sárga szektorba érsz) – a boxban / garázsban nem. Az 1 mp-nél rövidebb villogást kiszűri, szektoronként
-        legfeljebb félpercenként szól; a „tiszta” csak bemondott sárga után jön, ha a szektorodban kialszik."""
+    def _sarga(self, st, me_car, sz_flag, sajat, szektor_nev, helyi=None, jatek_mod=False, fazis=5):
+        """A szektorjelzés mindenkinek szól. A saját autó sárgája külön, elsőbbségi üzenet."""
+        if fazis not in (None, 5):
+            self._sarga_all = {}
+            self.sarga_szektorok = []
+            return
         most = time.time()
-        S = getattr(self, "_sarga_all", None)
-        if S is None:
-            S = self._sarga_all = {i: {"ota": None, "mondva": False, "utolso": 0.0, "tiszta_ota": None} for i in range(3)}
-        boxban = bool(me_car.get("inPit"))       # (megpördülve, állva is szól – a játék is)
-        L = st.get("trackLen") or 0
-        hatar = st.get("sectors") or []                 # [1. szektor vége, 2. szektor vége] méterben
-        d = me_car.get("lapDist") or 0
-        kov = {1: 2, 2: 3, 3: 1}.get(sajat, 0)
-        vege = {1: hatar[0] if len(hatar) > 0 else None, 2: hatar[1] if len(hatar) > 1 else None, 3: L or None}.get(sajat)
-        kozel_kov = vege is not None and 0 <= (vege - d) % (L or 1) < 400
-        for i in range(3):
-            sz, a = szektor_nev(i), S[i]
-            sarga = sz_flag[i] == 1
-            if sarga:
-                a["tiszta_ota"] = None
-                a["ota"] = a["ota"] or most
-                ram_tartozik = sz == sajat
-                if helyi and sz in helyi:
-                    # ebben a szektorban a baleset helye ismert: azt a mérnök pontosan, méterre mondja (_lassu_elottem)
-                    a["mondva"] = a["mondva"] or most - a["ota"] >= 2.0
-                    a["helyi"] = True
-                    continue
-                if not a["mondva"] and most - a["ota"] >= 1.0 and ram_tartozik and not boxban and most - a["utolso"] > 30:
-                    # (5.1–5.3 a rossz szektor-sorrend miatt hamis sárgákat mondott, ezért elhallgattattuk; a helyes
-                    # sorrenddel a játékkal együtt szól. A szektor_sarga_hang = false beállítással kikapcsolható.)
-                    if jatek_mod or not self.beall.get("szektor_sarga_hang", True):
-                        # a játék maga mondja meg, mikor vagy sárga alatt (_jatek_sarga): itt csak naplózunk
-                        self.mond(self.T("sector_yellow", s=sz), "log")
-                        a["mondva"], a["utolso"], a["helyi"] = True, most, True
-                        continue
-                    self.mond(self.T("sector_yellow_here", s=sz), "flag")
-                    a["mondva"], a["utolso"] = True, most
-            else:
-                if a["ota"] and not a["mondva"] and most - a["ota"] >= 2.0:
-                    self.mond(self.T("sector_yellow", s=sz), "log")      # rád nem tartozott: csak a naplóba
-                a["ota"] = None
-                if a["mondva"]:
-                    a["tiszta_ota"] = a["tiszta_ota"] or most
-                    if most - a["tiszta_ota"] >= 3.0:
-                        if not a.get("helyi") and sz == sajat:   # csak ha még abban a szektorban vagy (különben elhagytad)
-                            self.mond(self.T("sector_clear", s=sz), "log" if boxban else "flag")
-                        a["mondva"], a["tiszta_ota"], a["helyi"] = False, None, False
+        allapot = self.__dict__.setdefault("_sarga_all", {})
+        aktiv = {szektor_nev(i) for i, jel in enumerate(sz_flag[:3]) if jel == 1}
+        self.sarga_szektorok = sorted(aktiv)
+        box = bool(me_car.get("inPit"))
+        hang = self.beall.get("szektor_sarga_hang", True) and not box
+        for sz in sorted(aktiv, key=lambda x: (x != sajat, x)):
+            a = allapot.setdefault(sz, {"ota": most})
+            a.pop("tiszta", None)
+            if box:
+                a["box"] = True
+                continue
+            if a.pop("box", False):
+                a.clear()
+                a["ota"] = most
+            if sz == sajat and (getattr(self, "_jatek_sarga_volt", False) or (helyi and sz in helyi)):
+                a["helyi"] = a["jelzett"] = True
+                continue
+            if not hang or most - a["ota"] < 0.5:
+                continue
+            if sz == sajat and not jatek_mod and not a.get("helyi"):
+                self.mond(self.T("sector_yellow_here", s=sz), "flag")
+                a["helyi"] = a["jelzett"] = a["sajat"] = True
+            elif not a.get("jelzett"):
+                self.mond(self.T("sector_yellow", s=sz), "flag")
+                a["jelzett"] = True
+        for sz in list(allapot):
+            if sz in aktiv:
+                continue
+            a = allapot[sz]
+            if not a.get("jelzett"):
+                del allapot[sz]
+                continue
+            if most - a.setdefault("tiszta", most) >= 2:
+                if hang and a.get("sajat") and sz == sajat and not jatek_mod:
+                    self.mond(self.T("sector_clear", s=sz), "flag")
+                del allapot[sz]
 
     def _kanyar_nal(self, d, L):
         """A pálya-tudásból: melyik kanyarnál van a d pont (±250 m) → (hu, en) toldalék, pl. „, a Toe kanyarnál”."""
@@ -799,7 +798,7 @@ class Mernok:
             else:
                 lassu_ota.pop(c["id"], None)
         self._autopoz, self._lassu_ota = uj, lassu_ota
-        if len(lassuk) > 5 or fazis not in (None, 5, 6):  # rajt előtt / garázsban / leintés után mindenki lassú: nem baleset
+        if len(lassuk) > 5 or fazis not in (None, 5) or me_car.get("inPit"):  # rajt előtt / garázsban / leintés után mindenki lassú: nem baleset
             return set()
         rend = self._zaszlo_sorrend()
         sz_nev = (lambda i: {0: 3, 1: 1, 2: 2}[i]) if rend == "rf2" else (lambda i: i + 1)
@@ -811,8 +810,6 @@ class Mernok:
             elotte = (c["lapDist"] - me_car["lapDist"]) % L
             csz = self._szektor_tav(st, c["lapDist"])
             sargaban = csz in sarga_szektorok
-            if sargaban:
-                helyi.add(csz)
             if sajat_seb <= 15 or not (40 < elotte < ELOTTE_MAX_M):
                 continue
             # régóta (90 mp-e) ugyanott álló autó (kiesett, kilépett, a pálya szélén parkol): körönként nem mondjuk újra,
@@ -827,6 +824,7 @@ class Mernok:
             if sargaban and jatek_mod:
                 continue                                 # a sárgát a játék jelzése indítja (_jatek_sarga), a helyével együtt
             if sargaban:
+                helyi.add(csz)
                 if c["id"] not in aktiv:
                     mi = Ketnyelvu("álló" if seb < 1.5 else "lassú", "álló" if seb < 1.5 else "lassú", "Stopped" if seb < 1.5 else "Slow")
                     self.mond(self.T("yellow_car", m=m, mi=mi, hol=hol_k), "flag", f"sargaauto{c['id']}", 40)

@@ -27,6 +27,7 @@ html{background:var(--bg)} body{width:1920px;height:1080px;background:var(--bg);
 #hdr .val{font-size:24px;font-weight:700;line-height:1.1;white-space:nowrap}
 #hdr .brand{font-size:26px;font-weight:800;letter-spacing:4px;color:var(--me);min-width:190px}
 #flag{min-width:140px;text-align:center}
+#hdr #sectorAlert{background:#ffda35;color:#181600;border-radius:3px;padding:1px 5px;font-weight:800;font-size:12px;letter-spacing:.3px;white-space:nowrap}
 #hdr .grow{flex:1}
 #tabs{display:flex;gap:6px;align-items:stretch}
 #tabs div{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:0 9px;display:flex;align-items:center;font-size:14px;font-weight:700;letter-spacing:.5px;color:var(--dim);cursor:pointer}
@@ -288,7 +289,7 @@ body.portrait #help{display:none}
     <div class="blk"><span class="lbl">Levegő / Pálya</span><span class="val" id="hTemp">–</span></div>
     <div class="blk" id="hrBlk" style="display:none"><span class="lbl">Pulzus</span><span class="val" id="hHr" style="color:#ff5a6e">–</span></div>
     <div class="blk" id="hVol" title="Hang ki/be (M)" style="display:none"><span class="lbl">Hang</span><span class="val" id="hVolV">🔊</span></div>
-    <div class="blk" id="flag"><span class="lbl" style="color:#06140a">Zászló</span><span class="val" id="hFlag" style="color:#06140a">–</span></div>
+    <div class="blk" id="flag"><span class="lbl" style="color:#06140a">Zászló</span><span id="sectorAlert" hidden></span><span class="val" id="hFlag" style="color:#06140a">–</span></div>
     <div class="grow"></div>
     <div id="tabs"><div data-p="0"><span>1</span>VERSENY</div><div data-p="1"><span>2</span>TELEMETRIA</div><div data-p="2"><span>3</span>AUTÓ</div><div data-p="3"><span>4</span>IDŐJÁRÁS</div><div data-p="4"><span>5</span>GARÁZS</div><div data-p="5"><span>6</span>MÉRNÖK</div><div data-p="6" id="tabArch" style="display:none"><span>7</span>ARCHÍVUM</div></div>
     <div class="blk"><span class="conn" id="hConn"><span class="dot"></span>DEMÓ</span><span class="val" id="hClock" style="font-size:20px">–</span></div>
@@ -589,6 +590,10 @@ function drawHdr(st){
   const s=st.session;
   $('hSess').textContent=s.name; $('hTime').textContent=fmtClock(s.timeLeft);
   $('hTrack').textContent=s.track; $('hTemp').textContent=Math.round(s.air)+'° / '+Math.round(s.trackTemp)+'°';
+  const sectors=st.engineer?.yellowSectors||[], alert=$('sectorAlert');
+  alert.hidden=!sectors.length||['FCY','SC','RED','CHK'].includes(s.flag);
+  alert.previousElementSibling.hidden=!alert.hidden;
+  alert.textContent=alert.hidden?'':(curLang==='en'?'YELLOW ':'SÁRGA ')+sectors.map(n=>'S'+n).join(' ');
   const f=flagName(s.flag); $('hFlag').textContent=f[0]; $('flag').style.background=f[1];
   $('hClock').textContent=new Date().toTimeString().slice(0,8);
   const hr=st.hr; $('hrBlk').style.display=hr&&hr.bpm?'':'none'; if(hr&&hr.bpm) $('hHr').textContent='♥ '+hr.bpm;
@@ -1948,7 +1953,7 @@ const TR_CACHE=new Map();
 function trS(t){ if(curLang!=='en'||t==null) return t; t=String(t); if(!/[\p{L}]/u.test(t)) return t;
   let r=TR_CACHE.get(t); if(r!==undefined) return r; r=t; for(const [re,e] of TR_LIST){ re.lastIndex=0; if(re.test(r)){ re.lastIndex=0; r=r.replace(re,e); } }
   if(TR_CACHE.size>5000) TR_CACHE.clear(); TR_CACHE.set(t,r); return r; }
-const TR_SKIP='#planView,#planBtn,#radioLog,#debrief,#radioTxt,script,style';
+const TR_SKIP='#sectorAlert,#planView,#planBtn,#radioLog,#debrief,#radioTxt,script,style';
 const TR_ORIG=new WeakMap();   // szövegcsomópont → {hu, en}
 function trNode(t){ if(!t.parentElement||t.parentElement.closest(TR_SKIP)) return;
   const v=t.nodeValue, m=TR_ORIG.get(t);
