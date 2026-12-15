@@ -42,7 +42,7 @@ from muhold import Muhold
 from jatekok import JATEKOK, JatekValaszto
 from frissites import Frissito
 
-VERZIO = "1.0.3"
+VERZIO = "1.0.4"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -1472,6 +1472,10 @@ class Kezelo(BaseHTTPRequestHandler):
             except Exception as e:
                 ki = dict(FRISSITO.adatok(), hiba=f"Nem sikerült ellenőrizni: {e}"[:200])
             return self._kuld(200, "application/json", json.dumps(ki).encode())
+        if ut == "/leallit" and self._helyi():
+            # egy újabb (frissített) példány kéri, hogy ez a régi adja át a helyét
+            threading.Thread(target=lambda: (time.sleep(0.3), os._exit(0)), daemon=True).start()
+            return self._kuld(200, "application/json", b'{"ok":true}')
         if ut == "/frissites/indit" and FRISSITO is not None and self._helyi():
             # a megváltozott fájlok letöltése (háttérben), utána a program újraindul az új változattal
             threading.Thread(target=FRISSITO.frissit, daemon=True).start()
@@ -1797,10 +1801,27 @@ class CsendesSzerver(ThreadingHTTPServer):
 
 
 def mar_fut(port):
-    """Fut-e már egy RaceDesk Engineer ezen a gépen ezen a porton."""
+    """Fut-e már egy RaceDesk Engineer ezen a gépen ezen a porton: None, ha nem; különben a verziója ("" ha régi)."""
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/helyi", timeout=1.5) as r:
-            return "helyi" in json.loads(r.read().decode("utf-8", "replace"))
+            j = json.loads(r.read().decode("utf-8", "replace"))
+            return str(j.get("verzio") or "") if "helyi" in j else None
+    except Exception:
+        return None
+
+
+def verzio_szam(v):
+    try:
+        return tuple(int(x) for x in str(v).split("."))
+    except ValueError:
+        return (0,)
+
+
+def regit_leallit(port):
+    try:
+        urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/leallit", data=b"{}",
+                                                      headers={"Content-Type": "application/json"}), timeout=2).read()
+        return True
     except Exception:
         return False
 
@@ -1818,7 +1839,16 @@ def szerver_inditas(port, args, beall):
             if time.time() < hatarido:
                 time.sleep(0.5)
                 continue
-            if mar_fut(port):
+            fut = mar_fut(port)
+            if fut is not None and (os.environ.get("RACEDESK_FRISSITVE") or verzio_szam(fut) < verzio_szam(VERZIO)) \
+                    and not getattr(szerver_inditas, "leallitva", False):
+                # egy régebbi példány fut (pl. frissítés előtt indított): átadja a helyét ennek az újnak
+                szerver_inditas.leallitva = True
+                print(f"  Fut egy régebbi példány ({fut or 'ismeretlen verzió'}) – leállítom, és ez veszi át.")
+                regit_leallit(port)
+                hatarido = time.time() + 15
+                continue
+            if fut is not None:
                 print(f"  A RaceDesk Engineer már fut ezen a gépen – a meglévő ablakot nyitom meg.")
                 if not args.nincs_ablak and beall.get("webapp_ablak", True):
                     webapp_ablak(port)
