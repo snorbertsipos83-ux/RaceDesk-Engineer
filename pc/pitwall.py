@@ -42,7 +42,7 @@ from muhold import Muhold
 from jatekok import JATEKOK, JatekValaszto
 from frissites import Frissito
 
-VERZIO = "1.0.4"
+VERZIO = "1.0.5"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -1180,6 +1180,18 @@ def garazs_valtozas(fd, garazs):
 def rest_szal(fd):
     szamlalo = 0
     while True:
+        if szamlalo % 5 != 0 and fd.garazs_rest:
+            # a garázsban állított érték azonnal látsszon: a beállítás-áttekintést másodpercenként frissítjük
+            # (a többi, nagyobb garázs-végpontot csak 5 másodpercenként)
+            try:
+                v = rest_json("/rest/garage/UIScreen/CarSetupOverview", 1.5)
+                if v not in (None, {}, []):
+                    uj = dict(fd.garazs_rest)
+                    uj["/rest/garage/UIScreen/CarSetupOverview"] = v
+                    fd.garazs_rest = uj
+                    garazs_valtozas(fd, uj)
+            except Exception:
+                pass
         if szamlalo % 5 == 0:
             try:
                 fd.idojaras_rest = rest_json("/rest/sessions/weather")

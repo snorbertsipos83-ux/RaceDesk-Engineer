@@ -57,6 +57,9 @@ th.l,td.l{text-align:left} th.c,td.c{text-align:center}
 #msgRow{display:flex;gap:8px;padding-top:10px;border-top:1px solid #1c242d;margin-top:6px}
 #msgIn{flex:1;background:#0d1217;color:var(--txt);border:1px solid #2a333d;border-radius:8px;padding:10px 12px;font:inherit;font-size:18px}
 .ptt.rec{background:#c0172b!important;color:#fff!important;box-shadow:0 0 0 4px rgba(255,77,77,.35)}
+.gvalt{color:#3ee08f;animation:gvillog 1.2s ease-in-out 3}.gregi{color:var(--dim);font-weight:400;margin-left:4px}
+@keyframes gvillog{50%{background:rgba(62,224,143,.25)}}
+#garBody{padding-bottom:110px}
 #pttFab{position:fixed;right:22px;bottom:22px;z-index:60;width:74px;height:74px;border-radius:50%;font-size:32px;background:#16202a;border:2px solid var(--me);color:#fff;display:none;touch-action:none;user-select:none;-webkit-user-select:none}
 #pttInfo{position:fixed;right:110px;bottom:34px;z-index:60;max-width:560px;background:rgba(10,14,18,.95);border:1px solid #2a333d;border-radius:10px;padding:10px 14px;font-size:18px;display:none}
 .rmsg.game{color:var(--orange)} .rmsg.game .t::after{content:' JÁTÉK';color:var(--orange);font-weight:700;font-size:11px} .rmsg.log{color:var(--dim);font-size:16px}
@@ -1337,9 +1340,21 @@ const SETUP_GRP=[
  ['Differenciálmű',[['VM_DIFF_PRELOAD','Előfeszítés'],['VM_DIFF_POWER','Gyorsítás (power)'],['VM_DIFF_COAST','Lassítás (coast)'],['VM_FRONT_DIFF_PRELOAD','Első diff. előfeszítés']]],
  ['Üzemanyag, hűtés, kormány',[['VM_FUEL_LEVEL','Tankolás (arány)'],['VM_FUEL_CAPACITY','Tankméret'],['VM_VIRTUAL_ENERGY','Virtuális energia'],['VM_NUM_PITSTOPS','Tervezett kiállások'],['VM_WATER_RADIATOR','Vízhűtő nyílás'],['VM_OIL_RADIATOR','Olajhűtő nyílás'],['VM_STEER_LOCK','Kormány-elfordulás'],['VM_RATIO_SET','Áttétel-készlet']]]];
 const SETUP_KEREK=[['PRESSURE','Guminyomás (hideg)'],['COMPOUND','Keverék'],['CAMBER','Dőlésszög'],['RIDEHEIGHT','Hasmagasság'],['SPRING','Rugó'],['TENDERSPRING','Segédrugó'],['PACKERS','Ütközőbetét'],['SLOWBUMP','Lassú nyomó'],['SLOWREBOUND','Lassú húzó'],['FASTBUMP','Gyors nyomó'],['FASTREBOUND','Gyors húzó'],['BRAKEDISC','Féktárcsa'],['BRAKEPAD','Fékbetét']];
+// ---- a garázsban állított értékek kiemelése: ami az utolsó percben változott, zölden villog, mellette a régi érték
+const GAR={elozo:null, valt:{}, utolso:null};
+function setupNev(k){ for(const [,l] of SETUP_GRP){ const x=l.find(e=>e[0]===k); if(x) return x[1]; }
+  const m=k.match(/^WM_(.+)-W_(FL|FR|RL|RR)$/); if(m){ const n=(SETUP_KEREK.find(e=>e[0]===m[1])||[0,m[1]])[1];
+    return n+' ('+({FL:'bal első',FR:'jobb első',RL:'bal hátsó',RR:'jobb hátsó'})[m[2]]+')'; }
+  return k.replace(/^VM_/,'').replace(/_/g,' ').toLowerCase(); }
+function setupKovet(gv){ const most={}; Object.keys(gv).forEach(k=>{ const v=sv(gv,k); if(v!=null) most[k]=v; });
+  if(GAR.elozo){ const t=Date.now(); Object.keys(most).forEach(k=>{ if(GAR.elozo[k]!==undefined && GAR.elozo[k]!==most[k]){
+      GAR.valt[k]={t, regi:(GAR.valt[k]&&t-GAR.valt[k].t<60000)?GAR.valt[k].regi:GAR.elozo[k]}; GAR.utolso={k, regi:GAR.valt[k].regi, uj:most[k], t}; } }); }
+  GAR.elozo=most; }
+function setupVal(k,v){ const c=GAR.valt[k]; if(!c||Date.now()-c.t>60000) return v;
+  return `<span class="gvalt" title="${curLang==='en'?'was':'korábban'}: ${c.regi}">${v}</span><small class="gregi"> ← ${c.regi}</small>`; }
 function setupHtml(gv){
   const used=new Set(); const out=[];
-  for(const [cim,lista] of SETUP_GRP){ const sorok=lista.map(([k,n])=>{ used.add(k); const v=sv(gv,k); return v==null?'':`<div class="r"><span>${n}</span><b>${v}</b></div>`; }).join('');
+  for(const [cim,lista] of SETUP_GRP){ const sorok=lista.map(([k,n])=>{ used.add(k); const v=sv(gv,k); return v==null?'':`<div class="r"><span>${n}</span><b>${setupVal(k,v)}</b></div>`; }).join('');
     if(sorok) out.push(`<div class="grp"><div class="h">${cim}</div>${sorok}</div>`); }
   // fokozatok: ha mind fix, egy sorban
   const g=Object.keys(gv).filter(k=>/^VM_GEAR_(\d|FINAL|REVERSE)/.test(k)); g.forEach(k=>used.add(k));
@@ -1347,7 +1362,7 @@ function setupHtml(gv){
   if(gvals.length) out.push(`<div class="grp"><div class="h">Váltó</div><div class="r"><span>Áttételek</span><b>${gvals.every(v=>/^fixed$/i.test(v))?'fix (nem állítható)':gvals.join(' / ')}</b></div></div>`);
   // kerekenkénti táblázat
   const W=['FL','FR','RL','RR']; const rows=SETUP_KEREK.map(([k,n])=>{ const vs=W.map(w=>{ const kk=`WM_${k}-W_${w}`; used.add(kk); return sv(gv,kk); });
-      return vs.every(v=>v==null)?'':`<tr><td class="l small">${n}</td>${vs.map(v=>`<td>${v??'–'}</td>`).join('')}</tr>`; }).join('');
+      return vs.every(v=>v==null)?'':`<tr><td class="l small">${n}</td>${vs.map((v,i)=>`<td>${v==null?'–':setupVal(`WM_${k}-W_${W[i]}`,v)}</td>`).join('')}</tr>`; }).join('');
   Object.keys(gv).filter(k=>/^WM_/.test(k)).forEach(k=>used.add(k));
   if(rows) out.push(`<table><thead><tr><th class="l">KERÉK</th><th>BAL ELSŐ</th><th>JOBB ELSŐ</th><th>BAL HÁTSÓ</th><th>JOBB HÁTSÓ</th></tr></thead><tbody>${rows}</tbody></table>`);
   // ami kimaradt, de állítható
@@ -1408,9 +1423,10 @@ function drawGarage(st){
       row('Guminyomás',(x,ty)=>f(ty.press,0,' kPa')) + row('Gumiváz',(x,ty)=>ty.carcass!=null?f(ty.carcass,0,' °C'):'–');
   }
   const gv=setupVals(st.garageRest);
-  if(gv){ const sm=st.garageRest&&st.garageRest['/rest/garage/summary'], kor=st.garageAge;
+  if(gv){ setupKovet(gv); const sm=st.garageRest&&st.garageRest['/rest/garage/summary'], kor=st.garageAge;
     const korSz=kor==null?'':(kor<90?(curLang==='en'?'updated just now':'frissült most'):(curLang==='en'?`unchanged for ${Math.round(kor/60)} min`:`${Math.round(kor/60)} perce változatlan`));
-    $('garSrc').textContent=[(sm&&sm.activeSetup)?((curLang==='en'?'setup: ':'setup: ')+sm.activeSetup):'', (sm&&sm.unsavedChanges)?(curLang==='en'?'unsaved changes':'nem mentett módosítás'):'', korSz].filter(Boolean).join(' · ');
+    const u=GAR.utolso, uSz=u&&Date.now()-u.t<5*60000?((curLang==='en'?'last change: ':'utoljára állítva: ')+setupNev(u.k)+' '+u.regi+' → '+u.uj):'';
+    $('garSrc').textContent=[uSz||korSz, (sm&&sm.unsavedChanges)?(curLang==='en'?'unsaved changes':'nem mentett módosítás'):'', (sm&&sm.activeSetup)?('setup: '+sm.activeSetup):''].filter(Boolean).join(' · ');
     $('garSrc').title=curLang==='en'?'LMU publishes the garage as a snapshot: a change made in the garage may only show up after you leave the garage or reload the setup.':'Az LMU a garázsadatokat pillanatképként adja ki: a garázsban végzett módosítás lehet, hogy csak kihajtás vagy a setup újratöltése után jelenik meg itt.'; $('garBody').innerHTML=setupHtml(gv)||'<div class="empty">Nincs állítható érték.</div>'; return; }
   const g=pickGarage(st.garageRest);
   $('garSrc').textContent = g? ('forrás: '+g.src+(g.files?' · (csak setupfájl-lista érkezett)':'')) : '';
@@ -1965,6 +1981,7 @@ function connect(){
       if(d.ver){ if(!window.ELSO_VER) window.ELSO_VER=d.ver; else if(d.ver!==window.ELSO_VER){ window.ELSO_VER=d.ver; location.reload(); return; } }
       if(d.cars){ for(const k of ['track','trackPartial','lapTrace','bestTrace','weatherHist','garageRest','garageAge','weatherRest','damageRest','sat','carImg']){ if(d[k]===undefined && live && live[k]!==undefined) d[k]=live[k]; } }
       live=d; lastLive=Date.now();
+      if(window.HELYI && PTT.mod && d.engineer && d.engineer.kormany){ $('pttFab').style.display = d.engineer.kormany.gomb ? 'none' : 'block'; }
       // a rádiót rögtön az üzenet megérkezésekor dolgozzuk fel: a háttérben lévő ablakban a böngésző az időzítőket lelassítja,
       // az érkező üzeneteket viszont nem – így a mérnök akkor is időben szól, ha a játék van előtérben
       if(d.engineer) try{ radioCheck(d); }catch(_){} }catch(_){} };
