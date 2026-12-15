@@ -69,6 +69,7 @@ th.l,td.l{text-align:left} th.c,td.c{text-align:center}
 #teleBar button{min-width:30px;padding:2px 8px}
 #teleMentRow button{background:#141a21;color:var(--txt);border:1px solid #2a333d;border-radius:6px;padding:4px 10px;font:inherit;font-size:13px;cursor:pointer}#teleMentRow button:hover{border-color:var(--me)}
 #bLmuExp{color:var(--green)!important;border-color:var(--green)!important}
+#teleMentInfo:not(:empty){position:absolute;top:100%;right:0;width:max-content;max-width:min(650px,75vw);overflow-wrap:anywhere;white-space:normal;background:var(--panel2);padding:6px 10px;border-radius:5px;user-select:text}
 #teleBar label{display:inline-flex;gap:5px;align-items:center;color:#8592a0;font-size:12px}
 #teleC{touch-action:none;cursor:crosshair}
 #tower{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
@@ -847,9 +848,20 @@ function archOldal(){ if(ARCH.betoltve) return; ARCH.betoltve=true; archSzurok()
 
 // ---------- Telemetria fül: bármelyik kör, bármelyik referencia, nagyítás, kurzor ----------
 const TV={lap:'live', ref:'best', v0:0, v1:0, hoverD:null, cache:{}, pending:{}, list:null, listT:0, kulcs:null, dltCache:null};
-function teleKer(n){ if(TV.cache[n]||TV.pending[n]||location.protocol==='file:') return; TV.pending[n]=1;
+function teleKer(n){
+  if(n==='best' && !TV.list?.legjobb) return;
+  if(TV.cache[n]||TV.pending[n]||location.protocol==='file:') return;
+  const pending=TV.pending, cache=TV.cache, best=TV.list?.legjobb?.ido;
+  pending[n]=true;
   const a=String(n).match(/^arch:(\d+):(\d+)$/);
-  fetch(a?`/archiv/nyom?id=${a[1]}&kor=${a[2]}`:'/tele/kor?n='+encodeURIComponent(n)).then(r=>r.ok?r.json():null).then(j=>{ if(j&&j.minta) TV.cache[n]=j.minta; if(j&&j.palya) (TV.palyaOf=TV.palyaOf||{})[n]=j.palya; }).catch(()=>{}).finally(()=>{ delete TV.pending[n]; }); }
+  fetch(a?`/archiv/nyom?id=${a[1]}&kor=${a[2]}`:'/tele/kor?n='+encodeURIComponent(n)).then(r=>r.ok?r.json():null).then(j=>{
+    if(cache!==TV.cache || (n==='best' && best!==TV.list?.legjobb?.ido)) return;
+    if(j&&j.minta) cache[n]=j.minta;
+    if(j&&j.palya) (TV.palyaOf=TV.palyaOf||{})[n]=j.palya;
+  }).catch(()=>{}).finally(()=>{
+    if(cache[n]) delete pending[n];
+    else setTimeout(()=>{ delete pending[n]; },4000);
+  }); }
 // archív kör pályarajza (ha az archív kör más pályán ment, mint ahol most vagy, vagy a mostani pályának még nincs rajza)
 function archPalyaRajz(n){ const a=String(n).match(/^arch:(\d+):(\d+)$/); if(!a) return null; TV.arPalya=TV.arPalya||{};
   if(TV.arPalya[n]!==undefined) return TV.arPalya[n];
@@ -857,11 +869,15 @@ function archPalyaRajz(n){ const a=String(n).match(/^arch:(\d+):(\d+)$/); if(!a)
   return null; }
 function fmtKorido(t){ if(!(t>0)) return '–'; const m=Math.floor(t/60); return m+':'+(t-m*60).toFixed(3).padStart(6,'0'); }
 function teleLista(st){
-  const kulcs=(st.track&&st.track.length)+'|'+(st.me&&st.me.carName)+'|'+Math.round(st.trackLen||0);
+  const kulcs=(st.session?.track||'')+'|'+(st.me&&st.me.carName)+'|'+Math.round(st.trackLen||0);
   if(kulcs!==TV.kulcs){ const elso=TV.kulcs===null; TV.kulcs=kulcs; TV.list=null; TV.lap='live'; TV.v0=0; TV.v1=0;
-    if(!elso){ TV.cache={}; TV.ref='best'; TV.archRef=[]; TV.archT=0; } }   // pálya- / autóváltáskor tiszta lap (az első betöltéskor nem)
+    if(!elso){ TV.cache={}; TV.pending={}; TV.ref='best'; TV.archRef=[]; TV.archT=0; } }
   if(location.protocol==='file:' || performance.now()-TV.listT<4000) return; TV.listT=performance.now();
-  fetch('/tele/korok').then(r=>r.json()).then(j=>{ TV.list=j; teleSelek(); delete TV.cache.best; }).catch(()=>{});
+  fetch('/tele/korok').then(r=>r.json()).then(j=>{
+    if(kulcs!==TV.kulcs) return;
+    if(j.legjobb?.ido!==TV.list?.legjobb?.ido) delete TV.cache.best;
+    TV.list=j; teleSelek();
+  }).catch(()=>{});
   // korábbi alkalmak legjobb körei ugyanezen a pályán, ugyanezzel az autóval (az archívumból)
   if(window.HELYI&&st.session&&st.me&&performance.now()-(TV.archT||0)>60000){ TV.archT=performance.now();
     fetch('/archiv/lista?palya='+encodeURIComponent(st.session.track||'')+'&auto='+encodeURIComponent(st.me.carName||'')).then(r=>r.json()).then(j=>{
@@ -1776,9 +1792,13 @@ document.addEventListener('DOMContentLoaded',()=>{
   fetch('/helyi').then(r=>r.json()).then(j=>{ if(j&&j.helyi){ udvozles(j); frissitesFigyel(); csakPC.forEach(id=>$(id).style.display=''); window.HELYI=true; if(j.jatek) $('jatekSel').value=j.jatek; $('gt7Ip').value=j.gt7_ip||''; jatekIp(); hangGazdaLeszek(); hangLista();
     $('tabArch').style.display=''; NP=7; if(PTT.mod) $('pttFab').style.display='block'; hangKijelzo(); } }).catch(()=>{});
   $('bTeleMent').onclick=()=>{ $('teleMentInfo').textContent='…'; post('/telemetria/ment',{}).then(r=>r&&r.json?r.json():r).then(j=>{
-    $('teleMentInfo').textContent = j&&j.ok ? (curLang==='en'?'Saved: ':'Elmentve: ')+'RaceDesk_adatok/telemetria/'+j.fajl : (curLang==='en'?'No best lap yet':'Még nincs legjobb kör'); }).catch(()=>{ $('teleMentInfo').textContent=curLang==='en'?'Save failed':'A mentés nem sikerült'; }); };
+    const info=$('teleMentInfo');
+    const path=j?.ok ? j.mappa+(j.mappa.includes('\\')?'\\':'/')+j.fajl : '';
+    info.textContent = path ? (curLang==='en'?'Saved: ':'Elmentve: ')+path : (curLang==='en'?'No best lap yet':'Még nincs legjobb kör');
+    info.title=path;
+  }).catch(()=>{ $('teleMentInfo').textContent=curLang==='en'?'Save failed':'A mentés nem sikerült'; }); };
   // LMU saját telemetriafájljának (.duckdb, menetenként egy) exportálása: .zip a Letöltések\RaceDesk telemetria mappába
-  const LX={menetek:[]};
+  const LX={menetek:[],csomagol:null};
   const lxMB=b=>b<1048576?Math.max(1,Math.round(b/1024))+' KB':(b/1048576).toLocaleString(curLang==='en'?'en-GB':'hu-HU',{maximumFractionDigits:1})+' MB';
   const lxEsc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   function lxRajz(){ const en=curLang==='en', q=$('lmuExpSzuro').value.trim().toLowerCase();
@@ -1786,7 +1806,11 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(!sor.length){ $('lmuExpLista').innerHTML=`<p class="small">${LX.menetek.length?(en?'No session matches the filter.':'Nincs a szűrésnek megfelelő menet.'):(en?'No recorded sessions yet.':'Még nincs felvett menet.')}</p>`; return; }
     $('lmuExpLista').innerHTML=`<table><tr><th>${en?'Date':'Időpont'}</th><th>${en?'Track':'Pálya'}</th><th>${en?'Session':'Menet'}</th><th>${en?'Size':'Méret'}</th><th></th></tr>`+
       sor.map(m=>`<tr><td>${m.ido}</td><td class="pal">${lxEsc(m.palya)}</td><td>${en?m.tipus_en:m.tipus}</td><td>${lxMB(m.meret)}</td><td>${m.fut?`<button disabled title="${en?'This session is still running':'Ez a menet még tart'}">${en?'running…':'még tart'}</button>`:`<button data-nev="${lxEsc(m.nev)}">${en?'Export':'Exportálás'}</button>`}</td></tr>`).join('')+'</table>';
-    $('lmuExpLista').querySelectorAll('button[data-nev]').forEach(b=>b.onclick=()=>lxExport(b)); }
+    $('lmuExpLista').querySelectorAll('button[data-nev]').forEach(b=>{
+      b.disabled=!!LX.csomagol;
+      if(b.dataset.nev===LX.csomagol) b.textContent=en?'Packing…':'Csomagolás…';
+      b.onclick=()=>lxExport(b);
+    }); }
   function lxBetolt(){ const en=curLang==='en'; $('lmuExpInfo').textContent='…'; $('lmuExpLista').innerHTML='';
     fetch('/lmutele/lista').then(r=>r.json()).then(j=>{
       if(!j||!j.ok){ $('lmuExpInfo').innerHTML=`<span style="color:var(--red)">${en?'Le Mans Ultimate telemetry folder not found (…\\Le Mans Ultimate\\UserData\\Telemetry).':'Nem találom a Le Mans Ultimate telemetria-mappáját (…\\Le Mans Ultimate\\UserData\\Telemetry).'}</span>`; LX.menetek=[]; lxRajz(); return; }
@@ -1795,15 +1819,17 @@ document.addEventListener('DOMContentLoaded',()=>{
       if(j.felvetel===false) t+=`<br><span style="color:var(--red)">${en?'Telemetry recording is OFF in the game (Settings → Gameplay → record telemetry automatically). No new files are made without it.':'A játékban ki van kapcsolva a telemetria-felvétel (Beállítások → Gameplay → telemetria automatikus felvétele). Enélkül nem készül új fájl.'}</span>`;
       $('lmuExpInfo').innerHTML=t; lxRajz(); }).catch(()=>{ $('lmuExpInfo').textContent=en?'The list could not be loaded.':'A listát nem sikerült betölteni.'; }); }
   function lxExport(b){ const en=curLang==='en', e=$('lmuExpEredm');
-    $('lmuExpLista').querySelectorAll('button').forEach(x=>x.disabled=true); b.textContent=en?'Packing…':'Csomagolás…'; e.className=''; e.textContent='';
-    post('/lmutele/export',{nev:b.dataset.nev}).then(j=>{
+    if(LX.csomagol) return;
+    LX.csomagol=b.dataset.nev;
+    lxRajz(); e.className=''; e.textContent='';
+    post('/lmutele/export',{nev:LX.csomagol}).then(j=>{
       if(j&&j.ok){ e.className='ok'; e.innerHTML=(en?'✓ Done: ':'✓ Kész: ')+'<b>'+lxEsc(j.nev)+'</b> ('+lxMB(j.meret)+')<br>'+(en?'Saved to Downloads\\RaceDesk telemetria – File Explorer opened with the file selected, you can send it from there.':'Elmentve a Letöltések\\RaceDesk telemetria mappába – megnyílt a Fájlkezelő a kijelölt fájllal, onnan elküldheted.')
           +(j.meret>20*1048576?'<br><span style="color:var(--yel,#f2c200)">'+(en?'It is over 20 MB: free Discord accounts can only send files up to 20 MB, so send it with Google Drive or WeTransfer.':'Nagyobb 20 MB-nál: Discordon ingyen csak 20 MB-ig lehet fájlt küldeni, ezért Google Drive-val vagy WeTransferrel küldd.')+'</span>':''); }
       else { e.className='hiba'; const k=j&&j.err;
         e.textContent = k==='fut'?(en?'This session is still running – leave the session (back to the menu) and try again.':'Ez a menet még tart – lépj ki a menetből (vissza a menübe), és utána próbáld újra.')
           : k==='hasznalatban'?(en?'The game is still using the file – leave the session and try again.':'A játék még használja a fájlt – lépj ki a menetből, és próbáld újra.')
           : (en?'Export failed':'Az exportálás nem sikerült')+(j&&j.reszlet?': '+j.reszlet:'.'); }
-      lxRajz(); }); }
+    }).finally(()=>{ LX.csomagol=null; lxRajz(); }); }
   $('bLmuExp').onclick=()=>{ $('lmuExpEredm').textContent=''; $('lmuExpEredm').className=''; $('lmuExp').style.display='flex'; lxBetolt(); setTimeout(()=>$('lmuExpSzuro').focus(),50); };
   $('lmuExpSzuro').oninput=lxRajz;
   $('lmuExpBezar').onclick=()=>{ $('lmuExp').style.display='none'; };

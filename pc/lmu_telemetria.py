@@ -111,7 +111,7 @@ def _menet(nev, mappa, most):
         utc = st.st_mtime
     tip = TIPUS.get(m.group("tip"), (m.group("tip"), m.group("tip")))
     return {"nev": nev, "palya": m.group("palya"), "tipus": tip[0], "tipus_en": tip[1], "kezdet": utc,
-            "ido": time.strftime("%Y-%m-%d %H:%M", time.localtime(utc)), "meret": meret, "wal": van_wal,
+            "ido": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(utc)), "meret": meret, "wal": van_wal,
             "fut": most - utolso < FUT_MP}
 
 
@@ -156,25 +156,38 @@ def export(nev, beall=None, cel=None):
         return {"ok": False, "err": "nincs_fajl"}
     if adat["fut"]:
         return {"ok": False, "err": "fut"}
-    cel = cel or cel_mappa()
-    ido = time.strftime("%Y-%m-%d %H-%M", time.localtime(adat["kezdet"]))
+    ido = time.strftime("%Y-%m-%d %H-%M-%S", time.localtime(adat["kezdet"]))
     alap = _biztos_nev(f"{adat['palya']} - {adat['tipus']} - {ido}")
     forrasok = [nev] + ([nev + ".wal"] if adat["wal"] else [])
     try:
         import zipfile
     except ImportError:           # régebbi indító, amibe nincs csomagolva: mappába másolunk
         zipfile = None
+    ideig = None
     try:
+        cel = cel or cel_mappa()
         if zipfile is not None:
-            kesz = os.path.join(cel, alap + ".zip")
-            ideig = kesz + ".resz"
-            with zipfile.ZipFile(ideig, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+            ideig = os.path.join(cel, os.urandom(16).hex() + ".zip.resz")
+            with zipfile.ZipFile(ideig, "x", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
                 for f in forrasok:
                     z.write(os.path.join(mappa, f), f)
-            os.replace(ideig, kesz)
-        else:
-            kesz = os.path.join(cel, alap)
-            os.makedirs(kesz, exist_ok=True)
+        # A névfoglalás párhuzamos exportoknál sem írhat felül korábbi mentést.
+        sorszam = 1
+        while True:
+            nevresz = alap if sorszam == 1 else f"{alap} ({sorszam})"
+            kesz = os.path.join(cel, nevresz + (".zip" if zipfile else ""))
+            try:
+                if zipfile is None:
+                    os.mkdir(kesz)
+                elif os.name == "nt":
+                    os.rename(ideig, kesz)  # Windowson meglévő célnál hibát ad
+                    ideig = None
+                else:
+                    os.link(ideig, kesz)
+                break
+            except FileExistsError:
+                sorszam += 1
+        if zipfile is None:
             for f in forrasok:
                 shutil.copyfile(os.path.join(mappa, f), os.path.join(kesz, f))
     except PermissionError:
@@ -183,8 +196,8 @@ def export(nev, beall=None, cel=None):
         return {"ok": False, "err": "iras", "reszlet": str(e)[:200]}
     finally:
         try:
-            if zipfile is not None and os.path.exists(os.path.join(cel, alap + ".zip.resz")):
-                os.remove(os.path.join(cel, alap + ".zip.resz"))
+            if ideig is not None:
+                os.remove(ideig)
         except OSError:
             pass
     meret = os.path.getsize(kesz) if os.path.isfile(kesz) else sum(
