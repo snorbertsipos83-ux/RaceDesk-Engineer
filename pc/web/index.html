@@ -53,6 +53,8 @@ table{width:100%;border-collapse:collapse}
 th{font-size:12px;letter-spacing:1.5px;color:var(--dim);font-weight:600;text-align:right;padding:6px 6px;border-bottom:1px solid var(--line);background:var(--panel2);white-space:nowrap}
 td{text-align:right;border-bottom:1px solid #141a21;white-space:nowrap;padding:0 6px}
 th.l,td.l{text-align:left} th.c,td.c{text-align:center}
+#coachFrame{position:absolute;inset:2%;width:96%;height:96%;z-index:45;border:1px solid #467784;border-radius:15px;box-shadow:0 0 0 100vmax #030912cf;background:#0a1018}
+#coachOpen{margin-left:auto;background:#13413c;color:#70f5de;border:1px solid #348a80;border-radius:5px;font:inherit;letter-spacing:1px;padding:5px 12px;cursor:pointer}
 #planBtn{background:#10232b;border:1px solid #347584;border-radius:5px;color:#88e6ed;cursor:pointer;font:inherit;letter-spacing:1px;padding:5px 12px}
 #radioP>.ptitle{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #planView{flex:1;min-height:0;overflow:auto;padding:5px 14px 14px;font-size:15px;line-height:1.4}
@@ -380,7 +382,7 @@ body.portrait #help{display:none}
 
   <!-- 6. MÉRNÖK -->
   <div class="page" id="p6">
-    <div class="panel" id="radioP"><div class="ptitle"><span>Rádió · versenymérnök</span><button id="planBtn" aria-controls="planView" aria-expanded="false">ELEMZÉS</button></div><div id="planView" tabindex="0" hidden></div><div id="radioLog"></div>
+    <div class="panel" id="radioP"><div class="ptitle"><span>Rádió · versenymérnök</span><button id="coachOpen" style="display:none">EDZŐ 2.0</button><button id="planBtn" aria-controls="planView" aria-expanded="false">ELEMZÉS</button></div><div id="planView" tabindex="0" hidden></div><div id="radioLog"></div>
       <div id="msgRow"><input id="msgIn" maxlength="500" placeholder="Üzenet a mérnöknek…"><button id="bMsg">Küldés</button><button id="bPtt" class="ptt">🎙 Rádió – tartsd nyomva</button></div></div>
     <div id="p6r">
       <div class="panel" id="engCtl"><div class="ptitle">Versenymérnök · beállítások</div>
@@ -1558,6 +1560,9 @@ function ervenyes(h){
   const m=h.m, st=radioSt, e=st.engineer||{}, c=m.code||'', sectors=e.yellowSectors||[];
   if(!h.manual && (!voiceOn() || e.sessionId!==h.sid)) return false;
   if(h.gepi && csakEleven()) return false;
+  if(m.kind==='coach' && (['race','warmup','review'].includes(e.mode)||e.inPit)) return false;
+  if(m.kind==='coach' && e.mode==='qualifying' && st.me?.lapDist>st.trackLen*.1) return false;
+  if(e.mode==='qualifying' && ['pb','lap'].includes(m.kind) && st.me?.lapDist>st.trackLen*.12) return false;
   const safety=e.safety||{};
   if(m.kind==='critical' && (!safety.critical || safety.warning!==c)) return false;
   if(safety.critical && (m.kind==='dmg'||m.kind==='traffic'||c==='green')) return false;
@@ -1616,7 +1621,9 @@ async function hangBetolt(h){
   hangKov();
 }
 function hangKov(){
-  const now=performance.now(), busy=radioSt.engineer?.busy;
+  const now=performance.now(), eng=radioSt.engineer||{}, busy=eng.busy||eng.blueActive||eng.localYellow||
+    eng.spotState?.bal||eng.spotState?.jobb||eng.incident||eng.yellowSectors?.length;
+  const waitForClear=x=>busy && (x.m.kind==='coach'||x.m.kind==='engineer');
   for(const h of [...hangSor]){
     if(!ervenyes(h)){ hangTorol(h,'obsolete'); continue; }
     if(h===aktivHang){
@@ -1624,7 +1631,7 @@ function hangKov(){
       else if(radioSt.engineer?.safety?.critical && ['lap','pb'].includes(h.m.kind)){
         hangSzünet(); hangEsemeny(h,'paused');
       }
-      else if(h.m.kind==='coach' && busy){ hangSzünet(); hangEsemeny(h,'paused'); }
+      else if(waitForClear(h)){ hangSzünet(); hangEsemeny(h,'paused'); }
       else continue;
     }
     if(h.vege) continue;
@@ -1632,7 +1639,7 @@ function hangKov(){
     if(h.url && !h.abort && (TTS_ON||h.manual)) hangBetolt(h);
   }
   if(document.getElementById('hangZar')) return;
-  const h=hangSor.find(x=>(x.blob||x.gepi) && !(busy&&x.m.kind==='coach') &&
+  const h=hangSor.find(x=>(x.blob||x.gepi) && !waitForClear(x) &&
       !(radioSt.engineer?.safety?.critical && ['lap','pb'].includes(x.m.kind)));
   if(!h||aktivHang && aktivHang.p<=h.p) return;
   if(aktivHang){
@@ -1648,7 +1655,7 @@ function hangKov(){
   if(h.gepi){
     hangMost={gepi:true}; h.watch=now+90000;
     hangEsemeny(h,'requested');
-    speak(h.gepi,h.lang,()=>end('ended')); return;
+    speak(h.gepi,h.lang,status=>end(status||'ended')); return;
   }
   if(!h.audio){
     h.audio=new Audio(h.blob);
@@ -1760,15 +1767,15 @@ function kiejtes(s, lang){ s=String(s);
   return szamokBetuvel(s); }
 function speak(text, lang, kesz){
   // kesz: akkor hívjuk, amikor a gépi hang befejezte (a közös hangsor ezt várja meg); biztonsági időzítővel
-  let volt=false; const vege=()=>{ if(volt) return; volt=true; if(kesz) try{ kesz(); }catch(e){} };
+  let volt=false; const vege=(status="unavailable")=>{ if(volt) return; volt=true; if(kesz) try{ kesz(status); }catch(e){} };
   if(!voiceOn()){ vege(); return; } text=kiejtes(text, lang);
   const l = lang==='en' ? 'en-GB' : 'hu-HU', becsult=1500+text.length*75;
-  try{ if(window.RaceDeskTTS){ try{ RaceDeskTTS.speakVol(text, l, rdVol/100); }catch(e){ RaceDeskTTS.speak(text, l); } setTimeout(vege, becsult); return; } }catch(e){}
+  try{ if(window.RaceDeskTTS){ try{ RaceDeskTTS.speakVol(text, l, rdVol/100); }catch(e){ RaceDeskTTS.speak(text, l); } setTimeout(()=>vege("requested"), becsult); return; } }catch(e){}
   try{ if(window.speechSynthesis){ const u=new SpeechSynthesisUtterance(text); u.lang=l; u.rate=1.08; u.volume=rdVol/100;
       const v=speechSynthesis.getVoices().find(v=>v.lang&&v.lang.toLowerCase().startsWith(l.slice(0,2))); if(v) u.voice=v;
-      u.onend=vege; u.onerror=vege;
+      u.onend=()=>vege('ended'); u.onerror=()=>vege('error');
       // ha az onend nem jön meg (Edge/Chrome hibája hosszú szövegnél), csak akkor lépünk tovább, ha már nem beszél
-      const biztos=()=>{ if(volt) return; if(gepiBeszel() && Date.now()-indul<becsult*4+20000) setTimeout(biztos, 500); else vege(); }, indul=Date.now();
+      const biztos=()=>{ if(volt) return; if(gepiBeszel() && Date.now()-indul<becsult*4+20000) setTimeout(biztos, 500); else vege('timeout'); }, indul=Date.now();
       setTimeout(biztos, becsult*2+3000); speechSynthesis.speak(u); return; } }catch(e){}
   vege();
 }
@@ -1873,7 +1880,23 @@ $('planBtn').onclick=()=>{
   $('planBtn').setAttribute('aria-expanded',String(!panel.hidden));
   drawPlan(lastSt?.engineer?.plan);
 };
+function closeTrainer(){
+  $('coachFrame')?.remove();
+  $('coachOpen').focus();
+}
+$('coachOpen').onclick=()=>{
+  if(!window.HELYI||$('coachFrame'))return;
+  const frame=document.createElement('iframe');
+  frame.id='coachFrame';frame.title=curLang==='en'?'Driver coach':'Vezetői edző';
+  frame.src='/edzo?lang='+(curLang==='en'?'en':'hu');
+  document.body.appendChild(frame); frame.focus();
+};
+window.addEventListener('message',e=>{
+  if(e.origin===location.origin && e.source===$('coachFrame')?.contentWindow && e.data==='rd-close')closeTrainer();
+});
 function drawEngineer(st){
+  const labels={practice:['EDZŐ','COACH'],qualifying:['IDŐMÉRŐ','QUALIFYING'],warmup:['BEMELEGÍTÉS','WARMUP'],race:['FUTAM','RACE'],review:['JELENTÉS','REPORT']};
+  $('coachOpen').textContent=(labels[st.engineer?.mode]||labels.practice)[curLang==='en'?1:0]+' 2.0';
   drawPlan(st.engineer?.plan);
   const eng=st.engineer||{}; const L=TR[curLang]||{};
   $('radioLog').innerHTML=(eng.radio||[]).filter(m=>m.kind!=='spot').slice().reverse().map(m=>`<div class="rmsg ${m.kind}"><span class="t">${new Date(m.t*1000).toTimeString().slice(0,5)}</span><span>${radioSzoveg(m).replace(/</g,'&lt;')}${m.rc&&curLang!=='en'?`<span class="rcorig">RACE CONTROL: ${m.rc.replace(/</g,'&lt;')}</span>`:''}</span></div>`).join('') || `<div class="small" style="padding:20px 0">${curLang==='en'?'No radio messages yet.':'Még nincs rádióüzenet.'}</div>`;
@@ -2010,7 +2033,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   // az API-kulcs mezőt csak a PC-n mutatjuk (tévén / telefonon nincs értelme, ott a szerver el sem fogadná)
   // csak a PC-n: API-kulcs, mérnök-állapot (tudásbázis, AI, szabály alapú rádió) és hangpróba
   // a telefon és a tévé csak követi az adatokat: a vezérlés, a hang és az archívum csak a gépen (fő program) van
-  const csakPC=['jatekRow','keyRow','elRow','carRow','teleMentRow','msgRow','whlRow','whlHangRow','engStatus','bVoiceTest','bDeb','bVoice','bVolDn','bVolUp','hVol']; csakPC.forEach(id=>$(id).style.display='none');
+  const csakPC=['coachOpen','jatekRow','keyRow','elRow','carRow','teleMentRow','msgRow','whlRow','whlHangRow','engStatus','bVoiceTest','bDeb','bVoice','bVolDn','bVolUp','hVol']; csakPC.forEach(id=>$(id).style.display='none');
   fetch('/helyi').then(r=>r.json()).then(j=>{ if(j&&j.helyi){ udvozles(j); frissitesFigyel(); csakPC.forEach(id=>$(id).style.display=''); window.HELYI=true; if(j.jatek) $('jatekSel').value=j.jatek; $('gt7Ip').value=j.gt7_ip||''; jatekIp(); hangGazdaLeszek(); hangLista();
     $('tabArch').style.display=''; NP=7; if(PTT.mod) $('pttFab').style.display='block'; hangKijelzo(); } }).catch(()=>{});
   $('bTeleMent').onclick=()=>{ $('teleMentInfo').textContent='…'; post('/telemetria/ment',{}).then(r=>r&&r.json?r.json():r).then(j=>{
@@ -2124,6 +2147,7 @@ function setPage(p){ page=((p%NP)+NP)%NP; document.querySelectorAll('.page').for
   if(page===6){ ARCH.betoltve=false; archOldal(); }
   document.querySelectorAll('#tabs div').forEach((el,i)=>el.classList.toggle('on',i===page)); try{localStorage.setItem('pwPage',page);}catch(e){} tick(); }
 document.addEventListener('keydown',e=>{ const k=e.key;
+  if($('coachFrame')){if(k==='Escape')closeTrainer();return}
   if(k==='ArrowRight'||k==='MediaFastForward'||k==='PageDown') { setPage(page+1); e.preventDefault(); }
   else if(k==='ArrowLeft'||k==='MediaRewind'||k==='PageUp') { setPage(page-1); e.preventDefault(); }
   else if(k==='ArrowDown') { vert(1); e.preventDefault(); }

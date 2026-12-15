@@ -43,7 +43,7 @@ from jatekok import JATEKOK, JatekValaszto
 from frissites import Frissito
 import lmu_telemetria
 
-VERZIO = "1.2.1"
+VERZIO = "2.0.0"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -1421,6 +1421,19 @@ class Kezelo(BaseHTTPRequestHandler):
                 return self._kuld(404, "text/plain", b"nincs")
             with open(f, "rb") as fh:
                 return self._kuld(200, "image/png" if f.endswith(".png") else "image/jpeg", fh.read())
+        if ut == "/edzo" and self._helyi():
+            with open(eroforras(os.path.join("web","edzo.html")),"rb") as f:
+                return self._kuld(200, "text/html; charset=utf-8", f.read())
+        if ut in ("/edzo.json","/edzo/iv.json") and self._helyi():
+            trainer = getattr(MERNOK, "trainer", None)
+            result = {}
+            if trainer:
+                if ut == "/edzo/iv.json":
+                    q=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                    result=trainer.select(q.get("lap",[""])[0])
+                else:
+                    result=dict(trainer.summary,safety=getattr(MERNOK,"_veszely",{}))
+            return self._kuld(200, "application/json", json.dumps(result,ensure_ascii=False).encode())
         if ut == "/ping":
             return self._kuld(200, "text/plain; charset=utf-8", f"PITWALL {VERZIO} {socket.gethostname()}".encode())
         if ut.startswith("/archiv/") and MERNOK is not None and self._helyi():

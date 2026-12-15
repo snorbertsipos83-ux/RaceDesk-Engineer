@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RaceDesk · 2.0</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0a1018;color:#edf4ff;font:19px/1.45 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+header,nav,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header{padding:20px 34px 14px}header b{font-size:23px;letter-spacing:1px}#mode{color:#51e1cf;background:#12332f;border-radius:20px;padding:5px 16px}
+#track{color:#b4c3d6}button,select{background:#162233;color:#d6e5f7;border:1px solid #2b3c53;padding:9px 16px;border-radius:7px;cursor:pointer;font:inherit}
+button:hover,select:hover{border-color:#46ddcc}button[aria-pressed=true]{color:#091317;background:#59e2ce;font-weight:650}
+#close{margin-left:auto}nav{padding:0 34px 18px;border-bottom:1px solid #293648}nav button{background:transparent;border:none}
+main{padding:24px 34px 42px;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:18px}
+article{grid-column:span 4;background:#111b28;border:1px solid #233249;border-radius:13px;padding:22px;min-width:0;overflow-wrap:anywhere}
+.half{grid-column:span 6}.wide{grid-column:span 8}.full{grid-column:span 12}
+h2{font-size:16px;text-transform:uppercase;letter-spacing:1.9px;color:#95abc4;margin:0 0 15px}
+h1{font-size:32px;line-height:1.2;margin:0 0 14px}strong{font-size:29px;font-weight:600;letter-spacing:-.3px}
+p{margin:8px 0;color:#afc2d9}small{font-size:16px;color:#9eb4ce}section{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:10px 0;border-bottom:1px solid #243246}
+section:last-child{border:0}section b{text-align:right}section span{color:#b4c5dc}
+.good{color:#55e8b3}.bad{color:#ff8477}.gold{color:#ffcf63}.blue{color:#5bb7ff}.purple{color:#ce97ff}
+.hero{background:linear-gradient(112deg,#123334,#101f31);border-color:#275457}
+#map{display:block;width:100%;height:420px;touch-action:manipulation;cursor:crosshair}
+#plot{width:100%;height:115px;display:block;margin:10px 0}input{width:100%;accent-color:#58dfcb}
+label{color:#b4c5dc}#legend{gap:20px;font-size:17px}a{color:#82d8ff}#note{color:#ffce74;padding:0 34px}#note:not(:empty){padding-top:12px}
+@media(max-width:1100px){article,.wide,.half{grid-column:span 12}body{font-size:18px}#map{height:360px}main{padding:15px}header,nav{padding:15px}}
+</style></head>
+<body><header><b>RACEDESK <span class="good">2.0</span></b><span id="mode"></span><span id="track"></span><button id="close">× Esc</button></header>
+<nav></nav><div id="note" role="status"></div><main></main>
+<script>
+const $=i=>document.getElementById(i),en=location.search.includes('lang=en'),t=(h,e)=>en?e:h;
+document.documentElement.lang=en?'en':'hu';
+const tabs=[t('Áttekintés','Overview'),t('Ívek és fékpontok','Lines & braking'),t('Vezetői profil','Driver profile'),t('Verseny és setup','Race & setup'),t('Jelentés','Report')];
+const modes={practice:t('Személyi edző','Practice coach'),qualifying:t('Időmérő','Qualifying'),warmup:t('Bemelegítés','Warmup'),race:t('Versenymérnök','Race engineer'),review:t('Kiértékelés','Debrief'),monitor:t('Megfigyelés','Monitoring')};
+const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const num=(v,n=1,unit='')=>v==null||!Number.isFinite(v)?'—':v.toFixed(n).replace('.',en?'.':',')+unit;
+const signed=(v,n=2,u=' s')=>v==null?'—':(v>0?'+':'')+num(v,n,u);
+function clock(v){if(!v)return '—';const ms=Math.round(v*1000);return Math.floor(ms/60000)+':'+((ms%60000)/1000).toFixed(3).padStart(6,'0')}
+const row=(k,v,c='')=>'<section><span>'+k+'</span><b class="'+c+'">'+v+'</b></section>';
+const card=(title,s,cls='')=>'<article class="'+cls+'"><h2>'+title+'</h2>'+s+'</article>';
+const para=s=>'<p>'+s+'</p>',main=document.querySelector('main');
+const wait=t('Még nincs elég összehasonlítható adat.','Waiting for comparable data.');
+let state={},road={},tab=0,corner=0,dist=0,zoom=false,key='',fetching=false,selected='';
+$('close').onclick=()=>parent.postMessage('rd-close',location.origin);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('close').click()});
+tabs.forEach((name,i)=>{const b=document.createElement('button');b.textContent=name;b.onclick=()=>{tab=i;render();window.scrollTo(0,0)};document.querySelector('nav').append(b)});
+function change(v){return v>0?'bad':v<0?'good':''}
+function focus(d){
+ const f=d.focus,a=d.result;
+ let title=f?'T'+f.corner+' · '+esc(en?f.en:f.hu):t('Gyűjts tiszta köröket','Build a clean baseline');
+ let detail=f?t('Medián veszteség ','Median loss ')+num(f.loss,3,' s')+' · '+f.count+t(' hasonló eset',' similar laps'):t('Az edző ismétlődő eltérést keres. Időmérőn egy összehasonlítható kör is elég.','Repeated patterns trigger coaching. In qualifying one comparable lap can be enough.');
+ if(state.mode==='race'){title=t('Versenyzés az első','Racing takes priority');detail=t('A rádió a zászlókra, a forgalomra, a sérülésre és a stratégiára figyel.','Radio prioritises flags, traffic, damage and strategy.')}
+ if(state.mode==='warmup'){title=t('Indulás előtti ellenőrzés','Pre-run checks');detail=t('Leghidegebb gumiváz ','Coldest tyre ')+num(state.cold,1,' °C')+' · '+num(state.fuel,1,' L')}
+ if(state.mode==='review'){title=t('Leintés · edzésértékelés','Session complete');detail=t('A jelentésben megtalálod a következő gyakorlási feladatot és a rádió ellenőrzését.','See Report for your next exercise and radio checks.')}
+ if(state.safety?.hold){title=t('Sérülésellenőrzés','Damage check');detail=t('Az edzői tanácsok szünetelnek.','Coaching paused.')}
+ return card(t('Aktuális feladat','Current focus'),'<h1>'+title+'</h1>'+para(detail)+(a?para('T'+a.corner+' · '+t('Változás a tanács után ','Change after advice ')+signed(-a.gain,3)):'')+(!state.safety?.hold&&f&&state.mode==='practice'?para(t('Korábban javult ','Improved after ')+f.better+' / '+f.trials):''),'hero wide')
+}
+function corners(d,kind){
+ const list=d[kind]||[];
+ return list.length?list.map(c=>row('T'+c.n+' · '+c.apex+' m',signed(c.delta,3),change(c.delta))).join(''):para(wait)
+}
+function overview(d,p){
+ const best=p.best,delta=d.theory!=null&&best!=null?Math.max(0,best-d.theory):null;
+ return focus(d)+card(t('Összehasonlítás','Comparison'),row(t('Utolsó érvényes','Latest valid'),clock(d.time))+row(t('Referencia','Reference'),clock(d.ref))+row(t('Vizsgált körök','Laps compared'),d.n||0))+
+ card(t('Legjobb szűrt kör','Best filtered lap'),'<strong>'+clock(best)+'</strong>'+para((p.clean||0)+t(' kör kizárási jelzés nélkül',' laps without exclusion markers')))+
+ card(t('Elméleti kör','Theoretical lap'),'<strong class="good">'+clock(d.theory)+'</strong>'+para(t('Összetartozó kanyarok együtt, szakaszonként legalább két minta.','Linked turns grouped, at least two samples per segment.')))+
+ card(t('Becsült tartalék','Estimated potential'),'<strong>'+num(delta,3,' s')+'</strong>'+para(t('A legjobb szűrt körhöz képest. A részidők nem feltétlenül köthetők össze.','Against the best filtered lap. Segment times may not be achievable together.')))+
+ card(t('Itt nyertél','Time gained'),corners(d,'gains'),'half')+card(t('Itt veszítettél','Time lost'),corners(d,'losses'),'half')
+}
+function profile(d,p){
+ const times=p.times||[],lo=Math.min(...times),hi=Math.max(...times);
+ const points=times.map((x,i)=>(16+660*i/Math.max(1,times.length-1))+','+(15+95*(x-lo)/Math.max(.01,hi-lo))).join(' ');
+ return card(t('Ritmus · szűrt körök','Pace · filtered laps'),'<svg viewBox="0 0 700 130" style="width:100%;height:165px"><path d="M16 15H676 M16 63H676 M16 110H676" stroke="#30455b"/><polyline fill="none" stroke="#55e8b3" stroke-width="3" points="'+points+'"/>'+times.map((x,i)=>'<circle cx="'+points.split(' ')[i].split(',')[0]+'" cy="'+points.split(' ')[i].split(',')[1]+'" r="5" fill="#55e8b3"><title>'+clock(x)+'</title></circle>').join('')+'</svg>'+para(times.length?t('Gyorsabb felül · időrendben ','Faster at the top · chronological ')+clock(lo)+' – '+clock(hi):wait),'wide')+
+ card(t('Egyenletesség','Consistency'),row(t('Medián eltérés','Median deviation'),num(p.spread,3,' s'))+row(t('Utolsó 3 az előző 3 ellen','Last 3 vs previous 3'),signed(p.trend,3),change(p.trend))+row(t('Fékponteltérés','Braking point difference'),num(d.brakeSpread,1,' m')))+
+ card(t('Pedálkezelés','Pedal inputs'),row(t('Csúcsfék','Peak brake'),num(p.peak,1,'%'))+row(t('Fék kormányzással','Braking while turning'),num(p.trail,1,'%'))+row(t('Teljes gáz','Full throttle'),num(p.full,1,'%'))+row(t('Gurulás','Coasting'),num(p.coast,1,'%'))+para(t('Legfeljebb öt kör mediánja. Az átfedés a fékezési minták aránya.','Median of up to five laps. Overlap as a share of braking samples.')))+
+ card(t('Figyelem és terhelés','Attention & workload'),row(t('Kormányirány-váltás','Steering reversals'),num(p.steering,1,' / min'))+row(t('Pulzusváltozás','Heart rate change'),signed(p.pulseDelta,0,' bpm'))+para(p.reviewBreak?t('Lassultál és több a korrekció. Érdemes szünetet tartani.','Pace dropped and corrections rose. Consider a break.'):t('Hat egymást követő szűrt körből keresünk változást. Ez nem orvosi értékelés.','Checks changes over six consecutive filtered laps. No medical assessment.')))+
+ card(t('Korábbi feladatok','Coaching history'),row(t('Ellenőrzött tanácsok','Evaluated tips'),d.trials||0)+row(t('Utána gyorsabb','Followed by a gain'),d.better||0)+para(t('Azonos pálya, autó és beállítás. A javulás önmagában nem bizonyít okot.','Same track, car and setup. An improvement does not prove causation.')))
+}
+function race(d){
+ const r=state.tactical||{},plan=state.plan||{},box=plan.box||{},setup=d.setup;
+ const opp=(o,title)=>card(title,!o?para(wait):'<strong>#'+esc(o.num)+'</strong>'+row(t('Becsült rés','Estimated gap'),num(o.gap,2,' s'))+row(t('Közeledés','Closing'),signed(o.gain,2,t(' s/kör',' s/lap')))+row(t('Utolérés','Catch in'),num(o.catch,1,t(' kör',' laps')))+row(t('Legnagyobb közeledés','Most gain'),o.sector?'S'+o.sector:'—'));
+ return (r.traffic?card(t('Gyorsabb kategória érkezik','Faster class approaching'),'#'+esc(r.traffic.num)+' · '+esc(r.traffic.cls)+row(t('Becsült utolérés','Estimated catch'),num(r.traffic.seconds,1,' s'))+para(t('Változatlan körtempó mellett.','Assuming constant lap pace.')),'full'):'')+opp(r.ahead,t('Előtted · saját kategória','Ahead · same class'))+opp(r.behind,t('Mögötted · saját kategória','Behind · same class'))+
+ card(t('Várható forgalom kiállás után','Projected pit traffic'),(r.windows||[]).map(x=>row(x.lap+t('. kör',' · lap'),num(x.space,1,' s'),x.space<2?'bad':'good')).join('')+para(t('Becsült legközelebbi autó az utolsó körtempók és a boxidő alapján. Mások kiállása változtathat rajta.','Nearest projected car using last lap pace and pit loss. Other stops may change this.')))+
+ card(t('Etapterv','Stint plan'),row(t('Üzemanyag','Fuel'),num(state.fuel,1,' L'))+row(t('Hatótáv','Range'),num(box.range,1,t(' kör',' laps')))+row(t('Boxablak','Pit window'),box.target?box.start+' – '+box.end:'—')+row(t('Gumi 40%-ig','Tyre to 40%'),num(plan.tyres?.laps,1,t(' kör',' laps')))+row(t('Nedvesség változása','Track wetness change'),signed(state.wetTrend,1,t(' százalékpont',' pp'))),'half')+
+ card(t('Setup · egy változtatás egyszerre','Setup · one change at a time'),(setup?row('#'+setup.b+' vs #'+setup.a+' · '+setup.m+' / '+setup.n,signed(setup.delta,3),change(setup.delta)):para(t('Két beállításhoz legalább három-három szűrt kör kell.','Two setups need at least three filtered laps each.')))+para(plan.setup?.tc?t('Ismétlődő kijárati veszteség. Azonos körülmények között próbálj egyetlen TC-lépést, majd hasonlítsd össze.','Repeated exit losses. Test a single TC step in matching conditions and compare.'):plan.setup?.delta!=null?t('Ellenőrizd a nyomást. Közép és váll közötti hőkülönbség ','Check pressures. Centre vs shoulder difference ')+signed(plan.setup.delta,1,' °C'):t('Az eltérés több tényezőtől függhet. A program nem állítja át az autót.','Differences may have several causes. Car settings stay unchanged.')),'half')
+}
+function report(d){
+ const x=state.diagnostics||{},old=state.previous||{},f=d.focus;
+ return card(t('Következő edzés','Next session'),'<h1>'+(f?'T'+f.corner+' · '+esc(en?f.en:f.hu):t('Építs ismételhető köröket','Build repeatable laps'))+'</h1>'+para(t('Előző mentés ','Previous report ')+esc(old.date||'—')+' · '+clock(old.profile?.best))+(old.focus?para(t('Korábbi cél · ','Previous target · ')+'T'+old.focus.corner+' · '+esc(en?old.focus.en:old.focus.hu)):'')+corners(d,'losses'),'half')+
+ card(t('Rádió · legutóbbi 1000 esemény','Radio · last 1,000 events'),row(t('Elindult / létrejött','Started / created'),(x.played||0)+' / '+(x.total||0))+row(t('Hang elkészült · medián','Audio ready · median'),num(x.ready,0,' ms'))+row(t('Lejátszás · medián','Playback start · median'),num(x.delay,0,' ms'))+row(t('Némítva','Muted'),x.muted||0),'half')+
+ card(t('Kiemelt jelzések','Priority calls'),row(t('Egy másodpercnél később','Later than one second'),x.slow||0)+row(t('Lejárt vagy hibás indulás','Expired or failed start'),x.missed||0)+para(t('Zászlók, kék jelzés és kritikus sérülések.','Flags, blue calls and critical damage.')))+
+ card(t('Lejátszás','Playback'),row(t('Hiba','Errors'),x.errors||0)+row(t('Lejárt','Expired'),x.expired||0)+row(t('Kiszűrt','Filtered'),x.stale||0)+row(t('Nincs visszaigazolás','Unconfirmed'),x.unconfirmed||0))+
+ card(t('Adatminőség','Data quality'),row(t('Hibás minták','Invalid samples'),x.telemetry||0)+row(t('Eltérő sárga szektor ≥ 1 s','Sector flag mismatch ≥ 1 s'),x.mismatch||0)+para(t('A napló a lejátszó jelzéseit méri. A régebbi körökből hiányozhat a forgalomjelzés.','Measures player events. Older laps may lack traffic flags.')))
+}
+let composite=false;
+function mapView(d){
+ if(!road.ref?.length||!road.current?.length)return card(t('Pályatérkép','Circuit'),para(t('Teljes, pozícióval mentett kör szükséges.','Needs a full lap with position data.')),'full');
+ const c=road.corners.find(x=>x.n===corner);
+ return card(t('Körök összevetése','Lap comparison'),'<div class="row"><select id="laps">'+(road.options||[]).map(o=>'<option value="'+o.id+'" '+(o.id===road.revision?'selected':'')+'>'+esc(o.date)+' · '+o.lap+t('. kör',' · lap')+' · '+clock(o.time)+'</option>').join('')+'</select><button id="whole">'+t('Teljes pálya','Full track')+'</button><button id="zoom">'+(zoom?t('Távolítás','Zoom out'):t('Nagyítás','Zoom in'))+'</button>'+(road.ideal?.length?'<button id="ideal" aria-pressed="'+composite+'">'+t('Narancs · legjobb szakaszok','Orange · best segments')+'</button>':'')+'</div><svg id="map" viewBox="0 0 920 420"></svg><div id="legend" class="row"><b style="color:#ff81ce">'+t('● Saját autó · mintavétel','● Own car · sampled')+'</b><b class="good">● '+t('Referencia','Reference')+' '+clock(road.refTime)+'</b><b class="blue">● '+t('Vizsgált kör','Selected lap')+'</b><b class="bad">● '+t('Veszteség','Loss')+'</b><b class="gold">◆ '+t('Fék','Brake')+'</b><b class="purple">◆ '+t('Teljes gáz','Full throttle')+'</b></div><svg id="plot" viewBox="0 0 920 115" preserveAspectRatio="none"></svg><input aria-label="'+t('Távolság','Distance')+'" id="scrub" type="range" min="0" max="'+Math.floor(road.length)+'" value="'+dist+'"><div id="sample"></div>','wide')+
+ card(t('Kanyar kiválasztása','Choose turn'),'<div class="row">'+road.corners.map(x=>'<button data-c="'+x.n+'" aria-pressed="'+(x.n===corner)+'">T'+x.n+'</button>').join('')+'</div><br>'+(c?'<strong>T'+c.n+' · '+c.apex+' m</strong>'+(c.valid?row(t('Időeltérés','Time delta'),signed(c.delta,3),change(c.delta))+row(t('Ív a csúcspontnál','Line at apex'),signed(c.line,2,' m'))+row(t('Fékpont','Brake point'),signed(c.brake,0,' m'))+row(t('Teljes gáz','Full throttle'),signed(c.gas,0,' m'))+row(t('Kijárat','Exit speed'),signed(c.exit,1,' km/h'))+para(t('Pozitív íveltérés = beljebb. Pozitív pedáltáv = később.','Positive line offset means tighter. Positive pedal distance means later.')):para(t('Kizárt vagy nem összehasonlítható szakasz.','Excluded or incomparable section.'))):para(t('Válassz kanyart vagy kattints a pályára. A csúszkával visszanézheted a sebességet és a pedálokat.','Select a corner or click the track. Scrub for speed and pedal data.')))+para(t('A sárga és lila pontok a referencia mért értékei. A kanyarszámokat a sebességprofil alapján becsüljük.','Yellow and purple markers come from the reference. Turn numbers are estimated from speed.')))+
+ card(t('Elméleti kör · legjobb mért szakaszok','Theoretical lap · fastest measured segments'),(road.groups||[]).map(g=>row(Math.round(g.start)+'–'+Math.round(g.end%road.length)+' m · #'+g.sid+' / '+g.lap,num(g.time,3,' s'))).join('')||para(wait),'full')
+}
+function drawMap(){
+ const svg=$('map');if(!svg)return;
+ const C=road.current,R=road.ref,L=road.length,c=road.corners.find(x=>x.n===corner);
+ const near=(a,d)=>a.reduce((best,p)=>Math.abs(p[0]-d)<Math.abs(best[0]-d)?p:best,a[0]);
+ const select=p=>!zoom||!c||Math.abs(p[0]-c.apex)<135;
+ const A=R.filter(select),B=C.filter(select),all=A.concat(B);
+ const xs=all.map(p=>p[1]),ys=all.map(p=>p[2]),mx=(Math.max(...xs)+Math.min(...xs))/2,my=(Math.max(...ys)+Math.min(...ys))/2;
+ const scale=Math.min(840/Math.max(1,Math.max(...xs)-Math.min(...xs)),346/Math.max(1,Math.max(...ys)-Math.min(...ys)));
+ const xy=p=>[460+(p[1]-mx)*scale,210-(p[2]-my)*scale];
+ const line=(a,col,w,fn=xy,extra='')=>'<polyline points="'+a.map(p=>fn(p).map(n=>n.toFixed(2)).join(',')).join(' ')+'" fill="none" stroke="'+col+'" stroke-linejoin="round" stroke-width="'+w+'" '+extra+'/>';
+ let s=line(A,'#273948',19)+line(A,'#55e8b3',6)+line(B,'#47a8ff',3,xy,'stroke-dasharray="7 3"');
+ if($('ideal'))$('ideal').onclick=()=>{composite=!composite;render()};
+ if(composite)for(const part of road.ideal||[])s+=line(part.filter(select),'#ff9b37',3,xy,'stroke-dasharray="4 4"');
+ for(const k of road.corners){
+   if(zoom&&c&&c.n!==k.n) continue;
+   if(k.delta>.05)s+=line(B.filter(p=>Math.abs(p[0]-k.apex)<60),'#ff766b',4);
+   const [x,y]=xy(near(A,k.apex));
+   s+='<g data-c="'+k.n+'" transform="translate('+x+' '+y+')"><circle r="15" fill="'+(k.n===corner?'#1f736b':'#182537')+'" stroke="#bce6ed"/><text y="5" text-anchor="middle" fill="white" font-size="15">'+k.n+'</text></g>';
+   for(const [d,color] of [[k.start,'#ffd34c'],[k.power,'#ce97ff']]){
+     if(d==null||zoom&&c&&Math.abs(d-c.apex)>135)continue;
+     const [a,b]=xy(near(A,d));
+     s+='<rect x="'+(a-5)+'" y="'+(b-5)+'" width="10" height="10" fill="'+color+'" transform="rotate(45 '+a+' '+b+')"/>';
+   }
+ }
+ const trail=state.trail||[],car=trail.at(-1);
+ if(car&&select(car)){
+   const [cx,cy]=xy(car);
+   s+=line(trail.filter(select),'#ff81ce',3)+'<circle r="6" fill="#ff81ce" cx="'+cx+'" cy="'+cy+'"/>';
+ }
+ svg.innerHTML=s+'<circle id="cursor" r="6" fill="white" stroke="#0a1018" stroke-width="2"/>';
+ const plot=$('plot'),left=A[0][0],right=A.at(-1)[0],high=Math.max(1,...all.map(p=>p[3]));
+ const xp=d=>(d-left)/Math.max(1,right-left)*920;
+ const pt=p=>[xp(p[0]),110-p[3]*103/high];
+ plot.innerHTML='<path d="M0 55H920 M0 110H920" stroke="#30455b"/>'+line(A,'#55e8b3',3,pt)+line(B,'#47a8ff',2,pt)+'<path id="bar" stroke="white"/>';
+ const input=$('scrub');input.min=Math.round(left);input.max=Math.round(right);
+ function show(d){
+   dist=Math.min(right,Math.max(left,d));input.value=dist;
+   const p=near(C,dist),r=near(R,dist),[x,y]=xy(p);
+   $('cursor').setAttribute('cx',x);$('cursor').setAttribute('cy',y);$('bar').setAttribute('d','M'+xp(dist)+' 0v115');
+   $('sample').innerHTML='<b>'+Math.round(dist)+' m</b> · <span class="blue">'+num(p[3])+'</span> / <span class="good">'+num(r[3])+'</span> km/h · '+t('Fék ','Brake ')+p[4]+' / '+r[4]+'% · '+t('Gáz ','Throttle ')+p[5]+' / '+r[5]+'%';
+ }
+ input.oninput=()=>show(+input.value);
+ plot.onclick=e=>show(left+(right-left)*(e.clientX-plot.getBoundingClientRect().left)/plot.getBoundingClientRect().width);
+ svg.onclick=e=>{
+   if(e.target.closest('[data-c]'))return;
+   const pt=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+   const diff=p=>Math.hypot(xy(p)[0]-pt.x,xy(p)[1]-pt.y);
+   show(B.reduce((a,b)=>diff(a)<diff(b)?a:b)[0]);
+ };
+ $('whole').onclick=()=>{zoom=false;corner=0;render()};
+ $('zoom').onclick=()=>{if(!corner&&road.corners.length){corner=road.corners[0].n;dist=road.corners[0].apex}zoom=!zoom;render()};
+ $('laps').onchange=async e=>{selected=e.target.value;corner=0;zoom=false;dist=0;await loadMap(selected);render()};
+ show(dist);
+}
+main.onclick=e=>{const el=e.target.closest('[data-c]');if(!el)return;corner=+el.dataset.c;dist=road.corners.find(x=>x.n===corner).apex;zoom=true;render()};
+function render(){
+ const d=state.data||{},p=d.profile||{};
+ document.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===tab)));
+ $('mode').textContent=modes[state.mode]||modes.monitor;
+ $('track').textContent=[state.track,state.car].filter(Boolean).join(' · ');
+ const labels={yellow:t('zászló','flag'),traffic:t('forgalom','traffic'),incident:t('incidens','incident'),damage:t('sérülés','damage'),cold:t('hideg gumi','cold tyres')};
+ $('note').textContent=state.error?t('Adathiba · ','Data issue · ')+state.error:!state.session?t('Várakozás a játék adataira.','Waiting for game data.'):state.state==='loading'?t('Archívum betöltése…','Loading archive…'):tab===1?'':[(d.historical&&d.n)?t('Korábbi menet · ','Earlier session · ')+d.date:'',d.excluded?.length?t('Kihagyott szakaszok · ','Excluded sections · ')+d.excluded.map(k=>labels[k]||k).join(', '):''].filter(Boolean).join(' / ');
+ main.innerHTML=[overview,mapView,profile,race,report][tab](d,p);
+ if(tab===1)drawMap();
+}
+async function loadMap(id){
+ const r=await fetch('/edzo/iv.json'+(id?'?lap='+encodeURIComponent(id):''));
+ if(!r.ok)throw Error('map');
+ const data=await r.json();if(id===selected)road=data;
+}
+async function tick(){
+ if(fetching)return;
+ fetching=true;
+ try{
+  const fresh=await (await fetch('/edzo.json')).json();
+  const next=String(fresh.session)+'/'+fresh.revision,changed=next!==key;
+  if(fresh.mode==='review'&&state.mode!=='review')tab=4;
+  if(changed){
+    if(fresh.session!==state.session){selected='';corner=0;dist=0;zoom=false;road={}}
+    if(fresh.revision)await loadMap(selected);
+    key=next;
+  }
+  state=fresh;
+  if(changed||tab!==1||!$('map'))render();else drawMap();
+ }catch(e){$('note').textContent=t('Nincs kapcsolat. Újrapróbálkozás…','No connection. Retrying…')}
+ finally{fetching=false}
+}
+tick();setInterval(tick,2200)
+</script></body></html>

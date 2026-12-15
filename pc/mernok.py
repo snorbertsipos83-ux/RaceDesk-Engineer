@@ -23,6 +23,7 @@ from naplo import Naplo
 from archivum import Archivum
 import setup_nevek
 import coach
+import edzo
 import palyak
 import strategia
 import tervezo
@@ -254,7 +255,8 @@ class Mernok:
         self.llm_allapot = ""
         self.mogotte_tav = {}       # autó id -> előző távolság mögöttem (közeledés)
         self.q = queue.Queue()
-        self.kb = self._kb_betolt()
+        self.kb = self._kb_betolt() + edzo.KNOWLEDGE
+        self.trainer = None
         self.naplo = Naplo(adatmappa)   # dátum szerinti edzés- és futamnapló (RaceDesk_adatok/naplo)
         self.archiv = Archivum(adatmappa)   # kereshető archívum: minden kör, időjárás, beállítás (RaceDesk_adatok/archivum)
         threading.Thread(target=lambda: self.archiv.import_naplo(self.naplo.mappa), daemon=True).start()
@@ -357,6 +359,9 @@ class Mernok:
         if not hasattr(self, "radio_lock"):
             return
         try:
+            trainer = getattr(self, "trainer", None)
+            if trainer:
+                trainer.event(m, status, round((time.time()-m["t"])*1000))
             ut = os.path.join(self.mappa, "radio.jsonl")
             most = time.time()
             sor = {"t": round(most, 3), "id": m["id"], "kind": m["kind"], "code": m.get("code"),
@@ -390,6 +395,8 @@ class Mernok:
                           else -1 if kind in ("spot", "blue") or kod in ("flat", "green")
                           else 0 if kind in ("rc", "fuel", "pen", "dmg", "flag")
                           else 1 if kind == "traffic" else 4 if kind == "coach" else 3)
+        if getattr(text, "lesson", None):
+            uz["lesson"] = text.lesson
         if kind == "engineer":
             uz["context"] = getattr(self, "_tanacs_id", 0)
         if kind == "pos":
@@ -447,6 +454,7 @@ class Mernok:
                 "phase": getattr(self, "_radio_phase", None),
                 "sessionId": getattr(self, "_palya_szakasz", None),
                 "yellowSectors": getattr(self, "sarga_szektorok", []),
+                "mode": self.trainer.mode if getattr(self,"trainer",None) else "monitor",
                 "coach": getattr(self, "coach_eredmeny", None), "plan": getattr(self, "terv", None),
                 "palya": {k: v for k, v in self.palya_info.items() if k != "kulcs"} if self.palya_info else None}
 
@@ -543,6 +551,10 @@ class Mernok:
             self._terv_ido, self.terv, self.coach_eredmeny = 0, None, None
             self.elozo = self.fuggo_kor = self.strat = None
             self._box_korben, self._allas_korben = False, 0
+            if getattr(self, "trainer", None):
+                self.trainer.stopped = True
+            self.trainer = edzo.Trainer(self.archiv, sid, st)
+            self.trainer.request()
             self._palya_szakasz = sid                  # új szakasz: a pálya kanyarjai a korábbi legjobb körödből
             if not self.palya_info or self.palya_info.get("palya") != st["session"].get("track"):
                 self.palya_info = None
@@ -551,6 +563,9 @@ class Mernok:
         self._vezetes = {"spd": st["me"].get("speed") or 0, "brk": ped.get("brk"), "str": ped.get("str"), "d": me_car.get("lapDist"),
                          "L": st.get("trackLen") or 0, "box": bool(me_car.get("inPit"))}
         self._biztonsag(st, me_car, extra.get("phase"))
+        self._mode = edzo.mode(st["session"].get("name"), extra.get("phase"))
+        self._lap_dist = me_car.get("lapDist") or 0
+        self._track_length = st.get("trackLen") or 0
         self.tartottak_kiadasa()
         if me_car.get("inPit"):
             self._box_korben = True
@@ -656,7 +671,42 @@ class Mernok:
             self._tervezo(st, me_car, sid, fazis)
         except Exception as exc:
             self.terv = {"issues": ["analysis"], "error": type(exc).__name__}
+        try:
+            expected = [szektor_nev(i) for i, flag in enumerate(sz_flag[:3]) if flag == 1] if fazis == 5 else []
+            self.trainer.diag.flags(expected, self.sarga_szektorok, time.monotonic())
+            self.trainer.update(st, me_car, fazis, self.terv or {})
+            self._edzo_radio(st, me_car, fazis)
+        except Exception as exc:
+            self.trainer.error = type(exc).__name__
         self.elozo = {"phase": fazis, "sectorFlags": list(sz_flag), "me": dict(st["me"]), "pos": me_car["pos"]}
+
+    def _edzo_radio(self, st, car, phase):
+        if phase != 5 or car.get("inPit") or self._veszely.get("hold") or self._elfoglalt():
+            return
+        if self._jatek_sarga_volt or self._kek_aktiv or self.sarga_szektorok or self._zavar - ({"cold"} if self._mode=="warmup" else set()):
+            return
+        if (st["me"].get("speed") or 0) < 40 or time.monotonic() < self.trainer.battle:
+            return
+        lap = st["me"].get("lap") or 0
+        if self._mode=="warmup":
+            cold = self.trainer.summary.get("cold")
+            if cold is not None and cold < 60:
+                self.mond(Ketnyelvu("Még hidegek a gumik." if self.nyelv=="hu" else "Tyres are still cold.",
+                                    "Még hidegek a gumik.", "Tyres are still cold."), "info", "warmup", 180)
+            return
+        if self._mode not in ("practice","qualifying") or not self._track_length:
+            return
+        if self._lap_dist > self._track_length * (.07 if self._mode=="qualifying" else .45):
+            return
+        tip=self.trainer.advice(lap)
+        if not tip:
+            return
+        hu,en,lesson=tip
+        text=Ketnyelvu(hu if self.nyelv=="hu" else en,hu,en)
+        text.lesson=lesson
+        text.code="lesson"
+        self.trainer.notified=lap
+        self.mond(text,"coach","coach",25)
 
     KATEGORIA = {"HY": "Hypercar", "P2": "LMP2", "P3": "LMP3", "GTE": "GTE", "GT3": "GT3"}
 
@@ -1193,6 +1243,13 @@ class Mernok:
             self.mond(self.T("impact"), "dmg", "impact", 8)
 
     def _tiltott(self, kind, kod):
+        mode = getattr(self, "_mode", "monitor")
+        if kind=="coach" and mode in ("race","warmup","review"):
+            return True
+        if mode=="qualifying" and kind in ("rival","gaps","strat","info","traffic"):
+            return True
+        if mode=="review" and kind in ("traffic","pos","gaps","rival","strat","fuel"):
+            return True
         v = getattr(self, "_veszely", {})
         fazis = getattr(self, "_radio_phase", None)
         if kind in ("pos", "rival") and (fazis not in (None, 5, 6) or v.get("pit")):
@@ -1297,11 +1354,12 @@ class Mernok:
         self.naplo.kor(dict(self.korok[-1], datum=time.strftime("%H:%M:%S")), setup, idoj)
         try:
             self.archiv.kor(dict(self.korok[-1], datum=time.strftime("%H:%M:%S"), oszt_hely=me_car.get("classPos")), idoj, setup)
+            if getattr(self, "trainer", None) and ervenyes and utolso>0 and not self.korok[-1].get("box"):
+                self.trainer.request(self.korok[-1]["kor"])
             self._setup_figyel(setup)
             self._coach(st, szakasz)
             self.palya_frissit(st)
-            if szakasz != "VERSENY" and not z:
-                self._gyorsabb_tanacs(st)
+            # A gyorsabb ellenfél adata a kiértékelés része. A rádión csak egy feladatot adunk.
         except Exception:
             pass                        # az archívum hibája soha ne állítsa meg a mérnököt
         hu = self.nyelv == "hu"
@@ -1341,7 +1399,7 @@ class Mernok:
                 b = gap(autok[i + 1]) if i + 1 < len(autok) else "–"
                 self.mond(self.T("gaps", a=a, b=b), "gaps", "gaps", 30)
         # Claude-alapú rádió (ha van kulcs)
-        if self.api_kulcs() and getattr(self, "_radio_phase", 5) == 5 and not me_car.get("inPit") and not self._tiltott("engineer", ""):
+        if self.api_kulcs() and szakasz == "VERSENY" and me["lap"] % 3 == 0 and getattr(self, "_radio_phase", 5) == 5 and not me_car.get("inPit") and not self._tiltott("engineer", ""):
             self.q.put(("radio", self._osszefoglalo(st, me_car, reszletes=False)))
         # kiállás edzésen -> kiértékelés
         if szakasz in ("SZABADEDZÉS", "TESZTNAP") and me_car.get("inPit") and len(self.korok) >= 3:
@@ -1482,26 +1540,7 @@ class Mernok:
                                             | {"ok_hu": coach.ok_szoveg(e, "hu"), "ok_en": coach.ok_szoveg(e, "en"),
                                                "min_seb": e["most"]["min_seb"], "ref_min_seb": e["ref"]["min_seb"]} for e in el]}
         self._edzes = (self._edzes + [self.coach_eredmeny])[-5:]
-        # menet közben: verseny alatt ritkábban, és ha épp sok minden történik, akkor nem
-        verseny = szakasz == "VERSENY"
-        if un["ido"] < ref["ido"]:
-            nyer = min(el, key=lambda e: e["ido_kul"])
-            if nyer["ido_kul"] <= -0.1 and not verseny:
-                h = self._kanyar_hol(nyer, "hu")
-                hu = h[0].lower() + h[1:]
-                en = self._kanyar_hol(nyer, "en").replace("In turn", "in turn").replace("At ", "at ")
-                self.mond(self.T("coach_pb_hol", hol=Ketnyelvu(hu if self.nyelv == "hu" else en, hu, en),
-                                 d=f"{abs(nyer['ido_kul']):.1f}".replace(".", ",")), "coach", "coach", 30)
-            return
-        t = coach.legfobb_tanacs(el)
-        if not t:
-            return
-        hu_hol, en_hol = self._kanyar_hol(t, "hu"), self._kanyar_hol(t, "en")
-        ok = Ketnyelvu(coach.ok_szoveg(t, self.nyelv), coach.ok_szoveg(t, "hu"), coach.ok_szoveg(t, "en"))
-        szoveg = self.T("coach", hol=Ketnyelvu(hu_hol if self.nyelv == "hu" else en_hol, hu_hol, en_hol),
-                        d=f"{t['ido_kul']:.1f}".replace(".", ","), ok=ok)
-        self.coach_eredmeny["tanacs"] = {"hu": szoveg.hu, "en": szoveg.en}
-        self.mond(szoveg, "coach", "coach", 240 if verseny else 45)
+        # Az edző a háttérben több körből választ egyetlen feladatot.
 
     def gyorsabb_adat(self, st):
         """A saját legjobb köröd kanyar-minimumsebessége az osztály leggyorsabb autójának legjobb köréhez képest
@@ -1827,6 +1866,9 @@ class Mernok:
             "motor_most": {"viz_C": me.get("water"), "olaj_C": me.get("oil"), "sebesseg_kmh": me.get("speed"), "fokozat": me.get("gear"),
                            "delta_a_legjobbhoz_s": me.get("delta")},
             "tanacs_id": getattr(self, "_tanacs_id", 0),
+            "edzoi_mod": getattr(self, "_mode", "monitor"),
+            "edzoi_meresek": self.trainer.details if getattr(self,"trainer",None) else {},
+            "verseny_elorejelzes": self.trainer.summary.get("tactical") if getattr(self,"trainer",None) else {},
             "serules_ertekeles": getattr(self, "_veszely", {}),
             "futomu_es_aero": st.get("damageRest") or "nincs friss adat",
             "serules_most": (me.get("damage") or {}) or "nincs adat",
@@ -1939,6 +1981,8 @@ class Mernok:
         nyelv = SZOVEG[self.nyelv]
         kb = self.kb or "(A tudásbázis-fájl hiányzik: RaceDesk_adatok/tudasbazis.md)"
         szabaly = (nyelv["radio_sys"] + f" Mindig {nyelv['lang_name']} nyelven válaszolj (language: {nyelv['lang_name']}). "
+                   "Az E rész szerint adj legfeljebb egy gyakorlási feladatot. Versenyben azonnali taktikai információt adj. "
+                   "Az edzoi_meresek historical jelzése korábbi menetet jelent. Ne kezeld aktuálisnak. "
                    "Csak a kapott adatokból dolgozz, soha ne találj ki számot. Ha valamihez nincs adat, mondd ki. "
                    "A szakasz (szabadedzés / időmérő / verseny) szerint viselkedj, ahogy a tudásbázis D) része leírja. "
                    "Formátum: köridőket mindig perc:másodperc.ezred alakban írj (pl. 1:28.625), soha ne másodpercben. "
