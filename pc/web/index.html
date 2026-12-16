@@ -382,7 +382,7 @@ body.portrait #help{display:none}
 
   <!-- 6. MÉRNÖK -->
   <div class="page" id="p6">
-    <div class="panel" id="radioP"><div class="ptitle"><span>Rádió · versenymérnök</span><button id="coachOpen" style="display:none">EDZŐ 2.0</button><button id="planBtn" aria-controls="planView" aria-expanded="false">ELEMZÉS</button></div><div id="planView" tabindex="0" hidden></div><div id="radioLog"></div>
+    <div class="panel" id="radioP"><div class="ptitle"><span>Rádió · versenymérnök</span><button id="coachOpen" style="display:none">EDZŐ 2.1</button><button id="planBtn" aria-controls="planView" aria-expanded="false">ELEMZÉS</button></div><div id="planView" tabindex="0" hidden></div><div id="radioLog"></div>
       <div id="msgRow"><input id="msgIn" maxlength="500" placeholder="Üzenet a mérnöknek…"><button id="bMsg">Küldés</button><button id="bPtt" class="ptt">🎙 Rádió – tartsd nyomva</button></div></div>
     <div id="p6r">
       <div class="panel" id="engCtl"><div class="ptitle">Versenymérnök · beállítások</div>
@@ -1601,6 +1601,8 @@ function ervenyes(h){
   }
   if(c==='sector_clear' && m.sector!==e.mySector) return false;
   if(c==='sector_clear') return !sectors.includes(m.sector)&&!e.localYellow&&e.phase===5;
+  if(c==='query_position' && m.answerPosition!=null && e.position!==m.answerPosition)return false;
+  if(c==='multi_yellow') return !m.sectors.includes(e.mySector)&&m.sectors.every(i=>sectors.includes(i));
   if(c.startsWith('sector_yellow')) return sectors.includes(m.sector)&&(c!=='sector_yellow_here'||m.sector===e.mySector);
   if(c.startsWith('game_yellow')) return e.localYellow;
   if(c==='yellow_car') return e.localYellow || (e.incident && sectors.length>0);
@@ -1608,12 +1610,46 @@ function ervenyes(h){
   if(c==='red'||c==='green'||c==='fcy') return e.phase===({green:5,fcy:6,red:7})[c];
   return true;
 }
+// Decode each MP3 separately. A single PCM buffer keeps pause/resume and priority handling intact.
+async function radioWav(clips){
+  const ac=acGet();
+  if(!ac||!Array.isArray(clips)||!clips.length) throw Error('audio');
+  const chunks=await Promise.all(clips.map(async value=>{
+    const bytes=Uint8Array.from(atob(value),c=>c.charCodeAt(0));
+    const buffer=await ac.decodeAudioData(bytes.buffer);
+    const channel=buffer.getChannelData(0);
+    let a=0,b=channel.length;
+    while(a<b && Math.abs(channel[a])<.003)a++;
+    while(b>a && Math.abs(channel[b-1])<.003)b--;
+    if(b<=a)throw Error('empty clip');
+    const pad=Math.round(ac.sampleRate*.018);
+    return channel.slice(Math.max(0,a-pad),b+pad);
+  }));
+  const gap=Math.round(ac.sampleRate*.045);
+  const n=chunks.reduce((total,x)=>total+x.length+gap,-gap);
+  const data=new DataView(new ArrayBuffer(44+2*n));
+  const tag=(i,s)=>[...s].forEach((ch,j)=>data.setUint8(i+j,ch.charCodeAt(0)));
+  const u32=(i,x)=>data.setUint32(i,x,true);
+  tag(0,'RIFF');u32(4,36+2*n);tag(8,'WAVEfmt ');u32(16,16);
+  data.setUint16(20,1,true);data.setUint16(22,1,true);
+  u32(24,ac.sampleRate);u32(28,2*ac.sampleRate);data.setUint16(32,2,true);
+  data.setUint16(34,16,true);tag(36,'data');u32(40,2*n);
+  let index=44;
+  for(const chunk of chunks){
+    for(const sample of chunk){
+      data.setInt16(index,Math.round(32767*Math.min(1,Math.max(-1,sample))),true);
+      index+=2;
+    }
+    index+=gap*2;
+  }
+  return new Blob([data.buffer],{type:'audio/wav'});
+}
 async function hangBetolt(h){
   h.abort=new AbortController();
   try{
     const r=await fetch(h.url,{signal:h.abort.signal,cache:'no-store'});
     if(!r.ok) throw Error();
-    const b=await r.blob();
+    const b=r.headers?.get('content-type')?.includes('application/json') ? await radioWav(await r.json()) : await r.blob();
     if(h.vege) return;
     h.blob=URL.createObjectURL(b);
     hangEsemeny(h,'ready');
@@ -1626,6 +1662,7 @@ function hangKov(){
   const waitForClear=x=>busy && (x.m.kind==='coach'||x.m.kind==='engineer');
   for(const h of [...hangSor]){
     if(!ervenyes(h)){ hangTorol(h,'obsolete'); continue; }
+    if(h!==aktivHang && h.m.code?.startsWith('query_') && now-h.added>6000){hangTorol(h,'expired');continue;}
     if(h===aktivHang){
       if(now>h.watch) hangTorol(h,'timeout');
       else if(radioSt.engineer?.safety?.critical && ['lap','pb'].includes(h.m.kind)){
@@ -1645,7 +1682,8 @@ function hangKov(){
   if(aktivHang){
     const old=aktivHang;
     hangSzünet();
-    if(!['spot','traffic','pos','gaps'].includes(old.m.kind)) hangEsemeny(old,'paused');
+    if(h.m.code==='yellow_car' && ['game_yellow','game_yellow_0','sector_yellow_here'].includes(old.m.code)) hangTorol(old,'superseded');
+    else if(!['spot','traffic','pos','gaps'].includes(old.m.kind)) hangEsemeny(old,'paused');
     else hangTorol(old,'interrupted');
   }
   aktivHang=h;
@@ -1717,7 +1755,7 @@ function speakMsg(m){
     return;
   }
   const lang=m[curLang]?curLang:(m.lang||curLang);
-  if(csakEleven()||TTS_ON) hangFelvesz(m,lang,'/tts?id='+m.id+'&l='+lang,null);
+  if(csakEleven()||TTS_ON) hangFelvesz(m,lang,'/tts?id='+m.id+'&clips=1&l='+lang,null);
   else hangFelvesz(m,lang,null,radioSzoveg(m));
 }
 setInterval(()=>{ if(hangSor.length) hangKov(); },100);
@@ -1896,15 +1934,15 @@ window.addEventListener('message',e=>{
 });
 function drawEngineer(st){
   const labels={practice:['EDZŐ','COACH'],qualifying:['IDŐMÉRŐ','QUALIFYING'],warmup:['BEMELEGÍTÉS','WARMUP'],race:['FUTAM','RACE'],review:['JELENTÉS','REPORT']};
-  $('coachOpen').textContent=(labels[st.engineer?.mode]||labels.practice)[curLang==='en'?1:0]+' 2.0';
+  $('coachOpen').textContent=(labels[st.engineer?.mode]||labels.practice)[curLang==='en'?1:0]+' 2.1';
   drawPlan(st.engineer?.plan);
   const eng=st.engineer||{}; const L=TR[curLang]||{};
   $('radioLog').innerHTML=(eng.radio||[]).filter(m=>m.kind!=='spot').slice().reverse().map(m=>`<div class="rmsg ${m.kind}"><span class="t">${new Date(m.t*1000).toTimeString().slice(0,5)}</span><span>${radioSzoveg(m).replace(/</g,'&lt;')}${m.rc&&curLang!=='en'?`<span class="rcorig">RACE CONTROL: ${m.rc.replace(/</g,'&lt;')}</span>`:''}</span></div>`).join('') || `<div class="small" style="padding:20px 0">${curLang==='en'?'No radio messages yet.':'Még nincs rádióüzenet.'}</div>`;
   const en=curLang==='en';
   $('engStatus').innerHTML = (en?'Rule-based radio (flags, blue flag, fuel, gaps): <b>active</b><br>':'Szabály alapú rádió (zászlók, kék zászló, üzemanyag, hátrányok): <b>működik</b><br>') +
-    (eng.hasKey ? (en?'AI engineer (Claude): <b>active</b>':'AI-mérnök (Claude): <b>működik</b>') + (eng.llm&&eng.llm!=='ok'?` · <span style="color:var(--red)">${eng.llm}</span>`:'')
+    (eng.localRadio ? (en?'<b>Local radio only</b>':'<b>Csak helyi rádió</b>') : eng.hasKey ? (en?'AI engineer (Claude): <b>active</b>':'AI-mérnök (Claude): <b>működik</b>') + (eng.llm&&eng.llm!=='ok'?` · <span style="color:var(--red)">${eng.llm}</span>`:'')
                 : (en?'AI engineer: <b style="color:var(--yellow)">no API key</b> – enter it below on the PC':'AI-mérnök: <b style="color:var(--yellow)">nincs API-kulcs</b> – írd be lent, a gépen')) +
-    '<br>' + (en?'ElevenLabs voice: ':'ElevenLabs hang: ') + (eng.tts? `<b>${en?'active':'működik'}</b>` : `<b style="color:var(--yellow)">${en?'off (no key) – device voice is used':'nincs kulcs – az eszköz saját hangja szól'}</b>`) + (eng.ttsErr?` · <span style="color:var(--red)">${eng.ttsErr}</span>`:'') +
+    '<br>' + (en?'ElevenLabs voice: ':'ElevenLabs hang: ') + (eng.localRadio && eng.tts ? (en?'saved clips':'mentett hangok') : eng.tts? `<b>${en?'active':'működik'}</b>` : `<b style="color:var(--yellow)">${en?'off (no key) – device voice is used':'nincs kulcs – az eszköz saját hangja szól'}</b>`) + (eng.ttsErr?` · <span style="color:var(--red)">${eng.ttsErr}</span>`:'') +
     '<br>' + (en?'Knowledge base: ':'Tudásbázis: ') + (eng.kb? `<b>${Math.round(eng.kb/1000)} k ${en?'characters':'karakter'}</b>` : `<b style="color:var(--yellow)">${en?'missing':'hiányzik'}</b>`);
   $('bLang').textContent = en?'Language: English':'Nyelv: magyar';
   hangKijelzo();

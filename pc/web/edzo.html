@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RaceDesk · 2.0</title>
+<title>RaceDesk · 2.1</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0a1018;color:#edf4ff;font:19px/1.45 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
 header,nav,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
@@ -21,13 +21,19 @@ section:last-child{border:0}section b{text-align:right}section span{color:#b4c5d
 #plot{width:100%;height:115px;display:block;margin:10px 0}input{width:100%;accent-color:#58dfcb}
 label{color:#b4c5dc}#legend{gap:20px;font-size:17px}a{color:#82d8ff}#note{color:#ffce74;padding:0 34px}#note:not(:empty){padding-top:12px}
 @media(max-width:1100px){article,.wide,.half{grid-column:span 12}body{font-size:18px}#map{height:360px}main{padding:15px}header,nav{padding:15px}}
+#find{font:inherit;color:#fff;background:#091621;border:1px solid #3b5064;padding:9px 14px;border-radius:6px;max-width:100%}
+.counter{min-width:16%;padding:10px 16px;background:#0b141f;color:#b8cce0;border-radius:8px;flex:auto}
+.counter strong{color:#65dfc6;font-size:26px}
+.entry{border-bottom:1px solid #25374a;padding:14px 0;overflow-wrap:anywhere}
+.entry small{color:#9cb7d3}
+#older{margin-top:16px}
 </style></head>
-<body><header><b>RACEDESK <span class="good">2.0</span></b><span id="mode"></span><span id="track"></span><button id="close">× Esc</button></header>
+<body><header><b>RACEDESK <span class="good">2.1</span></b><span id="mode"></span><span id="track"></span><button id="close">× Esc</button></header>
 <nav></nav><div id="note" role="status"></div><main></main>
 <script>
 const $=i=>document.getElementById(i),en=location.search.includes('lang=en'),t=(h,e)=>en?e:h;
 document.documentElement.lang=en?'en':'hu';
-const tabs=[t('Áttekintés','Overview'),t('Ívek és fékpontok','Lines & braking'),t('Vezetői profil','Driver profile'),t('Verseny és setup','Race & setup'),t('Jelentés','Report')];
+const tabs=[t('Áttekintés','Overview'),t('Ívek és fékpontok','Lines & braking'),t('Vezetői profil','Driver profile'),t('Verseny és setup','Race & setup'),t('Jelentés','Report'),t('Rádiómemória','Radio memory')];
 const modes={practice:t('Személyi edző','Practice coach'),qualifying:t('Időmérő','Qualifying'),warmup:t('Bemelegítés','Warmup'),race:t('Versenymérnök','Race engineer'),review:t('Kiértékelés','Debrief'),monitor:t('Megfigyelés','Monitoring')};
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const num=(v,n=1,unit='')=>v==null||!Number.isFinite(v)?'—':v.toFixed(n).replace('.',en?'.':',')+unit;
@@ -152,6 +158,48 @@ function drawMap(){
  show(dist);
 }
 main.onclick=e=>{const el=e.target.closest('[data-c]');if(!el)return;corner=+el.dataset.c;dist=road.corners.find(x=>x.n===corner).apex;zoom=true;render()};
+let archiveRequest=0;
+function radioPage(){
+ return card(t('Rádiómemória','Radio memory'),
+ '<div id="counts" class="row"></div><p id="cacheNote"></p><button id="offline"></button>'+
+ para(t('Csak helyi módban a meglévő hangok szólnak. Hiányzó hangnál az üzenet a képernyőn marad. Új AI-kérés, hanggenerálás és beszédfelismerés szünetel.','Local only uses saved clips and displays missing audio as text. New AI calls, voice synthesis and speech recognition are disabled.')),'full')+
+ card(t('Rádióarchívum · ezen a gépen','Radio history · this PC'),
+ para(t('A kérdések szövegét is ezen a PC-n tároljuk. Próbáld ki például a „Mennyi üzemanyag maradt?” vagy a „Hányadik vagyok?” kérdést.','Questions are also saved on this PC. Try “How much fuel do I have?” or “What position am I in?”'))+
+ '<form class="row" id="searchForm"><input type="search" maxlength="80" id="find" placeholder="'+t('Pálya vagy üzenet','Circuit or message')+'"><button>'+t('Keresés','Search')+'</button><button type="button" id="latest">'+t('Legfrissebb','Latest')+'</button></form><div id="entries"></div><button hidden id="older">'+t('Régebbi üzenetek','Older calls')+'</button>','full');
+}
+function radioStart(){
+ const labels={local:'Helyi válasz',rule:'Szabály',pilot:'Pilóta',memory:'Mondattár',ai:'AI',created:'Létrejött',playing:'Szól',ended:'Lejátszva',muted:'Némítva',obsolete:'Elavult',expired:'Lejárt',ready:'Elkészült',unavailable:'Nincs hang',superseded:'Leváltva',interrupted:'Megszakítva',error:'Hiba',timeout:'Időtúllépés',requested:'Kérve',paused:'Szünet',resumed:'Folytatás',duplicate:'Ismétlés'};
+ const label=s=>esc(en?s:labels[s]||s);
+ async function load(before=0){
+  const id=++archiveRequest;
+  try{
+   const response=await fetch('/radio/library?before='+before+'&find='+encodeURIComponent($('find').value));
+   if(!response.ok)throw Error();
+   const a=await response.json(),s=a.stats;
+   if(id!==archiveRequest||tab!==5)return;
+   $('counts').innerHTML=[[t('Üzenet','Calls'),a.total],[t('Helyi válasz','Local replies'),s.local],[t('Mentett AI-mondatok','Saved AI phrases'),a.saved],[t('Elkerült AI-kérés','AI calls avoided'),s.avoided],[t('AI-kérés','AI requests'),s.ai],[t('Hang gyorsítótárból','Cached audio'),s.hit],[t('Összeállított hang','Joined clips'),s.joined],[t('Hanggenerálási kérés','Synthesis calls'),s.tts],[t('Újrahasznált részlet','Reused fragments'),s.reused],[t('Elküldött karakter','Characters sent'),s.characters],[t('Hiányzó helyi hang','Missing offline'),s.miss]].map(([k,v])=>'<div class="counter"><strong>'+Number(v||0)+'</strong><br>'+k+'</div>').join('');
+   $('cacheNote').textContent=a.error?t('Mentési hiba · ','Storage issue · ')+a.error:t('A 2.1-es verziótól összesítve. A köridők ezredrészeit számjegyenként hallod. Az elkerült kérések becsült darabszámok, nem számlázott kreditek. Egy összeállított hang lehet teljesen helyi is.','Totals since 2.1. Milliseconds are spoken digit by digit. Avoided calls are estimates, not billed credits. Joined audio can also be fully cached.');
+   const offline=$('offline');
+   offline.textContent=a.offline?t('Csak helyi mód · BE','Local only · ON'):t('Csak helyi mód · KI','Local only · OFF');
+   offline.setAttribute('aria-pressed',String(a.offline));
+   offline.onclick=async()=>{
+    offline.disabled=true;
+    try{
+     const r=await fetch('/beallitas',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({radio_offline:!a.offline})});
+     if(!r.ok)throw Error();
+     if(tab===5)await load(before);
+    }catch(e){offline.textContent=t('Sikertelen mentés','Save failed')}
+    finally{offline.disabled=false}
+   };
+   $('entries').innerHTML=a.rows.map(x=>'<div class="entry"><small>'+new Date(x.t*1000).toLocaleString(en?'en-GB':'hu-HU')+' · '+esc(x.track||'')+' · '+(x.lap||'–')+t('. kör',' lap')+' · '+label(x.source)+' · '+label(x.status)+(x.delay==null?'':' · '+x.delay+' ms')+'</small><div>'+esc(x.text)+'</div></div>').join('')||para(t('Nincs találat.','No results.'));
+   $('older').hidden=!a.more;
+   $('older').onclick=()=>{load(a.rows.at(-1).seq);window.scrollTo(0,0)};
+  }catch(e){if(tab===5)$('entries').textContent=t('Az archívum nem elérhető.','History unavailable.')}
+ }
+ $('searchForm').onsubmit=e=>{e.preventDefault();load()};
+ $('latest').onclick=()=>{$('find').value='';load()};
+ load();
+}
 function render(){
  const d=state.data||{},p=d.profile||{};
  document.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===tab)));
@@ -159,7 +207,8 @@ function render(){
  $('track').textContent=[state.track,state.car].filter(Boolean).join(' · ');
  const labels={yellow:t('zászló','flag'),traffic:t('forgalom','traffic'),incident:t('incidens','incident'),damage:t('sérülés','damage'),cold:t('hideg gumi','cold tyres')};
  $('note').textContent=state.error?t('Adathiba · ','Data issue · ')+state.error:!state.session?t('Várakozás a játék adataira.','Waiting for game data.'):state.state==='loading'?t('Archívum betöltése…','Loading archive…'):tab===1?'':[(d.historical&&d.n)?t('Korábbi menet · ','Earlier session · ')+d.date:'',d.excluded?.length?t('Kihagyott szakaszok · ','Excluded sections · ')+d.excluded.map(k=>labels[k]||k).join(', '):''].filter(Boolean).join(' / ');
- main.innerHTML=[overview,mapView,profile,race,report][tab](d,p);
+ main.innerHTML=[overview,mapView,profile,race,report,radioPage][tab](d,p);
+ if(tab===5){$('note').textContent='';radioStart()}
  if(tab===1)drawMap();
 }
 async function loadMap(id){
@@ -173,13 +222,14 @@ async function tick(){
  try{
   const fresh=await (await fetch('/edzo.json')).json();
   const next=String(fresh.session)+'/'+fresh.revision,changed=next!==key;
-  if(fresh.mode==='review'&&state.mode!=='review')tab=4;
+  if(tab!==5&&fresh.mode==='review'&&state.mode!=='review')tab=4;
   if(changed){
     if(fresh.session!==state.session){selected='';corner=0;dist=0;zoom=false;road={}}
     if(fresh.revision)await loadMap(selected);
     key=next;
   }
   state=fresh;
+  if(tab===5)return;
   if(changed||tab!==1||!$('map'))render();else drawMap();
  }catch(e){$('note').textContent=t('Nincs kapcsolat. Újrapróbálkozás…','No connection. Retrying…')}
  finally{fetching=false}

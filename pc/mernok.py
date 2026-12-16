@@ -24,6 +24,7 @@ from archivum import Archivum
 import setup_nevek
 import coach
 import edzo
+import radiotar
 import palyak
 import strategia
 import tervezo
@@ -243,6 +244,9 @@ class Mernok:
     def __init__(self, beall, adatmappa):
         self.beall = beall
         self.mappa = adatmappa
+        self.library = radiotar.Library(adatmappa)
+        self.message_lock = threading.RLock()
+        self.variant = 0
         self.radio_lock = threading.Lock()
         self.uzenetek = []          # rádió-napló: {id, t, text, kind}
         self.kov_id = 1
@@ -270,6 +274,8 @@ class Mernok:
         return "en" if str(self.beall.get("nyelv", "hu")).lower().startswith("en") else "hu"
 
     def api_kulcs(self):
+        if self.beall.get("radio_offline"):
+            return ""
         return (self.beall.get("anthropic_api_kulcs") or os.environ.get("ANTHROPIC_API_KEY") or "").strip()
 
     def _kb_betolt(self):
@@ -331,7 +337,7 @@ class Mernok:
                     continue
                 if x["kind"] == "engineer" and x.get("context") != getattr(self, "_tanacs_id", 0):
                     continue
-                if x["kind"] in ("lap", "pb", "gaps", "strat") and x.get("lap") != getattr(self, "_radio_kor", None):
+                if (x["kind"] in ("lap", "pb", "gaps", "strat") or getattr(x["text"],"parts",None)) and x.get("lap") != getattr(self, "_radio_kor", None):
                     continue
                 self._kiad(x["text"], x["kind"], x["rc"])
 
@@ -359,6 +365,8 @@ class Mernok:
         if not hasattr(self, "radio_lock"):
             return
         try:
+            if getattr(self, "library", None):
+                self.library.event(m,status,getattr(self,"utolso_allapot",None),getattr(self,"_radio_kor",None))
             trainer = getattr(self, "trainer", None)
             if trainer:
                 trainer.event(m, status, round((time.time()-m["t"])*1000))
@@ -375,6 +383,10 @@ class Mernok:
             pass
 
     def _kiad(self, text, kind, rc=None):
+        with getattr(self, "message_lock", threading.RLock()):
+            self._publish(text, kind, rc)
+
+    def _publish(self, text, kind, rc=None):
         most = time.time()
         if self._tiltott(kind, getattr(text, "code", "")):
             return
@@ -405,12 +417,38 @@ class Mernok:
             uz["lap"] = getattr(self, "_radio_kor", None)
         if kind == "traffic" or uz["code"] in ("slow_ahead", "stopped_ahead", "yellow_car"):
             uz["target"] = getattr(self, "_cel_auto", None)
+        if getattr(text,"parts",None):
+            uz["parts"] = text.parts
+            if kod=="query_position":
+                uz["answerPosition"] = getattr(self,"_pozicio",None)
+            uz["lap"] = getattr(self, "_radio_kor", None)
+        if getattr(text,"sectors",None):
+            uz["sectors"] = text.sectors
+            uz["liveFlag"] = True
+            uz["priority"] = -2
+        if kod=="yellow_car":
+            uz["priority"] = -3.5
+        uz["source"] = getattr(text,"source","pilot" if kind=="pilot" else "rule")
         self.radio_naplo(uz, "created")
         self.uzenetek.append(uz)
         self.kov_id += 1
         self.uzenetek = self.uzenetek[-60:]
         if kind not in ("spot",):
             self.naplo.radio(str(text))
+
+    def _local(self, parts, code, immediate=True):
+        self.variant ^= 1
+        text = Ketnyelvu(" ".join(parts), " ".join(parts), " ".join(parts))
+        text.code, text.parts, text.source = code, parts, "local"
+        self.mond(text,"engineer",azonnal=immediate)
+        self.library.count("local")
+        if self.api_kulcs():
+            self.library.count("avoided")
+
+    def _generated(self, value):
+        text = Ketnyelvu(value,value,value)
+        text.source = "ai"
+        return text
 
     def pilota_uzenet(self, szoveg, forras="irasos"):
         """A pilóta üzenete (írásban vagy rádión): bekerül a rádiónaplóba, és a mérnök válaszol rá."""
@@ -419,6 +457,31 @@ class Mernok:
         if v.get("hold"):
             kod = v.get("warning") or ("engine_hot" if v.get("hot") else "check_damage")
             self.mond(self.T(kod), "critical" if v.get("critical") else "dmg", kod, 5)
+            return
+        term = radiotar.topic(szoveg)
+        if term and getattr(self,"library",None):
+            cache_key = "definition:"+self.nyelv+":"+term
+            reply = self.library.translation(cache_key)
+            if reply:
+                text = self._generated(reply)
+                text.source = "memory"
+                self.mond(text,"engineer",azonnal=True)
+                if self.api_kulcs():
+                    self.library.count("avoided")
+                return
+            if self.api_kulcs():
+                self.q.put(("definition",(cache_key,term,self.nyelv,getattr(self,"_tanacs_id",0))))
+                return
+        key = radiotar.intent(szoveg)
+        if key and getattr(self,"library",None):
+            live = time.monotonic()-getattr(self,"last_live",-100)<2
+            plan = getattr(self,"terv",None) or {}
+            tactical = self.trainer.summary.get("tactical",{}) if self.trainer else {}
+            parts = radiotar.answer(key,self.utolso_allapot,plan,tactical,self.nyelv,self.variant) if live else None
+            if parts:
+                self._local(parts,"query_"+key)
+            else:
+                self.mond("Nincs friss adat." if self.nyelv=="hu" else "No current data.", "engineer",azonnal=True)
             return
         e = erzes_mod.felismer(szoveg)
         if e:
@@ -433,6 +496,10 @@ class Mernok:
                 t = erzes_mod.tanacs(e)
                 self.mond(self.T("erzes_szabaly", mi=Ketnyelvu(erzes_mod.leiras(e, self.nyelv), erzes_mod.leiras(e, "hu"), erzes_mod.leiras(e, "en")),
                                  t=t[0] if t else "-"), "engineer", azonnal=True)
+                return
+            if self.beall.get("radio_offline"):
+                self.mond("Csak helyi mód. Ehhez a kérdéshez AI szükséges." if self.nyelv=="hu"
+                          else "Local mode. This question requires AI.", "engineer", azonnal=True)
                 return
             self.mond(self.T("pilot_nokey"), "engineer", azonnal=True)
             return
@@ -531,6 +598,7 @@ class Mernok:
         me_car = next((c for c in st["cars"] if c.get("me")), None)
         if not me_car:
             return
+        self.last_live = time.monotonic()
         if self.naplo.szakasz(st["session"].get("track"), st["session"].get("name"), st["me"].get("carName")):
             self.korok = []             # új szakasz (más pálya / szakasz / autó): tiszta lap
         sid = self.archiv.szakasz(st["session"].get("track"), st["session"].get("name"), st["me"].get("carName"),
@@ -540,6 +608,7 @@ class Mernok:
             self.mogotte_tav.clear()
             self._kek_aktiv = False
             self._forgalom_utan = 0
+            self._yellow_group = set()
             self._sarga_all, self.sarga_szektorok, self._sarga_autok = {}, [], {}
             self._jatek_sarga_volt = False
             self._zavarok, self._tartott, self._ell, self._veszely = {}, [], {}, {}
@@ -902,6 +971,7 @@ class Mernok:
         """A szektorjelzés mindenkinek szól. A saját autó sárgája külön, elsőbbségi üzenet."""
         if fazis not in (None, 5):
             self._sarga_all = {}
+            self._yellow_group = set()
             self.sarga_szektorok = []
             return
         most = time.time()
@@ -910,6 +980,13 @@ class Mernok:
         self.sarga_szektorok = sorted(aktiv)
         box = bool(me_car.get("inPit"))
         hang = self.beall.get("szektor_sarga_hang", True) and not box
+        previous = getattr(self,"_yellow_group",set())
+        if previous and (not previous.issubset(aktiv) or sajat in previous):
+            for i in previous & aktiv:
+                if i in allapot:
+                    allapot[i]["jelzett"] = False
+            self._yellow_group = set()
+        remote = []
         for sz in sorted(aktiv, key=lambda x: (x != sajat, x)):
             a = allapot.setdefault(sz, {"ota": most})
             a.pop("tiszta", None)
@@ -929,8 +1006,17 @@ class Mernok:
                 self.mond(self.T("sector_yellow_here", s=sz), "flag")
                 a["helyi"] = a["jelzett"] = a["sajat"] = True
             elif not a.get("jelzett") and not (helyi and sz in helyi):
-                self.mond(self.T("sector_yellow", s=sz), "flag")
+                remote.append(sz)
                 a["jelzett"] = True
+        if len(remote)==1:
+            self.mond(self.T("sector_yellow", s=remote[0]), "flag")
+        elif remote:
+            hu = "Sárga zászló. Érintett szektorok: " + ", ".join(map(str,remote)) + "."
+            en = "Yellow flag in sectors " + ", ".join(map(str,remote)) + "."
+            alert = Ketnyelvu(hu if self.nyelv=="hu" else en,hu,en)
+            self._yellow_group = set(remote)
+            alert.code,alert.sectors = "multi_yellow",remote
+            self.mond(alert,"flag")
         for sz in list(allapot):
             if sz in aktiv:
                 continue
@@ -1097,6 +1183,14 @@ class Mernok:
         if ismert and not hu:
             return                                   # kezelőfelületi zaj (pl. „PIT READY”)
         if not ismert:
+            saved = self.library.translation("rc:"+t) if getattr(self,"library",None) else None
+            if saved or self.nyelv=="en":
+                value = Ketnyelvu(saved if self.nyelv=="hu" else t,saved or t,t)
+                value.source = "memory" if saved else "rule"
+                self.mond(value,"rc","g:"+t.lower(),20,rc=t)
+                if getattr(self,"library",None) and self.api_kulcs():
+                    self.library.count("avoided")
+                return
             if self.api_kulcs():
                 self.q.put(("forditas", t))          # ismeretlen üzenet: az AI mondja el a mérnök szavaival
                 return
@@ -1399,8 +1493,13 @@ class Mernok:
                 b = gap(autok[i + 1]) if i + 1 < len(autok) else "–"
                 self.mond(self.T("gaps", a=a, b=b), "gaps", "gaps", 30)
         # Claude-alapú rádió (ha van kulcs)
-        if self.api_kulcs() and szakasz == "VERSENY" and me["lap"] % 3 == 0 and getattr(self, "_radio_phase", 5) == 5 and not me_car.get("inPit") and not self._tiltott("engineer", ""):
-            self.q.put(("radio", self._osszefoglalo(st, me_car, reszletes=False)))
+        if szakasz == "VERSENY" and me["lap"] % 3 == 0 and getattr(self, "_radio_phase", 5) == 5 and not me_car.get("inPit") and not self._tiltott("engineer", ""):
+            tactical = self.trainer.summary.get("tactical",{}) if getattr(self,"trainer",None) else {}
+            parts = radiotar.race(getattr(self,"terv",None) or {},tactical,self.nyelv,getattr(self,"variant",0))
+            if parts and getattr(self,"library",None):
+                self._local(parts,"race_update",False)
+            elif self.api_kulcs():
+                self.q.put(("radio", self._osszefoglalo(st, me_car, reszletes=False)))
         # kiállás edzésen -> kiértékelés
         if szakasz in ("SZABADEDZÉS", "TESZTNAP") and me_car.get("inPit") and len(self.korok) >= 3:
             # a beállításhoz kell a pilóta érzése is: ha a legutóbbi visszajelzés óta legalább 3 kört ment, megkérdezzük
@@ -1947,6 +2046,10 @@ class Mernok:
             req = urllib.request.Request(API_URL, data=json.dumps(test).encode("utf-8"), method="POST",
                                          headers={"x-api-key": self.api_kulcs(), "anthropic-version": "2023-06-01",
                                                   "content-type": "application/json"})
+            if not self.api_kulcs():
+                raise RuntimeError("AI kikapcsolva")
+            if getattr(self,"library",None):
+                self.library.count("ai")
             with urllib.request.urlopen(req, timeout=150) as r:
                 v = json.loads(r.read().decode("utf-8"))
             resz = "".join(b.get("text", "") for b in v.get("content", []) if b.get("type") == "text")
@@ -2018,8 +2121,18 @@ class Mernok:
                     v = self._api(self.beall.get("mernok_modell_radio", "claude-haiku-5-5"), self._rendszer(), uz, 2000, folytatas=1)
                     v = v.strip().strip('"')
                     if v and v != "-" and len(v) > 2 and self._ai_ervenyes(adat):
-                        self.mond(v, "engineer")
+                        self.mond(self._generated(v), "engineer")
                     self.llm_allapot = "ok"
+                elif feladat == "definition":
+                    name,term,lang,context = adat
+                    reply = self.library.translation(name)
+                    if not reply:
+                        reply = self._api(self.beall.get("mernok_modell_radio", "claude-haiku-5-5"),
+                            ("Explain a sim racing term in one short sentence. No live data or driving instruction.",
+                             "Language: "+lang),term,500).strip()
+                        self.library.remember(name,reply)
+                    if reply and lang==self.nyelv and self._ai_ervenyes({"tanacs_id":context}):
+                        self.mond(self._generated(reply),"engineer",azonnal=True)
                 elif feladat == "forditas":
                     v = self._api(self.beall.get("mernok_modell_radio", "claude-haiku-5-5"),
                                   ("A versenyirányítás (Race Control) üzeneteit a versenymérnök mondja el a pilótának.",
@@ -2027,7 +2140,11 @@ class Mernok:
                                   "A versenyirányítás ezt az üzenetet küldte (a játék angol szövege). Mondd el a pilótának magyarul, "
                                   "legfeljebb egy-két rövid mondatban, a mértékegységet és a sorszámot betűvel. Csak a mondatot írd:\n" + str(adat),
                                   1000, folytatas=1).strip().strip('"')
-                    self.mond(Ketnyelvu(v if self.nyelv == "hu" else str(adat), v or str(adat), str(adat)), "rc", "g:" + str(adat).lower(), 20, rc=str(adat))
+                    if v and v!="-":
+                        self.library.remember("rc:"+str(adat),v)
+                    message = Ketnyelvu(v if self.nyelv=="hu" and v else str(adat),v or str(adat),str(adat))
+                    message.source = "ai"
+                    self.mond(message,"rc","g:"+str(adat).lower(),20,rc=str(adat))
                     self.llm_allapot = "ok"
                 elif feladat == "kerdes":
                     st = getattr(self, "utolso_allapot", None)
@@ -2059,7 +2176,7 @@ class Mernok:
                     if not v or (len(v) < 15 and v.endswith("…")):
                         raise RuntimeError("csonka válasz")      # „A…” helyett inkább szóljon, hogy próbáld újra
                     if v and self._ai_ervenyes(adatok):
-                        self.mond(v, "engineer", azonnal=True)
+                        self.mond(self._generated(v), "engineer", azonnal=True)
                     self.llm_allapot = "ok"
                 elif feladat == "debrief":
                     if not self.elozo:
@@ -2095,13 +2212,13 @@ class Mernok:
                 except Exception:
                     hiba = ""
                 self.llm_allapot = f"HTTP {e.code} {hiba}"[:160]
-                if feladat == "kerdes":
+                if feladat in ("kerdes","definition"):
                     self.mond(self.T("pilot_err"), "engineer", azonnal=True)
                 if feladat == "debrief":
                     self.kiertekeles.update({"busy": False, "err": self.llm_allapot})
             except Exception as e:
                 self.llm_allapot = f"hiba: {e}"[:160]
-                if feladat == "kerdes":
+                if feladat in ("kerdes","definition"):
                     self.mond(self.T("pilot_err"), "engineer", azonnal=True)
                 if feladat == "debrief":
                     self.kiertekeles.update({"busy": False, "err": self.llm_allapot})

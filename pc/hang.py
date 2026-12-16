@@ -7,6 +7,7 @@ Ugyanazt a mondatot csak egyszer kell legenerálni, a spotter rövid mondatai el
 így azok azonnal szólnak.
 """
 import hashlib
+import radiotar
 import json
 import os
 import queue
@@ -24,6 +25,7 @@ ALAP_MODELL = "eleven_flash_v2_5"   # ~100 ms, magyarul is beszél
 class Hang:
     def __init__(self, beall, adatmappa):
         self.beall = beall
+        self.library = None
         self.mappa = os.path.join(adatmappa, "hang")
         os.makedirs(self.mappa, exist_ok=True)
         self.hangok = []            # [{"id", "name"}] a fiókban elérhető hangok
@@ -56,11 +58,12 @@ class Hang:
 
     def allapot(self):
         # ttsKulcs: van ElevenLabs-kulcs – ilyenkor a gépen csak az ElevenLabs beszél (gépi hang soha, tartaléknak sem)
-        return {"tts": self.aktiv() and bool(self.hang_id()), "ttsKulcs": self.aktiv(), "ttsErr": self.hiba}
+        return {"tts": self.aktiv() and bool(self.hang_id()), "ttsKulcs": self.aktiv(), "ttsErr": self.hiba,
+                "localRadio": bool(self.beall.get("radio_offline"))}
 
     # ---------------- hanglista ----------------
     def hangok_frissit(self):
-        if not self.kulcs():
+        if not self.kulcs() or self.beall.get("radio_offline"):
             self.hangok = []
             return
         try:
@@ -79,7 +82,7 @@ class Hang:
         h = hashlib.sha1(f"{self.modell()}|{hang}|{nyelv}|{kiejtes(szoveg, nyelv)}".encode("utf-8")).hexdigest()   # a kiejtett alak a kulcs: a régi, rosszul ejtett felvételek nem jönnek elő
         return os.path.join(self.mappa, h + ".mp3")
 
-    def _ker(self, szoveg, nyelv, hang, prioritas, varj):
+    def _ker(self, szoveg, nyelv, hang, prioritas, varj, deadline=None):
         hang = hang or self.hang_id()
         if not self.aktiv() or not hang or not szoveg:
             return None
@@ -87,7 +90,7 @@ class Hang:
         with self.lock:
             if os.path.isfile(ut):
                 return ut
-            if time.monotonic() < self.szünet:
+            if self.beall.get("radio_offline") or time.monotonic() < self.szünet:
                 return None
             munka = self.folyamatban.get(ut)
             if not munka:
@@ -98,7 +101,7 @@ class Hang:
             if prioritas < munka["p"]:
                 self.seq += 1
                 munka["p"] = prioritas
-                munka["hatar"] = time.monotonic() + (varj or 180)
+                munka["hatar"] = deadline or time.monotonic() + (varj or 180)
                 self.q.put((prioritas, self.seq, szoveg, nyelv, ut, munka, hang))
         if varj:
             munka["ev"].wait(varj)
@@ -106,6 +109,45 @@ class Hang:
 
     def fajl(self, szoveg, nyelv, hang=None, varj=12.0, prioritas=2):
         return self._ker(szoveg, nyelv, hang, prioritas, varj)
+
+    def clips(self, message, text, lang, voice, timeout):
+        """One full cache hit wins. Queue missing fragments together under one deadline."""
+        if not self.aktiv() or not voice or timeout<=0 or not text:
+            return []
+        whole = self._kulcs_fajl(text,lang,voice)
+        if os.path.isfile(whole):
+            if self.library:
+                self.library.count("hit")
+            return [whole]
+        parts = (message.get("groupAudio") or radiotar.fragments(message,lang)) if message else []
+        if not 2 <= len(parts) <= 10 or not all(parts):
+            parts = [text]
+        deadline = time.monotonic()+timeout
+        priority = (message or {}).get("priority",2)
+        paths = [self._kulcs_fajl(part,lang,voice) for part in parts]
+        missing = {path:part for path,part in zip(paths,parts) if not os.path.isfile(path)}
+        if self.beall.get("radio_offline") and missing:
+            if self.library:
+                self.library.count("miss")
+            return []
+        # Queue both workers without blocking. Never repeat a failed generation in this request.
+        jobs = []
+        for path,part in missing.items():
+            self._ker(part,lang,voice,priority,0,deadline)
+            with self.lock:
+                job = self.folyamatban.get(path)
+                if job:
+                    jobs.append(job["ev"])
+        for event in jobs:
+            event.wait(max(0,deadline-time.monotonic()))
+        if not all(os.path.isfile(path) for path in paths):
+            return []
+        if self.library and len(parts)>1:
+            self.library.count("joined")
+            self.library.count("reused",len(paths)-len(missing))
+            if not missing:
+                self.library.count("hit")
+        return paths
 
     def elore(self, mondatok, hang=None):
         for szoveg, nyelv in mondatok:
@@ -120,7 +162,7 @@ class Hang:
                     continue
                 munka["p"] = -1
             try:
-                if not self.aktiv() or not self.szünet <= time.monotonic() < munka["hatar"]:
+                if self.beall.get("radio_offline") or not self.aktiv() or not self.szünet <= time.monotonic() < munka["hatar"]:
                     continue
                 test = {"text": kiejtes(szoveg, nyelv), "model_id": self.modell(), "language_code": nyelv,
                         "voice_settings": {"stability": 0.55, "similarity_boost": 0.75, "speed": 1.08}}
@@ -128,6 +170,9 @@ class Hang:
                                              data=json.dumps(test).encode("utf-8"), method="POST",
                                              headers={"xi-api-key": self.kulcs(), "content-type": "application/json",
                                                       "accept": "audio/mpeg"})
+                if self.library:
+                    self.library.count("tts")
+                    self.library.count("characters",len(test["text"]))
                 with urllib.request.urlopen(req, timeout=20) as r:
                     adat = r.read()
                 if len(adat) > 500:
@@ -154,7 +199,7 @@ class Hang:
 
     def atir(self, hang_bytes, tipus, nyelv):
         """Beszéd → szöveg (ElevenLabs Speech-to-Text, scribe_v2). A pilóta rádióüzenetéhez."""
-        if not self.kulcs():
+        if not self.kulcs() or self.beall.get("radio_offline"):
             raise RuntimeError("nincs ElevenLabs-kulcs")
         hatar = "----RaceDesk" + os.urandom(8).hex()
         kit = "m4a" if "mp4" in tipus or "m4a" in tipus or "aac" in tipus else "ogg" if "ogg" in tipus else "webm"

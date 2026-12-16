@@ -43,7 +43,7 @@ from jatekok import JATEKOK, JatekValaszto
 from frissites import Frissito
 import lmu_telemetria
 
-VERZIO = "2.0.0"
+VERZIO = "2.1.0"
 ALAP_PORT = 8765
 REST_ALAP = "http://localhost:6397"
 
@@ -1407,7 +1407,8 @@ class Kezelo(BaseHTTPRequestHandler):
         self.send_header("Content-Type", tipus)
         self.send_header("Content-Length", str(len(adat)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Access-Control-Allow-Origin", "*")
+        if not self.path.startswith("/radio/library"):
+            self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(adat)
 
@@ -1421,6 +1422,15 @@ class Kezelo(BaseHTTPRequestHandler):
                 return self._kuld(404, "text/plain", b"nincs")
             with open(f, "rb") as fh:
                 return self._kuld(200, "image/png" if f.endswith(".png") else "image/jpeg", fh.read())
+        if ut == "/radio/library" and self._helyi() and MERNOK:
+            if self.headers.get("Sec-Fetch-Site","same-origin") not in ("same-origin","none"):
+                return self._kuld(403,"text/plain",b"local")
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            cursor = q.get("before",[""])[0]
+            before = int(cursor) if re.fullmatch(r"[0-9]{1,18}",cursor) else 0
+            result = MERNOK.library.snapshot(before,q.get("find",[""])[0][:80])
+            result["offline"] = bool(MERNOK.beall.get("radio_offline"))
+            return self._kuld(200,"application/json",json.dumps(result).encode())
         if ut == "/edzo" and self._helyi():
             with open(eroforras(os.path.join("web","edzo.html")),"rb") as f:
                 return self._kuld(200, "text/html; charset=utf-8", f.read())
@@ -1515,7 +1525,20 @@ class Kezelo(BaseHTTPRequestHandler):
             varj = 12
             if m and m["kind"] in ("traffic", "spot", "flag") and not m.get("liveFlag"):
                 varj = min(varj, m["t"] + {"traffic": 1, "spot": 1.5, "flag": 5}[m["kind"]] - time.time())
-            fajl = HANG.fajl(szoveg, ny, hang, varj, (m or {}).get("priority", 2)) if szoveg and varj > 0 else None
+            if q.get("clips") and m:
+                if m.get("code")=="multi_yellow":
+                    # Use already available sector clips. No delay waiting for a new combination.
+                    m = dict(m,groupAudio=[getattr(MERNOK.T("sector_yellow",s=i),ny) for i in m["sectors"]])
+                paths = HANG.clips(m,szoveg,ny,hang,varj)
+                if len(paths)>1:
+                    clips = []
+                    for path in paths:
+                        with open(path,"rb") as f:
+                            clips.append(base64.b64encode(f.read()).decode("ascii"))
+                    return self._kuld(200,"application/json",json.dumps(clips).encode())
+                fajl = paths[0] if paths else None
+            else:
+                fajl = HANG.fajl(szoveg, ny, hang, varj, (m or {}).get("priority", 2)) if szoveg and varj > 0 else None
             if not fajl:
                 return self._kuld(503, "text/plain", b"nincs hang")
             with open(fajl, "rb") as f:
@@ -1721,6 +1744,8 @@ class Kezelo(BaseHTTPRequestHandler):
             return self._kuld(200, "application/json", json.dumps({"ok": ok, "err": MERNOK.kiertekeles.get("err")}).encode())
         if ut == "/beallitas" and MERNOK is not None:
             b = MERNOK.beall
+            if self._helyi() and isinstance(adat.get("radio_offline"),bool) and self.headers.get("Sec-Fetch-Site","same-origin")=="same-origin":
+                b["radio_offline"] = adat["radio_offline"]
             if adat.get("nyelv") in ("hu", "en"):
                 b["nyelv"] = adat["nyelv"]
             if "mernok_hang" in adat:
@@ -1880,6 +1905,8 @@ def hang_elokeszit():
     """Csak az aktív nyelv és mérnökhang hiányzó felvételeit készítjük el."""
     if not HANG or not HANG.aktiv() or not MERNOK:
         return
+    if HANG.beall.get("radio_offline") is True:
+        return
     HANG.hangok_frissit()
     ny = MERNOK.nyelv
     lista = [(v, ny) for k, v in MERNOK_SZOVEG[ny].items()
@@ -1930,7 +1957,7 @@ def fo_ciklus(mem, fd, hz, minta_hz=30):
                 extra = uzenet.pop("_extra", None)
                 if MERNOK is not None and extra is not None and "waiting" not in uzenet:
                     uzenet["hr"] = pulzus_allapot()
-                    teljes_allapot = getattr(MERNOK, "utolso_allapot", None) or {}
+                    teljes_allapot = dict(getattr(MERNOK, "utolso_allapot", None) or {})
                     teljes_allapot.update({k: v for k, v in uzenet.items()})
                     MERNOK.utolso_allapot = teljes_allapot
                     try:
@@ -2117,6 +2144,7 @@ def main():
     MERNOK.gyorsabb_forras = lambda: fd.leggyorsabb_profil(getattr(fd, "osztalyok", {}), getattr(fd, "sajat_osztaly", None))
     global HANG
     HANG = Hang(beall, adatmappa())
+    HANG.library = MERNOK.library
     global MUHOLD
     MUHOLD = Muhold(adatmappa())
     def radio_kuld(wav):
