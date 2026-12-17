@@ -21,13 +21,18 @@ ELLENORZES_MP = 6 * 3600
 
 def telepitett():
     """A telepítővel feltett változat fut-e (csak annál van foltfrissítés)."""
-    return bool(os.environ.get("RACEDESK_TELEPITES"))
+    return bool(os.environ.get("RACEDESK_TELEPITES")) and not os.environ.get("RACEDESK_PREVIEW")
 
 
 def verzio_tuple(v):
     try:
-        return tuple(int(x) for x in str(v).split("."))
-    except ValueError:
+        base, _, tag = str(v).partition("-")
+        parts = tuple(int(x) for x in base.split("."))
+        if not tag:
+            return parts+(0,)
+        name, _, number = tag.partition(".")
+        return parts+({"alpha":-3,"beta":-2,"rc":-1}[name],int(number))
+    except (ValueError, KeyError):
         return (0,)
 
 

@@ -34,7 +34,17 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+# A portable preview must never run with the installed driver's settings.
+if __name__ == "__main__" and os.path.isfile(os.path.join(os.path.dirname(__file__), "..", "preview.flag")):
+    expected=os.path.abspath(os.path.join(os.path.dirname(__file__),"..","..","Tesztadat","RaceDesk-Engineer"))
+    if (os.environ.get("RACEDESK_PREVIEW")!="1" or
+            os.path.normcase(os.environ.get("RACEDESK_ADAT",""))!=os.path.normcase(expected)):
+        raise SystemExit("Indítsd a Demo.cmd vagy az LMU.cmd fájllal.")
+
 from kormany_radio import KormanyRadio
+import edzo
+import atlasz
+import lmu_live
 from rf2_structs import rF2Extended, rF2MappedBufferVersionBlock, rF2Scoring, rF2Telemetry
 from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
@@ -43,9 +53,9 @@ from jatekok import JATEKOK, JatekValaszto
 from frissites import Frissito
 import lmu_telemetria
 
-VERZIO = "2.1.0"
+VERZIO = "3.0.0-rc.7"
 ALAP_PORT = 8765
-REST_ALAP = "http://localhost:6397"
+REST_ALAP = "http://127.0.0.1:6397"
 
 # ---------------------------------------------------------------------------
 # Fájlhelyek (PyInstaller-rel csomagolva is működjön)
@@ -82,6 +92,32 @@ def beallitasok():
         with open(ut, "w", encoding="utf-8") as f:
             json.dump(alap, f, indent=2, ensure_ascii=False)
     return alap
+
+
+def preview_ai(beall,demo):
+    """Only the live preview launcher opts in. Secrets never enter serializable settings."""
+    beall.update(radio_offline=True,elevenlabs_api_kulcs="",anthropic_api_kulcs="")
+    os.environ.pop("ELEVENLABS_API_KEY",None)
+    os.environ.pop("ANTHROPIC_API_KEY",None)
+    root=os.environ.pop("RACEDESK_LIVE_PROFILE","")
+    if demo or not root:
+        return "",""
+    try:
+        with open(os.path.join(root,"beallitasok.json"),encoding="utf-8-sig") as file:
+            profile=json.load(file)
+        with open(os.path.join(adatmappa(),"tudasbazis.md"),encoding="utf8") as file:
+            if not file.read().strip():
+                return "",""
+        keys=[profile.get(k,"") for k in ("anthropic_api_kulcs","elevenlabs_api_kulcs","elevenlabs_hang")]
+        if not all(isinstance(k,str) and k.strip() for k in keys):
+            return "",""
+        for k in ("mernok_modell_radio","mernok_modell_elemzes","elevenlabs_modell","elevenlabs_hang"):
+            if isinstance(profile.get(k),str) and profile[k].strip():
+                beall[k]=profile[k].strip()
+        beall.update(radio_offline=False,elevenlabs=True,mernok_hang=True)
+        return keys[0].strip(),keys[1].strip()
+    except (OSError,ValueError,AttributeError):
+        return "",""
 
 
 def beallitas_ment(beall):
@@ -132,6 +168,19 @@ class MegosztottMemoria:
         self.Map.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_size_t]
         self.Map.restype = ctypes.c_void_p
         self.nezetek = {}
+        self.rejects = 0
+        self.Close = k32.CloseHandle
+        self.Close.argtypes=[ctypes.c_void_p]
+        self.Unmap=k32.UnmapViewOfFile
+        self.Unmap.argtypes=[ctypes.c_void_p]
+
+    def leall(self):
+        for addr,_ in self.nezetek.values():
+            self.Unmap(addr)
+        self.nezetek.clear()
+        if getattr(self,"lmu_cim",None):
+            self.Unmap(self.lmu_cim)
+            self.lmu_cim=None
 
     def csatlakozas(self):
         for nev, (fajl, tipus) in list(PUFFEREK.items()) + list(PUFFEREK_OPC.items()):
@@ -141,6 +190,7 @@ class MegosztottMemoria:
             if not h:
                 continue
             cim = self.Map(h, self.FILE_MAP_READ, 0, 0, VB + ctypes.sizeof(tipus))
+            self.Close(h)
             if cim:
                 self.nezetek[nev] = (cim, tipus)
         return all(n in self.nezetek for n in PUFFEREK)
@@ -150,17 +200,15 @@ class MegosztottMemoria:
     LMU_MERET, LMU_STREAM_HOSSZ, LMU_STREAM = 324824, 2184, 62928
 
     def lmu_stream(self):
-        if not getattr(self, "lmu_cim", None):
-            h = self.Open(self.FILE_MAP_READ, False, "LMU_Data")
-            if not h:
-                return None
-            self.lmu_cim = self.Map(h, self.FILE_MAP_READ, 0, 0, self.LMU_MERET)
-            if not self.lmu_cim:
-                return None
+        if not self.lmu_stream_kesz():
+            return None
         n = ctypes.c_uint64.from_address(self.lmu_cim + self.LMU_STREAM_HOSSZ).value
         if not 0 < n <= 65536:
             return ""
-        return ctypes.string_at(self.lmu_cim + self.LMU_STREAM, n).split(b"\x00", 1)[0].decode("utf-8", "replace")
+        raw=ctypes.string_at(self.lmu_cim+self.LMU_STREAM,n)
+        if n!=ctypes.c_uint64.from_address(self.lmu_cim+self.LMU_STREAM_HOSSZ).value or raw!=ctypes.string_at(self.lmu_cim+self.LMU_STREAM,n):
+            return None
+        return raw.split(b"\x00",1)[0].decode("utf-8","replace")
 
     # az LMU saját telemetriája (LMU_Data): a játékos virtuális energiája, gázelvétel-jelzője, akkumulátora, időkülönbségek
     LMU_TELE_JATEKOS, LMU_TELE_VAN, LMU_TELE_INFO, LMU_TELE_MERET = 128465, 128466, 128468, 1888
@@ -170,17 +218,17 @@ class MegosztottMemoria:
         if not self.lmu_stream_kesz():
             return None
         c = self.lmu_cim
-        if not ctypes.c_bool.from_address(c + self.LMU_TELE_VAN).value:
-            return None
-        i = ctypes.c_uint8.from_address(c + self.LMU_TELE_JATEKOS).value
-        if i >= 104:
-            return None
-        b = c + self.LMU_TELE_INFO + i * self.LMU_TELE_MERET
-        f = lambda o: ctypes.c_float.from_address(b + o).value
-        ve = f(self.LMU_T_VE)
-        return {"ve": ve if 0 <= ve <= 1.0001 else (ve / 100 if 1 < ve <= 100 else None),
-                "lc": ctypes.c_uint8.from_address(b + self.LMU_T_LC).value, "soc": f(self.LMU_T_SOC),
-                "elotte": f(self.LMU_T_ELOTTE), "mogotte": f(self.LMU_T_MOGOTTE)}
+        for _ in range(3):
+            header=ctypes.string_at(c+self.LMU_TELE_JATEKOS,2)
+            i,active=header
+            if active!=1 or i>=104:
+                return None
+            b=c+self.LMU_TELE_INFO+i*self.LMU_TELE_MERET
+            raw=ctypes.string_at(b,796)
+            if raw==ctypes.string_at(b,796) and header==ctypes.string_at(c+self.LMU_TELE_JATEKOS,2):
+                return lmu_live.player(raw)
+        self.rejects+=1
+        return None
 
     def lmu_stream_kesz(self):
         if not getattr(self, "lmu_cim", None):
@@ -188,6 +236,7 @@ class MegosztottMemoria:
             if not h:
                 return False
             self.lmu_cim = self.Map(h, self.FILE_MAP_READ, 0, 0, self.LMU_MERET)
+            self.Close(h)
         return bool(self.lmu_cim)
 
     def olvas(self, nev):
@@ -197,7 +246,7 @@ class MegosztottMemoria:
         vb = rF2MappedBufferVersionBlock.from_address(cim)
         meret = ctypes.sizeof(tipus)
         adat = None
-        for _ in range(20):
+        for _ in range(5):
             eleje = vb.mVersionUpdateBegin
             if eleje != vb.mVersionUpdateEnd:
                 time.sleep(0.0005)
@@ -205,7 +254,8 @@ class MegosztottMemoria:
             adat = tipus.from_buffer_copy(ctypes.string_at(cim + VB, meret))
             if vb.mVersionUpdateBegin == eleje and vb.mVersionUpdateEnd == eleje:
                 return adat
-        return adat or tipus.from_buffer_copy(ctypes.string_at(cim + VB, meret))
+        self.rejects+=1
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -538,6 +588,12 @@ class Feldolgozo:
         self.elozo_szektor = None
         self.stint = {}
         self.inpit = {}
+        self.poll=lmu_live.Poll()
+        self.rest_beat=-100
+        self.rest_pit=None
+        self.rest_check=threading.Event()
+        self.setup_check=threading.Event()
+        self.setup_names=[]
         self.ve = -1.0
         self.idojaras = []
         self.garazs_rest = None      # az LMU REST API garázs-adatai (ha elérhető)
@@ -786,6 +842,8 @@ class Feldolgozo:
                 MUHOLD.palya(szoveg(si.mTrackName))   # pályaváltás: a régi műholdas illesztés ne maradjon meg
             self._betolt()
             self.kor_minta, self.palya_gyujt, self.akt_kor = [], [], None
+            self.invalid_lap=False
+            self.previous_invalid=False
             self.legjobb_jelolt = None
             self.kor_archiv = []
             self.racs, self.racs_latott = {}, {}
@@ -816,11 +874,16 @@ class Feldolgozo:
             ls2 = (v.mCurSector2 - v.mCurSector1) if v.mSector == 0 and v.mCurSector2 > 0 and v.mCurSector1 > 0 \
                 else (v.mLastSector2 - v.mLastSector1 if v.mLastSector2 > 0 and v.mLastSector1 > 0 else 0)
             ls3 = v.mLastLapTime - v.mLastSector2 if v.mLastLapTime > 0 and v.mLastSector2 > 0 else 0
+            pit_state = getattr(v, "mPitState", None) if v.mIsPlayer else None
+            if v.mIsPlayer:
+                if pit_state == 1 and getattr(self, "_pit_state", None) != 1:
+                    self.rest_check.set()
+                self._pit_state = pit_state
             autok.append({
-                "id": vid, "cls": cls, "num": rajtszam(m) or self.rest_szam(vid, szoveg(v.mDriverName)) or (str(self.beall.get("sajat_rajtszam") or "") if v.mIsPlayer else ""),
+                "pitState": pit_state, "id": vid, "cls": cls, "num": rajtszam(m) or self.rest_szam(vid, szoveg(v.mDriverName)) or (str(self.beall.get("sajat_rajtszam") or "") if v.mIsPlayer else ""),
                 "name": szoveg(v.mDriverName),
                 "team": self.rest_csapat(vid, szoveg(v.mDriverName), szoveg(v.mVehicleName)),
-                "me": bool(v.mIsPlayer), "pos": v.mPlace, "laps": v.mTotalLaps, "lapDist": v.mLapDist,
+                "sector": {1:1,2:2,0:3}.get(int(v.mSector)), "me": bool(v.mIsPlayer), "pos": v.mPlace, "laps": v.mTotalLaps, "lapDist": v.mLapDist,
                 "total": v.mTotalLaps * hossz + v.mLapDist, "x": v.mPos.x, "z": v.mPos.z,
                 "last": v.mLastLapTime if v.mLastLapTime > 0 else 0, "best": v.mBestLapTime if v.mBestLapTime > 0 else 0,
                 "ls1": ls1 if ls1 > 0 else 0, "ls2": ls2 if ls2 > 0 else 0, "ls3": ls3 if ls3 > 0 else 0,
@@ -853,6 +916,25 @@ class Feldolgozo:
                       if tel.mVehicles[i].mID == jv.mID), None)
         delta = 0.0
         if t is not None:
+            if (self.beall.get("jatek") or "lmu")=="lmu" and (
+                    not lmu_live.number(t.mFuel,0,5000) or not lmu_live.number(t.mElapsedTime)
+                    or not lmu_live.number(jv.mLapDist,-10000,100000)
+                    or not all(math.isfinite(x) for x in (t.mLocalVel.x,t.mLocalVel.y,t.mLocalVel.z,
+                                 t.mUnfilteredThrottle,t.mUnfilteredBrake,t.mUnfilteredSteering))):
+                return {"waiting":"Érvénytelen telemetriaminta"}
+            live=getattr(self,"lmu",None)
+            if live and (live["slot"]!=t.mID or abs(live["elapsed"]-t.mElapsedTime)>.25 or live["lap"]!=t.mLapNumber):
+                live=None
+            self.lmu=live
+            if (self.beall.get("jatek") or "lmu")=="lmu":
+                now=time.monotonic()
+                if getattr(self,"_stamp",None)!=(kulcs,si.mSession,t.mElapsedTime):
+                    self._stamp=(kulcs,si.mSession,t.mElapsedTime)
+                    self.rest_beat=now
+                self.rest_box=bool(jv.mInPits)
+                self.rest_has_ve=bool(live and live.get("ve") is not None)
+                if now-self.rest_beat>3 and not self.rest_box:
+                    return {"waiting":"LMU · Nincs friss telemetria / szünet"}
             sp = math.sqrt(t.mLocalVel.x ** 2 + t.mLocalVel.y ** 2 + t.mLocalVel.z ** 2) * 3.6
             d = jv.mLapDist
             kor_ido = t.mElapsedTime - t.mLapStartET
@@ -891,6 +973,15 @@ class Feldolgozo:
                      "x": round(t.mPos.x, 2), "z": round(t.mPos.z, 2),
                      "thr": round(t.mUnfilteredThrottle * 100, 1), "brk": round(t.mUnfilteredBrake * 100, 1),
                      "str": round(t.mUnfilteredSteering, 3), "gear": t.mGear}
+            lmu_live.trace(minta,t,live)
+            if live and live.get("invalid"):
+                self.invalid_lap=True
+                if self.kor_minta:
+                    self.kor_minta[0]["invalid"]=True
+            if not jv.mInPits and (self.beall.get("jatek") or "lmu") == "lmu" and (
+                    not self.kor_minta or getattr(self, "_last_edge", None) != (t.mLapNumber, d)):
+                minta.update(atlasz.measurement(d, getattr(jv, "mTrackEdge", None),
+                                               getattr(jv, "mPathLateral", None), hossz))
             # Kör elején a telemetria már új kört jelez, de a (ritkábban frissülő) állásadat egy pillanatig még az előző
             # kör végét mutatja (pl. 5440 m). Ha ez lenne az első minta, a kör többi mintája (0–5440 m) mind elveszne,
             # mert csak növekvő távot teszünk el: így veszett el korábban sok kör (és a legjobb kör sem frissült).
@@ -901,6 +992,8 @@ class Feldolgozo:
                 if self.legjobb:
                     delta = kor_ido - self._ido_tavnal(self.legjobb["minta"], d_minta)
                 minta["dlt"] = round(delta, 3)
+                if "edge" in minta:
+                    self._last_edge = (t.mLapNumber, d)
                 self.kor_minta.append(minta)
             elif self.kor_minta:
                 delta = self.kor_minta[-1].get("dlt", 0.0)
@@ -925,14 +1018,24 @@ class Feldolgozo:
             jnev = re.sub(r"#\s*\d+", "", szoveg(t.mVehicleName)).strip(" :·-")
             # egyedi csapatnál a járműnév "BMW GT3 Custom Team 2026": a típus a "Custom Team" előtti rész
             tipus = re.sub(r"\s*custom team.*$", "", jnev, flags=re.I).strip() if re.search(r"custom team", jnev, re.I) else ""
+            ve=live.get("ve") if live else None
+            self.ve_source="LMU" if ve is not None else None
+            if ve is None and (self.beall.get("jatek") or "lmu")=="lmu":
+                session=(kulcs,int(si.mSession))
+                if getattr(self,"ve_session",None)==session and time.monotonic()-self.poll.last.get("ve",-100)<3 and self.ve>=0:
+                    ve,self.ve_source=self.ve,"REST"
+                elif getattr(self,"ve_backup",None) and self.ve_backup[0]==session and time.monotonic()-self.ve_backup[1]<2:
+                    ve,self.ve_source=self.ve_backup[2],"REST · box"
             en = {"num": sajat.get("num", ""), "team": sajat.get("team", ""), "model": tipus,
+                  "identity": vehicle_identity(self.garazs_rest,szoveg(jv.mVehicleName),sajat.get("cls")),
                   "carName": ((sajat.get("team") + (" · " + tipus if tipus else "")) if sajat.get("team") else jnev)[:48],
                   "lap": jv.mTotalLaps + 1, "lapDist": d, "gear": t.mGear, "speed": sp, "rpm": t.mEngineRPM,
                   "pedal": {"thr": round(t.mUnfilteredThrottle * 100), "brk": round(t.mUnfilteredBrake * 100), "str": round(t.mUnfilteredSteering, 3)},
                   "maxRpm": t.mEngineMaxRPM or 9000, "delta": delta if abs(delta) < 30 and not jv.mInPits else None, "fuel": t.mFuel, "fuelCap": t.mFuelCapacity or 100,
                   "fuelPerLap": fpk,
                   # virtuális energia: élőben az LMU saját memóriájából, ha nincs, a REST-ből
-                  "ve": (getattr(self, "lmu", None) or {}).get("ve") if (getattr(self, "lmu", None) or {}).get("ve") is not None else self.ve,
+                  "systems":live, "previousInvalid":getattr(self,"previous_invalid",False),
+                  "ve":ve if ve is not None else -1.0,
                   "liftCoast": (getattr(self, "lmu", None) or {}).get("lc"), "water": t.mEngineWaterTemp, "oil": t.mEngineOilTemp,
                   "lastLap": jv.mLastLapTime if jv.mLastLapTime > 0 else 0,
                   "best": jv.mBestLapTime if jv.mBestLapTime > 0 else 0,
@@ -966,12 +1069,14 @@ class Feldolgozo:
                         "wetMin": si.mMinPathWetness, "wetAvg": si.mAvgPathWetness, "wetMax": si.mMaxPathWetness,
                         "windSpeed": round(math.sqrt(si.mWind.x ** 2 + si.mWind.y ** 2 + si.mWind.z ** 2), 1),
                         "windDir": round(math.degrees(math.atan2(si.mWind.x, si.mWind.z)) % 360) if (si.mWind.x or si.mWind.z) else None},
-            "cars": autok, "trackLen": hossz,
+            "game": self.beall.get("jatek") or "lmu", "cars": autok, "trackLen": hossz,
             # boxveszteség: a pályán mért (a saját kiállásaidból), különben az alapérték
             "pitLoss": boxveszteseg_ertek(self.beall, szoveg(si.mTrackName)),
             "sectors": [s for s in self.szektorhatar if s],
             "me": en or None,
-            "_extra": {"phase": si.mGamePhase, "sectorFlags": [int(si.mSectorFlag[i]) for i in range(3)],
+            "_extra": {"phase": si.mGamePhase,
+                       "garageSignals": None if getattr(self,"demo",False) or (self.beall.get("jatek") or "lmu")!="lmu" else
+                           (bool(si.mInRealtime),bool(jv.mInGarageStall)), "sectorFlags": [int(si.mSectorFlag[i]) for i in range(3)],
                        "blue": bool(jv.mFlag == 6), "session": si.mSession, "spot": self.spotter_adat(tel, t, sc, n, jv),
                        "mySector": {1: 1, 2: 2, 0: 3}.get(int(jv.mSector), 0), "gameMsgs": self.jatek_uzenetek(self.ext),
                        # a játék saját döntése a te autódról: 10 = sárga zászló alatt vagy (ugyanúgy autónként, mint a kék)
@@ -1008,12 +1113,25 @@ class Feldolgozo:
                    tuple((w["flat"], w["detached"]) for w in dmg.get("wheels", [])),
                    getattr(t, "mLastImpactET", 0) if dmg.get("impactMag", 0) >= 100 else 0)
             if menet != self.serules_menet:
+                self.rest_pit=None
+                self.setup_check.clear()
+                self.setup_names=[]
+                self.ve_backup=self.ve_session=None
+                self.ve=-1.0
+                self.garazs_rest=self.idojaras_rest=None
+                self.allas_rest={}
                 self.serules_menet = menet
                 self.serules_rest = self._jav = None
                 self.serules_jel = None
             if jel != self.serules_jel:
                 self.serules_jel = jel
                 self.serules_keres.set()
+        if en:
+            pit=self.rest_pit
+            if pit and pit[0]==self.serules_menet and time.monotonic()-pit[1]<75 and self.beall_serules():
+                ki["_extra"]["pitRaw"]=pit[2]
+            else:
+                ki["_extra"]["pitRaw"]=None
         if kuld_nyomvonal:
             ki["weatherHist"] = self.idojaras
             ki["garageRest"] = self.garazs_rest
@@ -1134,7 +1252,9 @@ class Feldolgozo:
 
     def _kor_vege(self, jv, t, hossz):
         minta = self.kor_minta
-        teljes = len(minta) > 50 and minta[0]["d"] < hossz * 0.05 and minta[-1]["d"] > hossz * 0.95
+        self.previous_invalid=bool(getattr(self,"invalid_lap",False))
+        self.invalid_lap=False
+        teljes = not self.previous_invalid and len(minta) > 50 and minta[0]["d"] < hossz * 0.05 and minta[-1]["d"] > hossz * 0.95
         korido = jv.mLastLapTime
         if teljes and not self.box_volt and not jv.mInPits:
             # a kör saját, mért ideje (a játék hivatalos ideje ilyenkor még az előző köré lehet)
@@ -1179,7 +1299,8 @@ def ve_kereso(adat):
                 jar(v, ut)
         elif isinstance(x, (int, float)) and not isinstance(x, bool):
             u = ut.lower()
-            if "virtual" in u and "energy" in u and "max" not in u:
+            field=re.sub("[^a-z]","",u.split(".")[-1])
+            if field in ("virtualenergy","currentvirtualenergy","virtualenergyremaining","virtualenergypercent","virtualenergyfraction"):
                 talalt.append(float(x))
     jar(adat)
     for v in talalt:
@@ -1190,16 +1311,12 @@ def ve_kereso(adat):
     return None
 
 
-GARAZS_VEGPONTOK = ["/rest/garage/UIScreen/CarSetupOverview", "/rest/garage/getPlayerGarageData",
-                    "/rest/garage/summary", "/rest/garage/PitMenu/receivePitMenu", "/rest/garage/setup"]
-
-
 def rest_json(ut, idokorlat=1.5):
     with urllib.request.urlopen(REST_ALAP + ut, timeout=idokorlat) as r:
-        nyers = r.read()
+        nyers = r.read(400001)
     if len(nyers) > 400_000:
         return None
-    return json.loads(nyers.decode("utf-8", errors="replace"))
+    return json.loads(nyers.decode("utf-8", errors="replace"),parse_constant=lambda v: None)
 
 
 def _kulcs(d, *nevek):
@@ -1275,100 +1392,119 @@ def garazs_valtozas(fd, garazs):
         pass
 
 
-def serules_szal(fd):
-    """Az ütközés utáni frissítés nem vár a garázs és az időjárás lekérésére."""
-    ujra = 0
-    while True:
-        if fd.serules_keres.wait(1.5 if ujra else 60):
+def rest_tick(fd):
+    """Single writer for local HTTP snapshots. Never block the telemetry thread."""
+    session=fd.serules_menet
+    def active():
+        return (session is not None and session==fd.serules_menet and
+                (fd.beall.get("jatek") or "lmu")=="lmu" and time.monotonic()-fd.rest_beat<3)
+    if not active():
+        return
+    if getattr(fd,"poll_session",None)!=session:
+        fd.poll_session=session
+        fd.poll=lmu_live.Poll()
+        fd.last_box=None
+        fd.last_impact=-100
+        fd.followup=None
+    poll=fd.poll
+    box=fd.rest_box
+    if box!=fd.last_box:
+        fd.last_box=box
+        for key in ("overview","garage","summary"):
+            poll.due.pop(key,None)
+    def get(key,path,period,force=False):
+        if not active():
+            return
+        result=poll.request(key,period,lambda:rest_json("/rest/"+path,1.2),force)
+        if active():
+            return result
+    now=time.monotonic()
+    if not fd.rest_has_ve:
+        value=get("ve","strategy/usage",2)
+        if value is not None:
+            v=ve_kereso(value)
+            fd.ve=v if lmu_live.number(v,0,1) else -1
+            fd.ve_session=session
+    if fd.beall_serules():
+        force=(fd.serules_keres.is_set() or fd.rest_check.is_set()) and now-fd.last_impact>=2
+        if force:
+            if fd.serules_keres.is_set():
+                fd.followup=now+1.5
             fd.serules_keres.clear()
-            ujra = 2
-        elif ujra:
-            ujra -= 1
-        menet = fd.serules_menet
-        if not menet or not fd.beall_serules():
-            continue
-        try:
-            kezdes = time.monotonic()
-            v = rest_json("/rest/garage/UIScreen/RepairAndRefuel", 2.0)
-            w = v.get("wearables") if isinstance(v, dict) else None
-            if not isinstance(w, dict) or menet != fd.serules_menet:
-                continue
-            fd.serules_rest = w
-            fd.serules_ido = kezdes
-            fd.serules_forras = menet
-            if fd.serules_rest is not None and not getattr(fd, "serules_minta_mentve", False):
-                with open(os.path.join(adatmappa(), "serules_minta.json"), "w", encoding="utf-8") as f:
-                    json.dump(v, f, ensure_ascii=False, indent=1)
-                fd.serules_minta_mentve = True
-            lny = json.dumps(fd.serules_rest, sort_keys=True)
-            if fd.serules_rest is not None and lny != getattr(fd, "serules_utolso", None):   # változásnapló (javítás utáni frissülés vizsgálatához)
-                fd.serules_utolso = lny
-                naplo = os.path.join(adatmappa(), "serules_naplo.jsonl")
-                if not os.path.exists(naplo) or os.path.getsize(naplo) < 2_000_000:
-                    with open(naplo, "a", encoding="utf-8") as f:
-                        f.write(json.dumps({"ido": time.strftime("%H:%M:%S"), "w": fd.serules_rest}, ensure_ascii=False) + "\n")
-        except Exception:
-            pass
-        time.sleep(1.0)
+            fd.rest_check.clear()
+            fd.last_impact=now
+        if fd.followup is not None and now>=fd.followup:
+            force=True
+            fd.followup=None
+        raw=get("service","garage/UIScreen/RepairAndRefuel",60,force)
+        if isinstance(raw,dict):
+            stamp=poll.last["service"]
+            fd.rest_pit=(session,stamp,raw)
+            info=raw.get("fuelInfo")
+            if isinstance(info,dict) and lmu_live.number(info.get("maxVirtualEnergy"),1) and lmu_live.number(info.get("currentVirtualEnergy"),0,info["maxVirtualEnergy"]):
+                fd.ve_backup=(session,stamp,info["currentVirtualEnergy"]/info["maxVirtualEnergy"])
+            w=raw.get("wearables")
+            if isinstance(w,dict):
+                fd.serules_rest=w
+                fd.serules_ido=stamp
+                fd.serules_forras=session
+                try:
+                    if not getattr(fd,"serules_minta_mentve",False):
+                        with open(os.path.join(adatmappa(),"serules_minta.json"),"w",encoding="utf-8") as f:
+                            json.dump(raw,f,ensure_ascii=False,indent=1)
+                        fd.serules_minta_mentve=True
+                    lny=json.dumps(w,sort_keys=True)
+                    if lny!=getattr(fd,"serules_utolso",None):
+                        fd.serules_utolso=lny
+                        path=os.path.join(adatmappa(),"serules_naplo.jsonl")
+                        if not os.path.exists(path) or os.path.getsize(path)<2000000:
+                            with open(path,"a",encoding="utf8") as f:
+                                f.write(json.dumps(dict(ido=time.strftime("%H:%M:%S"),w=w))+"\n")
+                except OSError:
+                    pass
+    if not active():
+        return
+    garage=dict(fd.garazs_rest or {})
+    changed=False
+    for name,path,period in (("overview","garage/UIScreen/CarSetupOverview",1 if box else 12),
+                             ("garage","garage/getPlayerGarageData",5 if box else 60),
+                             ("summary","garage/summary",5 if box else 60)):
+        value=get(name,path,period)
+        if isinstance(value,dict):
+            garage["/rest/"+path]=value
+            changed=True
+        elif time.monotonic()-poll.last.get(name,-1000)>max(30,period*2):
+            changed=garage.pop("/rest/"+path,None) is not None or changed
+    if changed and active():
+        fd.garazs_rest=garage
+        garazs_valtozas(fd,garage)
+    if fd.setup_check.is_set():
+        fd.setup_check.clear()
+        saved=get("setups","garage/setup",5)
+        if isinstance(saved,list):
+            fd.setup_names=[r["name"][:100] for r in saved if isinstance(r,dict) and isinstance(r.get("name"),str)][:100]
+    weather=get("weather","sessions/weather",30)
+    if weather or time.monotonic()-poll.last.get("weather",-1000)>70:
+        fd.idojaras_rest=weather
+    grid=get("grid","watch/standings",30)
+    if grid:
+        fd.allas_rest=allas_feldolgoz(grid)
+        fd.allas_minta=[{k:e.get(k) for k in ("slotID","carNumber","driverName","fullTeamName","vehicleName","vehicleFilename","player")}
+                        for e in grid if isinstance(e,dict)] if isinstance(grid,list) else grid
+    if active() and garage and grid and getattr(fd,"minta_mentve",None)!=session:
+        with open(os.path.join(adatmappa(),"rest_minta.json"),"w",encoding="utf8") as f:
+            json.dump(dict(palya_auto=fd.kulcs,garazs=garage,idojaras=fd.idojaras_rest,allas=fd.allas_minta),f,ensure_ascii=False,indent=1)
+        fd.minta_mentve=session
 
 
 def rest_szal(fd):
-    szamlalo = 0
     while True:
-        if szamlalo % 5 != 0 and fd.garazs_rest:
-            # a garázsban állított érték azonnal látsszon: a beállítás-áttekintést másodpercenként frissítjük
-            # (a többi, nagyobb garázs-végpontot csak 5 másodpercenként)
-            try:
-                v = rest_json("/rest/garage/UIScreen/CarSetupOverview", 1.5)
-                if v not in (None, {}, []):
-                    uj = dict(fd.garazs_rest)
-                    uj["/rest/garage/UIScreen/CarSetupOverview"] = v
-                    fd.garazs_rest = uj
-                    garazs_valtozas(fd, uj)
-            except Exception:
-                pass
-        if szamlalo % 5 == 0:
-            try:
-                fd.idojaras_rest = rest_json("/rest/sessions/weather")
-            except Exception:
-                fd.idojaras_rest = None
-            # A garázs-adatok helye nem dokumentált: több végpontot kérünk le, a képernyő azt mutatja,
-            # amelyikben valódi beállításértékek vannak (nem a mentett setupfájlok listája).
-            garazs = {}
-            for ut in GARAZS_VEGPONTOK:
-                try:
-                    v = rest_json(ut, 2.0)
-                    if v not in (None, {}, []):
-                        garazs[ut] = v
-                except Exception:
-                    pass
-            fd.garazs_rest = garazs or None
-            garazs_valtozas(fd, garazs)
-            try:
-                v = rest_json("/rest/watch/standings", 3.0)
-                uj = allas_feldolgoz(v)
-                if uj:                      # átmeneti hibánál / üres válasznál az utolsó jó állás marad
-                    fd.allas_rest = uj
-                fd.allas_minta = [{k: e.get(k) for k in ("slotID", "carNumber", "driverName", "fullTeamName", "vehicleName", "vehicleFilename", "player")}
-                                  for e in v] if isinstance(v, list) else v
-            except Exception:
-                pass
-            # minta mentése (pályánként egyszer), hogy a pontos formátum alapján lehessen finomítani
-            if (garazs or fd.allas_minta) and fd.kulcs and getattr(fd, "minta_mentve", None) != fd.kulcs:
-                try:
-                    with open(os.path.join(adatmappa(), "rest_minta.json"), "w", encoding="utf-8") as f:
-                        json.dump({"palya_auto": fd.kulcs, "garazs": garazs, "idojaras": fd.idojaras_rest, "allas": fd.allas_minta}, f, ensure_ascii=False, indent=1)
-                    fd.minta_mentve = fd.kulcs
-                except OSError:
-                    pass
-        szamlalo += 1
         try:
-            with urllib.request.urlopen(REST_ALAP + "/rest/strategy/usage", timeout=1.0) as r:
-                v = ve_kereso(json.loads(r.read().decode("utf-8", errors="replace")))
-                fd.ve = v if v is not None else -1.0
-        except Exception:
-            fd.ve = -1.0
-        time.sleep(1.0)
+            rest_tick(fd)
+        except Exception as exc:
+            fd.poll.failed+=1
+            fd.poll.last_error=type(exc).__name__
+        time.sleep(.25)
 
 
 # ---------------------------------------------------------------------------
@@ -1429,8 +1565,22 @@ class Kezelo(BaseHTTPRequestHandler):
             cursor = q.get("before",[""])[0]
             before = int(cursor) if re.fullmatch(r"[0-9]{1,18}",cursor) else 0
             result = MERNOK.library.snapshot(before,q.get("find",[""])[0][:80])
+            result["locked"] = bool(os.environ.get("RACEDESK_PREVIEW"))
+            result["knowledge"]=getattr(MERNOK,"kb_size",0)
+            result["claudeReady"]=bool(MERNOK.api_kulcs())
+            result["voiceReady"]=bool(HANG and HANG.kulcs() and HANG.aktiv())
             result["offline"] = bool(MERNOK.beall.get("radio_offline"))
             return self._kuld(200,"application/json",json.dumps(result).encode())
+        if ut == "/edzo/history" and self._helyi() and MERNOK:
+            q=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            sid=q.get("sid",[""])[0]
+            if not sid:
+                result=edzo.sessions(MERNOK.archiv)
+            elif sid.isascii() and sid.isdigit() and len(sid)<12:
+                result=edzo.review(MERNOK.archiv,int(sid),q.get("lap",[""])[0])
+            else:
+                result={}
+            return self._kuld(200,"application/json",json.dumps(result,ensure_ascii=False,allow_nan=False).encode())
         if ut == "/edzo" and self._helyi():
             with open(eroforras(os.path.join("web","edzo.html")),"rb") as f:
                 return self._kuld(200, "text/html; charset=utf-8", f.read())
@@ -1442,7 +1592,7 @@ class Kezelo(BaseHTTPRequestHandler):
                     q=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                     result=trainer.select(q.get("lap",[""])[0])
                 else:
-                    result=dict(trainer.summary,safety=getattr(MERNOK,"_veszely",{}))
+                    result=dict(trainer.summary,strategyError=getattr(MERNOK,"strategy_error",None),safety=getattr(MERNOK,"_veszely",{}))
             return self._kuld(200, "application/json", json.dumps(result,ensure_ascii=False).encode())
         if ut == "/ping":
             return self._kuld(200, "text/plain; charset=utf-8", f"PITWALL {VERZIO} {socket.gethostname()}".encode())
@@ -1524,7 +1674,8 @@ class Kezelo(BaseHTTPRequestHandler):
                     hang = HANG.hang_id("spotter" if m.get("kind") == "spot" else "mernok")
             varj = 12
             if m and m["kind"] in ("traffic", "spot", "flag") and not m.get("liveFlag"):
-                varj = min(varj, m["t"] + {"traffic": 1, "spot": 1.5, "flag": 5}[m["kind"]] - time.time())
+                ttl=4 if m.get("code")=="sp_spin" else {"traffic": 1, "spot": 1.5, "flag": 5}[m["kind"]]
+                varj=min(varj,m["t"]+ttl-time.time())
             if q.get("clips") and m:
                 if m.get("code")=="multi_yellow":
                     # Use already available sector clips. No delay waiting for a new combination.
@@ -1582,8 +1733,8 @@ class Kezelo(BaseHTTPRequestHandler):
             if ki["helyi"] and MERNOK is not None:      # a játékválasztó jelenlegi értéke (csak a gépnek)
                 ki["jatek"] = MERNOK.beall.get("jatek") or "lmu"
                 ki["gt7_ip"] = MERNOK.beall.get("gt7_ip") or ""
-                ki["kulcs_anthropic"] = bool(MERNOK.beall.get("anthropic_api_kulcs"))   # csak az, hogy van-e
-                ki["kulcs_eleven"] = bool(MERNOK.beall.get("elevenlabs_api_kulcs"))
+                ki["kulcs_anthropic"] = bool(MERNOK.api_kulcs())   # csak az, hogy van-e
+                ki["kulcs_eleven"] = bool(HANG and HANG.kulcs())
                 ki["udvozles_kesz"] = bool(MERNOK.beall.get("udvozles_kesz"))
                 ki["verzio"] = VERZIO
             return self._kuld(200, "application/json", json.dumps(ki).encode())
@@ -1594,6 +1745,8 @@ class Kezelo(BaseHTTPRequestHandler):
     def do_POST(self):
         ut = self.path.split("?", 1)[0]
         n = int(self.headers.get("Content-Length") or 0)
+        if ut in ("/edzo/stops","/edzo/turns","/edzo/service","/edzo/setups") and (self.headers.get("Sec-Fetch-Site","same-origin")!="same-origin" or not 0<n<=131072 or self.headers.get_content_type()!="application/json"):
+            return self._kuld(400,"application/json",b'{"ok":false}')
         if ut == "/mernok/hang" and self._helyi():
             # rádió gombnyomásra: a felvett hang → szöveg (ElevenLabs) → üzenet a mérnöknek
             if n <= 0 or n > 8_000_000:
@@ -1613,6 +1766,26 @@ class Kezelo(BaseHTTPRequestHandler):
             adat = json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n else {}
         except ValueError:
             adat = {}
+        if ut in ("/edzo/service","/edzo/setups") and self._helyi() and FD and MERNOK and isinstance(adat,dict):
+            trainer=getattr(MERNOK,"trainer",None)
+            if trainer and trainer.sid==adat.get("session") and (ut=="/edzo/setups" or FD.beall_serules()) and time.monotonic()-FD.rest_beat<3 and not getattr(FD,"demo",False):
+                (FD.setup_check if ut=="/edzo/setups" else FD.rest_check).set()
+                return self._kuld(200,"application/json",b'{"ok":true}')
+            return self._kuld(400,"application/json",b'{"ok":false}')
+        if ut == "/edzo/turns" and self._helyi() and MERNOK and isinstance(adat, dict):
+            trainer = getattr(MERNOK, "trainer", None)
+            valid = trainer and trainer.sid==adat.get("session") and trainer.import_turns(adat.get("data"))
+            return self._kuld(200 if valid else 400, "application/json", b'{"ok":true}' if valid else b'{"ok":false}')
+        if ut == "/edzo/stops" and self._helyi() and MERNOK and isinstance(adat, dict):
+            required = adat.get("remaining")
+            if ("remaining" not in adat or not getattr(MERNOK,"trainer",None) or MERNOK.trainer.mode != "race"
+                    or adat.get("session") != MERNOK.trainer.sid
+                    or (required is not None and (type(required) is not int or not 0 <= required <= 20))):
+                return self._kuld(400, "application/json", b'{"ok":false}')
+            MERNOK.required_stops = required
+            MERNOK.strat = None
+            MERNOK._terv_ido = 0
+            return self._kuld(200, "application/json", b'{"ok":true}')
         if ut == "/radio/naplo" and self._helyi() and MERNOK and isinstance(adat, dict):
             status = adat.get("status")
             if status in ("muted", "ready", "requested", "playing", "ended", "expired", "obsolete", "paused", "resumed",
@@ -1744,6 +1917,9 @@ class Kezelo(BaseHTTPRequestHandler):
             return self._kuld(200, "application/json", json.dumps({"ok": ok, "err": MERNOK.kiertekeles.get("err")}).encode())
         if ut == "/beallitas" and MERNOK is not None:
             b = MERNOK.beall
+            if os.environ.get("RACEDESK_PREVIEW"):
+                for key in ("radio_offline", "elevenlabs_api_kulcs", "anthropic_api_kulcs"):
+                    adat.pop(key,None)
             if self._helyi() and isinstance(adat.get("radio_offline"),bool) and self.headers.get("Sec-Fetch-Site","same-origin")=="same-origin":
                 b["radio_offline"] = adat["radio_offline"]
             if adat.get("nyelv") in ("hu", "en"):
@@ -1893,15 +2069,52 @@ FD = None          # a futó Feldolgozo (a legjobb kör mentéséhez)
 FORGALOM = {"hu": "Gyorsabb autó közeledik mögötted.", "en": "Faster car approaching from behind."}
 
 
+def vehicle_identity(garage,vehicle,category):
+    """Match the player's car before using a potentially stale REST snapshot."""
+    out=dict(category=category,model="",maker="",fixed=None)
+    summary=(garage or {}).get("/rest/garage/summary") or {}
+    if not isinstance(summary,dict):
+        return out
+    car=summary.get("car") or {}
+    if not isinstance(car,dict):
+        return out
+    props=car.get("displayProperties") or {}
+    if not isinstance(props,dict) or not vehicle or str(props.get("displayName") or "").strip()!=vehicle.strip():
+        return out
+    path=str(props.get("fullTreePath") or car.get("fullPathTree") or "")
+    model=path.split(",")[-1].strip()
+    maker=str(car.get("manufacturer") or "").strip()
+    setup=str(summary.get("activeSetup") or "").strip()
+    out.update(model=model[:80] if model and model!=vehicle else "",maker=maker[:36],
+               fixed=setup.casefold() in ("<fixed setup>","fixed setup") if setup else None)
+    return out
+
+
 def radio_hang(m, ny):
     # A változó időrés és távolság csak a kijelzőn marad.
     if m.get("kind") == "traffic":
         return FORGALOM[ny]
+    if ny=="hu" and m.get("code")=="track_limits":
+        decision=(m.get("rc") or "").lower()
+        if decision=="no further action":
+            return "Nincs büntetés."
+        if "invalid" in decision or "lap deleted" in decision:
+            return "Érvénytelen kör."
+    if ny=="hu" and m.get("code")=="sp_spin":
+        return "Megpördültél. Óvatosan!"
+    if ny=="hu" and m.get("code")=="impact":
+        return "Ütközés!"
+    if m.get("code")=="sector_yellow_here" and m.get("sector") in (1,2,3):
+        # Reuse the short, already cached sector announcement. Full instruction stays on screen.
+        s=m["sector"]
+        return MERNOK_SZOVEG[ny]["sector_yellow"].format(s=s,nevelo="az" if s==1 else "a")
     kod = {"slow_ahead": "sp_slow", "stopped_ahead": "sp_slow", "yellow_car": "game_yellow_0"}.get(m.get("code"))
     return MERNOK_SZOVEG[ny][kod] if kod else m.get(ny) or m["text"]
 
 
 def hang_elokeszit():
+    if os.environ.get("RACEDESK_PREVIEW"):
+        return
     """Csak az aktív nyelv és mérnökhang hiányzó felvételeit készítjük el."""
     if not HANG or not HANG.aktiv() or not MERNOK:
         return
@@ -1923,15 +2136,21 @@ def hang_elokeszit():
 def fo_ciklus(mem, fd, hz, minta_hz=30):
     """A játék adatait minta_hz-cel olvassuk (a telemetria-nyom és a coach pontossága miatt), a kijelzőknek és a
     mérnöknek viszont csak hz-cel küldünk tovább (a telefon / tévé terhelése ne nőjön)."""
-    minta_hz = max(hz, int(minta_hz or hz))
+    minta_hz = max(hz, min(60,int(minta_hz or hz)))
     per = max(1, round(minta_hz / hz))
     lepes = 1.0 / minta_hz
+    samples=0
+    frame=None
+    measured=0
+    since=time.monotonic()
+    elapsed=[]
     i = 0
     nincs_jatek_ota = 0
     while True:
         t0 = time.time()
         uzenet = None
         if not mem.csatlakozas():
+            fd.rest_beat=-100
             nincs_jatek_ota += 1
             uzenet = {"waiting": mem.varakozas() if hasattr(mem, "varakozas") else
                       "Nem fut a Le Mans Ultimate, vagy nincs bekapcsolva az rF2 Shared Memory plugin."}
@@ -1939,17 +2158,39 @@ def fo_ciklus(mem, fd, hz, minta_hz=30):
         else:
             sc = mem.olvas("allas")
             tel = mem.olvas("telemetria")
+            try:
+                fd.lmu=mem.lmu_jatekos() if hasattr(mem,"lmu_jatekos") else None
+            except (OSError,ValueError):
+                fd.lmu=None
             if i % per == 0:                    # a kiegészítő adatok elég a kimenő ütemben
                 fd.ext = mem.olvas("kiegeszito")
                 try:
                     fd.stream = mem.lmu_stream() if hasattr(mem, "lmu_stream") else None
-                    fd.lmu = mem.lmu_jatekos() if hasattr(mem, "lmu_jatekos") else None
                 except (OSError, ValueError):
                     fd.stream = None
             try:
                 kimeno = (i % per == 0)
                 kuld = kimeno and ((i // per) % max(1, hz // 2) == 0)
-                uzenet = fd.feldolgoz(sc, tel, kuld) if sc is not None else {"waiting": "Nincs futamadat."}
+                if sc is None or tel is None:
+                    # Skip a transient torn frame instead of clearing the dashboard.
+                    if time.monotonic()-fd.rest_beat<.25:
+                        time.sleep(lepes)
+                        continue
+                    uzenet={"waiting":"Nincs ellenőrzött futamadat."}
+                else:
+                    uzenet=fd.feldolgoz(sc,tel,kuld)
+                if "waiting" not in uzenet:
+                    stamp=getattr(fd,"_stamp",None)
+                    if stamp!=frame:
+                        frame=stamp
+                        samples+=1
+                    elapsed.append((time.time()-t0)*1000)
+                if time.monotonic()-since>=2:
+                    measured=round(samples/(time.monotonic()-since),1)
+                    since=time.monotonic()
+                    samples=0
+                    fd.p95=round(sorted(elapsed)[int(.95*len(elapsed))],2) if elapsed else None
+                    elapsed=[]
                 if not kimeno and "waiting" not in uzenet:
                     i += 1                     # csak mintavétel: a nyom bővült, továbbküldés nincs
                     time.sleep(max(0.0, lepes - (time.time() - t0)))
@@ -1957,11 +2198,34 @@ def fo_ciklus(mem, fd, hz, minta_hz=30):
                 extra = uzenet.pop("_extra", None)
                 if MERNOK is not None and extra is not None and "waiting" not in uzenet:
                     uzenet["hr"] = pulzus_allapot()
+                    diag=fd.poll.stats()
+                    diag["source"]=getattr(fd,"ve_source",None)
+                    extra["setups"]=fd.setup_names
+                    diag["demo"]=getattr(fd,"demo",False)
+                    diag.update(hz=minta_hz,frames=measured,p95=getattr(fd,"p95",None),rejects=getattr(getattr(mem,"forras",mem),"rejects",0),
+                                elapsedMs=round((time.time()-t0)*1000,2))
+                    if kuld and time.monotonic()-getattr(fd,"_perf", -100)>30:
+                        fd._perf=time.monotonic()
+                        try:
+                            path=os.path.join(adatmappa(),"performance.jsonl")
+                            if not os.path.exists(path) or os.path.getsize(path)<2000000:
+                                with open(path,"a",encoding="utf8") as log:
+                                    log.write(json.dumps(dict(diag,t=time.time()))+"\n")
+                        except OSError:
+                            pass
+                    uzenet["diagnostics"]=diag
                     teljes_allapot = dict(getattr(MERNOK, "utolso_allapot", None) or {})
                     teljes_allapot.update({k: v for k, v in uzenet.items()})
                     MERNOK.utolso_allapot = teljes_allapot
                     try:
                         MERNOK.lepes(teljes_allapot, extra)
+                        uzenet["lights"]=teljes_allapot.get("lights")
+                        box=(getattr(MERNOK,"terv",None) or {}).get("box") or {}
+                        if box.get("target") and box.get("now") and box["target"]<=box["now"]+1:
+                            tag=(fd.serules_menet,box["now"])
+                            if tag!=getattr(fd,"last_plan",None):
+                                fd.last_plan=tag
+                                fd.rest_check.set()
                     except Exception as e:  # a mérnök hibája soha ne állítsa le az adatküldést
                         MERNOK.llm_allapot = f"szabály-hiba: {e}"[:120]
                 if MERNOK is not None:
@@ -2043,7 +2307,7 @@ def szerver_inditas(port, args, beall):
     hatarido = time.time() + (20 if os.environ.get("RACEDESK_FRISSITVE") else 0)
     while True:
         try:
-            srv = CsendesSzerver(("0.0.0.0", port), Kezelo)
+            srv = CsendesSzerver(("127.0.0.1" if os.environ.get("RACEDESK_PREVIEW") else "0.0.0.0", port), Kezelo)
             srv.daemon_threads = True
             return srv
         except OSError as e:
@@ -2051,7 +2315,7 @@ def szerver_inditas(port, args, beall):
                 time.sleep(0.5)
                 continue
             fut = mar_fut(port)
-            if fut is not None and (os.environ.get("RACEDESK_FRISSITVE") or verzio_szam(fut) < verzio_szam(VERZIO)) \
+            if not os.environ.get("RACEDESK_PREVIEW") and fut is not None and (os.environ.get("RACEDESK_FRISSITVE") or verzio_szam(fut) < verzio_szam(VERZIO)) \
                     and not getattr(szerver_inditas, "leallitva", False):
                 # egy régebbi példány fut (pl. frissítés előtt indított): átadja a helyét ennek az újnak
                 szerver_inditas.leallitva = True
@@ -2124,6 +2388,7 @@ def main():
     ap.add_argument("--nincs-ablak", action="store_true", help="ne nyissa meg a boxfalat webapp-ablakban")
     args = ap.parse_args()
     beall = beallitasok()
+    ai_key,voice_key=preview_ai(beall,args.demo) if os.environ.get("RACEDESK_PREVIEW") else ("","")
     port = args.port or int(beall.get("port", ALAP_PORT))
     if args.demo:
         mem = DemoMemoria(args.gyorsitas)
@@ -2136,14 +2401,18 @@ def main():
         mem = JatekValaszto(beall, lmu_gyar)
     global FD, RADIO
     fd = FD = Feldolgozo(beall)
+    fd.demo=args.demo
     global MERNOK, FRISSITO
     FRISSITO = Frissito(VERZIO)
     MERNOK = Mernok(beall, adatmappa())
+    MERNOK._live_key=ai_key
     MERNOK.ment_cb = lambda: beallitas_ment(beall)     # a kitanult beállítások (pl. szektorjelző-sorrend) mentése
     MERNOK.archiv.nyom_forras = lambda: fd.kor_archiv[-1] if fd.kor_archiv else None
     MERNOK.gyorsabb_forras = lambda: fd.leggyorsabb_profil(getattr(fd, "osztalyok", {}), getattr(fd, "sajat_osztaly", None))
     global HANG
     HANG = Hang(beall, adatmappa())
+    HANG._live_key=voice_key
+    del ai_key,voice_key
     HANG.library = MERNOK.library
     global MUHOLD
     MUHOLD = Muhold(adatmappa())
@@ -2155,17 +2424,15 @@ def main():
         return szov
 
     RADIO = KormanyRadio(beall, lambda: beallitas_ment(beall), radio_kuld)
-    if os.name == "nt":
+    if os.name == "nt" and not args.demo:
         RADIO.indit()
-    else:
+    elif os.name != "nt":
         RADIO.hiba = "a kormánygomb csak Windowson érhető el"
     srv = szerver_inditas(port, args, beall)      # előbb a port: ha már fut egy példány, ez nem indul el mellette
     if srv is None:
         return
     threading.Thread(target=hang_elokeszit, daemon=True).start()
     if not args.demo:
-        if (getattr(mem, "jatek", None) or "lmu") == "lmu":
-            threading.Thread(target=serules_szal, args=(fd,), daemon=True).start()
         threading.Thread(target=rest_szal, args=(fd,), daemon=True).start()
     threading.Thread(target=fo_ciklus, args=(mem, fd, int(beall.get("frissites_hz", 10)), int(beall.get("mintavetel_hz", 30))),
                      daemon=True).start()

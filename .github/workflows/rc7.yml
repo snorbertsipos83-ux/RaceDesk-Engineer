@@ -1,0 +1,59 @@
+name: RaceDesk RC7 Windows
+on:
+  push:
+    branches: ['develop/3.0']
+    paths: ['pc/**', 'tests/**', 'telepito/**', '.github/workflows/rc7.yml', 'RC7.md']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: node tests/radio.cjs
+      - run: python -m unittest discover -s tests
+      - name: Build Windows preview
+        shell: pwsh
+        run: |
+          python -m pip install pyinstaller sounddevice pyirsdk pyyaml
+          python telepito/fuggosegek_gen.py pc telepito/_fuggosegek.py
+          pyinstaller --noconfirm --onedir --noconsole --name RaceDesk-Engineer --paths telepito --hidden-import _fuggosegek --collect-data _sounddevice_data telepito/inditas.py
+          python telepito/rc7.py dist/RaceDesk-Engineer preview RaceDesk-3.0-RC7.zip
+      - name: Test offline demo
+        shell: pwsh
+        run: |
+          $env:APPDATA="$PWD\preview\Tesztadat"
+          $env:RACEDESK_PREVIEW='1'
+          $p=Start-Process -FilePath "$PWD\preview\Program\RaceDesk-Engineer.exe" -ArgumentList '--demo','--nincs-ablak','--port','18769' -WindowStyle Hidden -PassThru
+          try {
+            Start-Sleep 8
+            $ping=Invoke-RestMethod http://127.0.0.1:18769/ping -TimeoutSec 5
+            if(!$ping.StartsWith('PITWALL 3.0.0-rc.7')){ throw 'RC7 demo failed' }
+          } finally { if(!$p.HasExited){$p.Kill()} }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RC7-Windows
+          path: RaceDesk-3.0-RC7.zip
+          if-no-files-found: error
+  prerelease:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: RC7-Windows
+      - name: Publish isolated preview once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view v3.0.0-rc.7 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create v3.0.0-rc.7 RaceDesk-3.0-RC7.zip -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'RaceDesk Engineer 3.0 RC7 · Windows' --notes 'Tesztverzió. Csomagold ki, majd indítsd a Demo.cmd vagy LMU.cmd fájlt. A stabil frissítést nem érinti. Részletek az OLVASS-EL.txt fájlban.'
+          fi

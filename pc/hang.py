@@ -40,10 +40,11 @@ class Hang:
 
     # ---------------- beállítások ----------------
     def kulcs(self):
-        return (self.beall.get("elevenlabs_api_kulcs") or os.environ.get("ELEVENLABS_API_KEY") or "").strip()
+        return (getattr(self,"_live_key","") or self.beall.get("elevenlabs_api_kulcs") or os.environ.get("ELEVENLABS_API_KEY") or "").strip()
 
     def aktiv(self):
-        return bool(self.kulcs()) and self.beall.get("elevenlabs", True)
+        cached = self.beall.get("radio_offline") and self.hang_id()
+        return bool(self.kulcs() or cached) and self.beall.get("elevenlabs", True)
 
     def hang_id(self, szerep="mernok"):
         """A mérnök és a spotter külön hangot kaphat; ha a spotteré nincs megadva, a mérnökét használja."""
@@ -115,7 +116,8 @@ class Hang:
         if not self.aktiv() or not voice or timeout<=0 or not text:
             return []
         whole = self._kulcs_fajl(text,lang,voice)
-        if os.path.isfile(whole):
+        short = lang=="hu" and (message or {}).get("code") in ("lap","pb")
+        if os.path.isfile(whole) and not short:
             if self.library:
                 self.library.count("hit")
             return [whole]
@@ -126,6 +128,8 @@ class Hang:
         priority = (message or {}).get("priority",2)
         paths = [self._kulcs_fajl(part,lang,voice) for part in parts]
         missing = {path:part for path,part in zip(paths,parts) if not os.path.isfile(path)}
+        if self.beall.get("radio_offline") and missing and os.path.isfile(whole):
+            return [whole]
         if self.beall.get("radio_offline") and missing:
             if self.library:
                 self.library.count("miss")

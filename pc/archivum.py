@@ -130,7 +130,7 @@ class Archivum:
         s1, s2 = _r(k.get("s1"), 3), _r(k.get("s2"), 3)
         s3 = _r(ido - s1 - s2, 3) if ido and s1 and s2 and ido > s1 + s2 else None
         w = idojaras or {}
-        gumi = {"hom": k.get("gumi_hok_BE_JE_BH_JH"), "karkasz": k.get("karkasz"), "kopas": k.get("kopas"), "nyomas": k.get("nyomas")}
+        gumi = {"game": k.get("game"), "length": k.get("length"), "compound": k.get("compound"), "hom": k.get("gumi_hok_BE_JE_BH_JH"), "karkasz": k.get("karkasz"), "kopas": k.get("kopas"), "nyomas": k.get("nyomas")}
         with self.lock:
             elozo = self.db.execute("SELECT uzemanyag FROM korok WHERE szakasz_id=? AND kor<? ORDER BY kor DESC LIMIT 1",
                                     (sid, k.get("kor") or 0)).fetchone()

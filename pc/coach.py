@@ -84,6 +84,38 @@ def _szakasz_pontok(nyom, a, b, hossz):
     return [p for p in nyom if a <= p["d"] < b]
 
 
+def pedal_transition(points):
+    """Signed seconds from final brake release to sustained throttle. None on incomplete data."""
+    if len(points)<4 or any(not 0 < q["t"]-p["t"] <= .25 for p,q in zip(points,points[1:])):
+        return None
+    # Ignore a downshift blip or an isolated noisy sample.
+    def sustained(i, key, threshold):
+        for p in points[i:]:
+            if p[key]<threshold:
+                return False
+            if p["t"]-points[i]["t"]>=.08:
+                return True
+        return False
+    brakes=[i for i in range(len(points)) if sustained(i,"brk",5)]
+    if not brakes:
+        return None
+    release=next((i for i in range(brakes[-1],len(points)) if points[i]["brk"]<5),None)
+    if release is None:
+        return None
+    low=next((i for i in range(release,-1,-1) if points[i]["thr"]<10),None)
+    if low is None:
+        return None
+    gas=next((i for i in range(low+1,len(points)) if sustained(i,"thr",10)),None)
+    if gas is not None:
+        return round(points[gas]["t"]-points[release]["t"],3)
+
+
+def extra_coast(e):
+    m,r=(e.get(k,{}).get("pedal_s") for k in ("most","ref"))
+    return (m is not None and r is not None and m-max(0,r)>=.20
+            and e.get("gurulas_kul_m",0)>10 and e["ido_kul"]>=.08)
+
+
 def kanyar_elemzes(nyom, apex, a, b, hossz):
     """Egy kanyar jellemzői egy körön."""
     P = _szakasz_pontok(nyom, a, b, hossz)
@@ -131,6 +163,7 @@ def kanyar_elemzes(nyom, apex, a, b, hossz):
         "gazelvetel": elv["d"] if elv else None,
         "apex": ap["d"], "min_seb": round(ap["spd"], 1), "fokozat": ap.get("gear"),
         "gaz_be": gaz_be["d"] if gaz_be else None, "gaz_teljes": round(gt_d, 1) if gaz_teljes else None,
+        "pedal_s": pedal_transition(P) if fek else None,
         "gurulas_m": round(gurulas, 1), "kijarati_seb": round(kij["spd"], 1), "ido": round(ido, 3),
     }
 
@@ -195,6 +228,12 @@ def kor_elemzes(nyom, ref, hossz, nevek=None):
              "vonal_m": vonal_elteres(nyom, ref, r["apex"], hossz)}
         e["ok"] = _ok(e)
         ki.append(e)
+    # A slower entry can pay off in the next corner. Keep raw deltas for display.
+    by_number = {e["kanyar"]: e for e in ki}
+    for e in ki:
+        following = by_number.get(e["kanyar"]+1)
+        if following and 0 < following["apex_m"]-e["apex_m"] <= 450:
+            e["linkedDelta"] = round(e["ido_kul"]+following["ido_kul"], 3)
     return ki
 
 
@@ -258,7 +297,7 @@ def _ok(e):
         okok.append("keso_gaz")
     if kj <= -4:
         okok.append("kijarat")
-    if gu >= 12:
+    if gu >= 12 and extra_coast(e):
         okok.append("gurulas")
     if e["most"]["max_fek"] < e["ref"]["max_fek"] - 15 and e["ido_kul"] > 0.05:
         okok.append("gyenge_fek")
@@ -277,9 +316,9 @@ OK_HU = {
     "kanyarseb": "az apexnél {ms} kilométer per órával lassabb voltál",
     "keso_gaz": "{gz} méterrel később adtál teljes gázt",
     "kijarat": "a kijáraton {kj} kilométer per órával lassabb voltál",
-    "gurulas": "{gu} méteren át gurultál fék és gáz nélkül",
+    "gurulas": "{gu} méterrel többet gurultál fék és gáz nélkül",
     "gyenge_fek": "a fékezés eleje gyengébb volt, nyomd erősebben az elején",
-    "szeles_vonal": "az apexnél {v} méterrel kijjebb voltál, menj közelebb a belső ívhez",
+    "szeles_vonal": "az apexnél {v} méterrel kijjebb voltál, ellenőrizd a kijárati sebességet is",
     "belso_vonal": "az apexnél {v} méterrel beljebb voltál, mint a legjobb körödön",
 }
 OK_EN = {
@@ -288,9 +327,9 @@ OK_EN = {
     "kanyarseb": "you were {ms} km/h slower at the apex",
     "keso_gaz": "you went to full throttle {gz} metres later",
     "kijarat": "you were {kj} km/h slower on the exit",
-    "gurulas": "you coasted for {gu} metres without brake or throttle",
+    "gurulas": "you coasted for {gu} more metres without brake or throttle",
     "gyenge_fek": "the initial brake pressure was lower, hit the brake harder at the start",
-    "szeles_vonal": "you were {v} metres wide at the apex, get closer to the inside",
+    "szeles_vonal": "you were {v} metres wide at the apex, check the exit speed as well",
     "belso_vonal": "you were {v} metres further inside at the apex than on your best lap",
 }
 
@@ -306,7 +345,7 @@ def ok_szoveg(e, nyelv="hu", db=2):
 
 def legfobb_tanacs(elemzes, min_veszteseg=0.12):
     """A legtöbb időt hozó kanyar, ha van rá konkrét ok."""
-    jelolt = [e for e in elemzes if e["ido_kul"] >= min_veszteseg and e["ok"]]
+    jelolt = [e for e in elemzes if e["ido_kul"] >= min_veszteseg and e.get("linkedDelta", min_veszteseg) >= min_veszteseg and e["ok"]]
     return max(jelolt, key=lambda e: e["ido_kul"]) if jelolt else None
 
 

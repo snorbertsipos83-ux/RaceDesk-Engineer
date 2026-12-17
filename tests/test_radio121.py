@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pc"))
 from mernok import Mernok
-from pitwall import Feldolgozo, serules_szal
+from pitwall import Feldolgozo, rest_tick
 
 
 class Daytona(unittest.TestCase):
@@ -92,12 +92,22 @@ class Daytona(unittest.TestCase):
         self.assertEqual([x["position"] for x in self.m.uzenetek],[54])
 
     def test_gyors_frissites(self):
-        fd=Mock(serules_menet=("track",10),serules_minta_mentve=True)
-        fd.serules_keres.wait.side_effect=[True,False,StopIteration]
+        fd=Feldolgozo({})
+        fd.serules_menet=("track",10)
+        fd.serules_minta_mentve=True
         fd.serules_utolso='{}'
-        with patch("pitwall.rest_json",return_value={"wearables":{}}) as get, patch("pitwall.time.sleep"):
-            with self.assertRaises(StopIteration):
-                serules_szal(fd)
-        self.assertEqual(get.call_count,2)
+        fd.rest_box=False
+        fd.rest_has_ve=True
+        fd.rest_beat=100
+        fd.serules_keres.set()
+        requests=[]
+        def fetch(path,timeout):
+            if path.endswith("RepairAndRefuel"):
+                requests.append(clock.return_value)
+                return {"wearables":{}}
+        with patch("pitwall.rest_json",side_effect=fetch),patch("pitwall.time.monotonic",return_value=100) as clock:
+            for now in [100,100.25,101,101.5,102]:
+                clock.return_value=now
+                rest_tick(fd)
+        self.assertEqual(requests,[100,101.5])
         self.assertEqual(fd.serules_forras,fd.serules_menet)
-        self.assertLess(fd.serules_keres.wait.call_args_list[1].args[0],3)
