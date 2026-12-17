@@ -2455,9 +2455,16 @@ def main():
         return szov
 
     RADIO = KormanyRadio(beall, lambda: beallitas_ment(beall), radio_kuld)
-    if os.name == "nt" and not args.demo:
+    if os.name == "nt" and args.demo:
+        # Probe the packaged audio dependency without opening an input stream or polling buttons.
+        try:
+            from kormany_radio import SoundDeviceMikrofon
+            RADIO.mik = SoundDeviceMikrofon()
+        except Exception as exc:
+            RADIO.hiba = f"mikrofon nem érhető el: {exc}"
+    elif os.name == "nt":
         RADIO.indit()
-    elif os.name != "nt":
+    else:
         RADIO.hiba = "a kormánygomb csak Windowson érhető el"
     srv = szerver_inditas(port, args, beall)      # előbb a port: ha már fut egy példány, ez nem indul el mellette
     if srv is None:
