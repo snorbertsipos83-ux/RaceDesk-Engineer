@@ -1643,6 +1643,7 @@ function ervenyes(h){
   if(c==='fenyszoro' && (e.inPit||st.lights?.en!==false||!st.lights.dark||st.me?.speed<30)) return false;
   if(c==='sp_off' && hangSor.some(x=>x.m.code==='sp_spin' && x.blob))return false;
   if(c==='impact' && !h.started && hangSor.some(x=>x.m.code==='dmg'&&Math.abs(x.added-h.added)<2500&&x.blob))return false;
+  if(['rejoin_local','rejoin_rc'].includes(c) && (e.inPit||e.garageMenu||st.me?.speed>35))return false;
   if(c==='sp_spin' && (e.inPit||st.me?.speed>=120)) return false;
   if(c==='pit_cancel' && (e.inPit||st.cars?.find(car=>car.me)?.pitState!==0)) return false;
   if(c==='pit_request' && (e.inPit||st.cars?.find(car=>car.me)?.pitState!==1)) return false;
@@ -1781,6 +1782,8 @@ function hangKov(){
       !(x.m.code==='sector_yellow' && x.m.sector!==eng.mySector && !x.started && now-x.added<950) &&
       !(radioSt.engineer?.safety?.critical && ['lap','pb'].includes(x.m.kind)));
   if(!h||aktivHang && aktivHang.p<=h.p) return;
+  if(aktivHang && h.m.code==='sector_yellow' && h.m.sector!==eng.mySector &&
+      ['sp_spin','sp_off','rejoin_local','rejoin_rc'].includes(aktivHang.m.code))return;
   if(aktivHang && ['sector_clear','yellow_passed'].includes(h.m.code) && ['pb','lap','traffic','spot'].includes(aktivHang.m.kind)) return;
   if(aktivHang){
     const old=aktivHang;
@@ -2125,6 +2128,12 @@ function frissitesFigyel(){
     if(a.folyamat){ $('frissBar').style.display='flex'; $('frissSzoveg').textContent=(curLang==='en'?'Updating… ':'Frissítés… ')+a.folyamat; $('frissGomb').style.display='none'; return; }
     if(!a.uj||elrejtve){ if(!a.hiba) $('frissBar').style.display='none'; return; }
     $('frissBar').style.display='flex'; $('frissGomb').style.display='';
+    if(a.preview){
+      $('frissSzoveg').textContent=(curLang==='en'?'Test release available · ':'Új tesztverzió · ')+a.uj;
+      $('frissGomb').textContent=curLang==='en'?'Download ZIP':'ZIP letöltése';
+      $('frissGomb').onclick=()=>window.open(a.telepito,'_blank','noopener');
+      return;
+    }
     if(a.teljes_kell){ $('frissSzoveg').textContent=(curLang==='en'?`New version ${a.uj} – needs the full installer`:`Új verzió: ${a.uj} – ehhez a teljes telepítő kell`);
       $('frissGomb').textContent=curLang==='en'?'Download installer':'Telepítő letöltése'; $('frissGomb').onclick=()=>window.open(a.telepito,'_blank'); return; }
     const kb=Math.max(1,Math.round(a.meret/1024));

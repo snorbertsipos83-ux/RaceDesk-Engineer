@@ -102,6 +102,7 @@ PONTOS = {
     "illegal pass": "Szabálytalan előzés.",
     "warning: accelerating too early": "Figyelmeztetés: túl korán gyorsítottál.",
     "warning: driving too slow under yellow": "Figyelmeztetés: túl lassan mész a sárga alatt.",
+    "skipping formation lap": "A felvezető kör kimarad.",
     "warning: driving too slow": "Figyelmeztetés: túl lassan mész.",
     "warning: you are ahead of the car you should be following": "Figyelmeztetés: előrébb vagy annál az autónál, amelyet követned kellene.",
     "driving too slow": "Túl lassan mész.",

@@ -53,7 +53,7 @@ from jatekok import JATEKOK, JatekValaszto
 from frissites import Frissito
 import lmu_telemetria
 
-VERZIO = "3.0.0-rc.7"
+VERZIO = "3.0.0-rc.9"
 ALAP_PORT = 8765
 REST_ALAP = "http://127.0.0.1:6397"
 
@@ -1827,7 +1827,11 @@ class Kezelo(BaseHTTPRequestHandler):
             return self._kuld(200, "application/json", b'{"ok":true}')
         if ut == "/frissites/ellenoriz" and FRISSITO is not None and self._helyi():
             try:
-                ki = FRISSITO.ellenoriz()
+                if os.environ.get("RACEDESK_PREVIEW") and not getattr(FD,"demo",True):
+                    import rc9
+                    ki=rc9.check_release(VERZIO)
+                else:
+                    ki = FRISSITO.ellenoriz()
             except Exception as e:
                 ki = dict(FRISSITO.adatok(), hiba=f"Nem sikerült ellenőrizni: {e}"[:200])
             return self._kuld(200, "application/json", json.dumps(ki).encode())

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RaceDesk · 3.0 RC7</title>
+<title>RaceDesk · 3.0 RC9</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0a1018;color:#edf4ff;font:19px/1.45 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
 header,nav,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
@@ -32,8 +32,17 @@ label{color:#b4c5dc}#legend{gap:20px;font-size:17px}a{color:#82d8ff}#note{color:
 .effects thead{color:#a7bacd}.effects tbody tr:hover{background:#1b2c40}
 .meter{display:inline-block;width:52%;margin-right:12px;background:#233249;border-radius:4px;overflow:hidden}
 .meter,.meter i{height:8px}.meter i{display:block;border-radius:4px}
+body{background:linear-gradient(150deg,#071527,#070e18 65%);min-height:100vh;font-size:clamp(16px,1.08vw,20px)}
+header{border-top:4px solid #45d6ec;background:linear-gradient(105deg,#0b3153,#0d1930 58%,#122540);padding-block:16px}
+header b{font-style:italic;letter-spacing:1.6px}header b:before{content:"";display:inline-block;width:28px;height:17px;transform:skew(-22deg);background:repeating-linear-gradient(90deg,#61e2fb 0 6px,transparent 6px 10px);margin-right:12px}
+#track{color:#f3f8ff}#mode{border-radius:4px}nav{background:#0d1930;padding:0 3vw;gap:4px}nav button{padding:13px;border-radius:0;color:#b9ccdc;border-bottom:3px solid transparent}nav button[aria-pressed=true]{color:white;background:#143654;border-color:#4fe1ef}
+article{border-radius:6px;border-color:#203955;background:linear-gradient(155deg,#102338,#0d192a)}
+article h2{color:#adcbe4;font-size:14px}article h2:before{content:"";border-left:3px solid #4fe1ef;margin-right:10px}
+.split9{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}.split9 div{padding:10px;background:#071729;border-radius:5px}.split9 b{font-size:1.18em;display:block}
+#map{background:radial-gradient(ellipse,#172b43,#091526);border-radius:6px}
+@media(max-width:700px){nav{overflow:auto;flex-wrap:nowrap}nav button{white-space:nowrap}header,main{padding:12px}.split9{grid-template-columns:1fr}}
 </style></head>
-<body><header><b>RACEDESK <span class="good">3.0 RC7</span></b><span id="mode"></span><span id="track"></span><select id="history" style="max-width:100%;min-width:0" aria-label="Session"><option value="">Élő</option></select><button id="close">× Esc</button></header>
+<body><header><b>RACEDESK <span class="good">3.0 RC9</span></b><span id="mode"></span><span id="track"></span><select id="history" style="max-width:100%;min-width:0" aria-label="Session"><option value="">Élő</option></select><button id="close">× Esc</button></header>
 <nav></nav><div id="note" role="status"></div><main></main>
 <script>
 const $=i=>document.getElementById(i),en=location.search.includes('lang=en'),t=(h,e)=>en?e:h;
@@ -145,6 +154,26 @@ function turnName(n){
  const name=road?.corners?.find(x=>x.n===n)?.name;
  return esc(name||('S'+n));
 }
+function loss9(c){
+ if(!c?.lossParts)return '';
+ const names=[t('Bejárat','Entry'),t('Közép','Middle'),t('Kijárat','Exit')];
+ const e=c.evidence;
+ return '<h3>'+t('Legjobb másik tiszta szakasz','Best other clean section')+' · #'+c.benchmark.sid+' / '+c.benchmark.lap+'</h3>'+
+ '<div class="split9">'+c.lossParts.map((x,i)=>'<div>'+names[i]+'<b class="'+change(x)+'">'+signed(x,3)+'</b></div>').join('')+'</div>'+
+ row(t('Szakasz összesen','Section total'),signed(c.lossTotal,3),change(c.lossTotal))+
+ (e?para(names[e.part]+t(' · medián eltérések',' · median differences'))+
+ row(t('Sebesség','Speed'),signed(e.changes[0],1,' km/h'))+
+ row(t('Fék / gáz · százalékpont','Brake / throttle · percentage points'),signed(e.changes[1],1,'')+' / '+signed(e.changes[2],1,''))+
+ para(t('Ezek együtt változtak az idővel. A következő körön egy dolgot változtass.','Observed together with the time difference. Change one input on your next lap.')):'');
+}
+function progress9(d){
+ const h=d.progress||[];
+ if(!h.length)return '';
+ return card(t('Fejlődés · azonos pálya és autó','Progress · same circuit and car'),
+ '<div style="overflow:auto"><table class="effects"><thead><tr>'+[t('Menet','Session'),t('Érvényes kör','Valid laps'),t('Legjobb','Best'),t('Medián','Median'),t('Medián változása','Median change')].map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+
+ h.map((x,i)=>'<tr><td>'+esc(x.date)+' · #'+x.sid+'</td><td>'+x.laps+'</td><td>'+clock(x.best)+'</td><td>'+clock(x.pace)+'</td><td>'+(i?signed(x.pace-h[i-1].pace,3):'—')+'</td></tr>').join('')+'</tbody></table></div>'+
+ para(t('Legfeljebb 12 menet az utolsó 512 érvényes körből. Az időjárás és a beállítások eltérhetnek.','Up to 12 sessions from the latest 512 valid laps. Conditions and setups can vary.')),'full');
+}
 function phases(c){
  if(!c?.phases)return '';
  const labels={entry:t('Bejárat','Entry'),mid:t('Kanyarközép','Mid-corner'),exit:t('Kijárat','Exit')};
@@ -157,6 +186,7 @@ function phases(c){
    const pair=(key,unit)=>num(m[key],2,unit)+' / '+num(r[key],2,unit);
    return '<h3>'+labels[x.phase]+'</h3>'+row(t('Sebesség','Speed'),pair('speed',' km/h'))+
      row(t('Kormányállás nagysága','Steering magnitude'),pair('steering',''))+row('TC',pair('tc',' s'))+row('ABS',pair('abs',' s'))+
+     (x.toAI?.every(v=>v!=null)?row(t('Eltérés az AI-ívtől','Distance to AI line'),x.toAI.map(v=>num(v,2,' m')).join(' / ')):'')+
      (x.hint?para(hints[x.hint]+' · '+x.count+t(' kör',' laps')):'');
  }).join('')+para(t('Saját / referencia. Az ív és a kormánymozgás alapján csak becsülhető az autó egyensúlya.','Lap / reference. Path and steering only suggest balance.'));
 }
@@ -204,6 +234,14 @@ function plans(){
    (p.save?row(t('Fogyasztáscsökkentés','Consumption reduction'),num(p.save.percent,1,'%'))+row(t('Időkeret körönként','Break-even pace cost'),num(p.save.breakEven,2,' s')):'')+
    para((p.limits||[]).map(k=>names[k]).join(' · ')||t('A gumihatás egy friss szettet feltételez.','Tyre model assumes fresh tyres.')),'half')+options;
 }
+function setup9(s){
+ if(!s?.choice)return '';
+ return row(t('Szóródási küszöb','Variability threshold'),num(s.noise,3,' s'))+para({
+ repeat:t('Az eltérés a szóródáson belül van. Ismételd meg a próbát hasonló üzemanyaggal.','Within lap variability. Repeat with similar fuel.'),
+ current:t('A jelenlegi beállítással jobb a medián. Az előzővel ismételd meg az ellenpróbát.','Current setup has a faster median. Cross-check with the previous setup.'),
+ previous:t('Az előző beállítással jobb volt a medián. Ellenőrizd újra azonos gumival.','Previous setup had a faster median. Retest on matching tyres.')
+ }[s.choice]);
+}
 function race(d){
  const r=state.tactical||{},plan=state.plan||{},box=plan.box||{},setup=d.setup;
  const opp=(o,title)=>card(title,!o?para(wait):'<strong>#'+esc(o.num)+'</strong>'+row(t('Becsült rés','Estimated gap'),num(o.gap,2,' s'))+row(t('Ellenfél mért körei','Opponent laps'),o.samples||'—')+row(t('Közeledés','Closing'),signed(o.gain,2,t(' s/kör',' s/lap')))+row(t('Utolérés','Catch in'),num(o.catch,1,t(' kör',' laps')))+row(t('Legnagyobb közeledés','Most gain'),o.sector?'S'+o.sector:'—'));
@@ -211,7 +249,7 @@ function race(d){
  card(t('Várható forgalom kiállás után','Projected pit traffic'),(r.windows||[]).map(x=>row(x.lap+t('. kör',' · lap'),num(x.space,1,' s'),x.space<2?'bad':'good')).join('')+para(t('Becsült legközelebbi autó az utolsó körtempók és a boxidő alapján. Mások kiállása változtathat rajta.','Nearest projected car using last lap pace and pit loss. Other stops may change this.')))+
  card(t('Etapterv','Stint plan'),row(t('Üzemanyag','Fuel'),num(state.fuel,1,' L'))+row(t('Hatótáv','Range'),num(box.range,1,t(' kör',' laps')))+row(t('Boxablak','Pit window'),box.target?box.start+' – '+box.end:'—')+row(t('Mért kiszolgálás','Measured service'),num(box.service,1,' s'))+row(t('Céltartalék','Reserve'),num(box.margin,2,t(' kör',' laps')))+row(t('Gumi 40%-ig','Tyre to 40%'),num(plan.tyres?.laps,1,t(' kör',' laps')))+row(t('Nedvesség változása','Track wetness change'),signed(state.wetTrend,1,t(' százalékpont',' pp'))),'half')+
  (state.identity?.fixed?card(t('Fix beállítás','Fixed setup'),para(t('A következő etapban egy vezetési feladatra koncentrálj.','Focus on one driving exercise next stint.')),'half'):
- card(t('Setup · egy változtatás egyszerre','Setup · one change at a time'),(setup?row('#'+setup.b+' vs #'+setup.a+' · '+setup.m+' / '+setup.n,signed(setup.delta,3),change(setup.delta)):para(t('Két beállításhoz legalább három-három szűrt kör kell.','Two setups need at least three filtered laps each.')))+para(plan.setup?.tc?t('Ismétlődő kijárati veszteség. Azonos körülmények között próbálj egyetlen TC-lépést, majd hasonlítsd össze.','Repeated exit losses. Test a single TC step in matching conditions and compare.'):plan.setup?.delta!=null?t('Ellenőrizd a nyomást. Közép és váll közötti hőkülönbség ','Check pressures. Centre vs shoulder difference ')+signed(plan.setup.delta,1,' °C'):t('Az eltérés több tényezőtől függhet. A program nem állítja át az autót.','Differences may have several causes. Car settings stay unchanged.')),'half'))
+ card(t('Setup · egy változtatás egyszerre','Setup · one change at a time'),setup9(setup)+(setup?row('#'+setup.b+' vs #'+setup.a+' · '+setup.m+' / '+setup.n,signed(setup.delta,3),change(setup.delta)):para(t('Két beállításhoz legalább három-három szűrt kör kell.','Two setups need at least three filtered laps each.')))+para(plan.setup?.tc?t('Ismétlődő kijárati veszteség. Azonos körülmények között próbálj egyetlen TC-lépést, majd hasonlítsd össze.','Repeated exit losses. Test a single TC step in matching conditions and compare.'):plan.setup?.delta!=null?t('Ellenőrizd a nyomást. Közép és váll közötti hőkülönbség ','Check pressures. Centre vs shoulder difference ')+signed(plan.setup.delta,1,' °C'):t('Az eltérés több tényezőtől függhet. A program nem állítja át az autót.','Differences may have several causes. Car settings stay unchanged.')),'half'))
 }
 function exercise(d){
  const x=d.exercise;
@@ -233,8 +271,8 @@ let composite=false;
 function mapView(d){
  if(!road.ref?.length||!road.current?.length)return card(t('Pályatérkép','Circuit'),para(t('Teljes, pozícióval mentett kör szükséges.','Needs a full lap with position data.')),'full');
  const c=road.corners.find(x=>x.n===corner);
- return card(t('Körök összevetése','Lap comparison'),'<div class="row"><select id="laps">'+(road.options||[]).map(o=>'<option value="'+o.id+'" '+(o.id===road.revision?'selected':'')+'>'+esc(o.date)+' · '+o.lap+t('. kör',' · lap')+' · '+clock(o.time)+'</option>').join('')+'</select><button id="whole">'+t('Teljes pálya','Full track')+'</button><button id="zoom">'+(zoom?t('Távolítás','Zoom out'):t('Nagyítás','Zoom in'))+'</button>'+(road.ideal?.length?'<button id="ideal" aria-pressed="'+composite+'">'+t('Narancs · legjobb szakaszok','Orange · best segments')+'</button>':'')+'</div><svg id="map" viewBox="0 0 920 420"></svg><div id="legend" class="row"><b style="color:#ff81ce">'+t('● Saját autó · mintavétel','● Own car · sampled')+'</b><b class="good">● '+t('Referencia','Reference')+' '+clock(road.refTime)+'</b><b class="blue">● '+t('Vizsgált kör','Selected lap')+'</b><b class="bad">● '+t('Veszteség','Loss')+'</b><b class="gold">◆ '+t('Fék','Brake')+'</b><b class="purple">◆ '+t('Teljes gáz','Full throttle')+'</b><b class="purple">'+t('┄ Padlógázas ív','┄ Flat-out bend')+'</b></div><svg id="plot" viewBox="0 0 920 115" preserveAspectRatio="none"></svg><input aria-label="'+t('Távolság','Distance')+'" id="scrub" type="range" min="0" max="'+Math.floor(road.length)+'" value="'+dist+'"><div id="sample"></div>','wide')+
- card(t('Kanyar kiválasztása','Choose turn'),'<div class="row">'+road.corners.map(x=>'<button data-c="'+x.n+'" aria-pressed="'+(x.n===corner)+'">'+esc(x.name||('S'+x.n))+'</button>').join('')+'</div><br>'+(c?'<strong>'+esc(c.name||('S'+c.n))+' · '+c.apex+' m</strong>'+(c.valid?row(t('Időeltérés','Time delta'),signed(c.delta,3),change(c.delta))+row(t('Következővel együtt','With next turn'),signed(c.linkedDelta,3),change(c.linkedDelta))+row(t('Ív a csúcspontnál','Line at apex'),signed(c.line,2,' m'))+row(t('Fékpont','Brake point'),signed(c.brake,0,' m'))+row(t('Fékpontok tartománya','Braking range'),num(c.brakeRange,1,' m'))+row(t('Teljes gáz','Full throttle'),signed(c.gas,0,' m'))+row(t('Fék → gáz · saját / referencia','Brake → throttle · lap / reference'),signed(c.pedal,2)+' / '+signed(c.refPedal,2))+para(t('Pozitív idő = szünet, negatív = a pedálok együttes használata.','Positive time means a pause, negative means overlapping inputs.'))+row(t('Kijárat','Exit speed'),signed(c.exit,1,' km/h'))+para(t('Pozitív íveltérés = beljebb. Pozitív pedáltáv = később.','Positive line offset means tighter. Positive pedal distance means later.')):para(t('Kizárt vagy nem összehasonlítható szakasz.','Excluded or incomparable section.'))):para(t('Válassz kanyart vagy kattints a pályára. A csúszkával visszanézheted a sebességet és a pedálokat.','Select a corner or click the track. Scrub for speed and pedal data.')))+phases(c)+para(t('A sárga és lila pontok a referencia mért értékei. S = mért szakasz, T = azonosított kanyar.','Yellow and purple markers come from the reference. S = measured segment, T = identified turn.')))+
+ return card(t('Körök összevetése','Lap comparison'),'<div class="row"><select id="laps">'+(road.options||[]).map(o=>'<option value="'+o.id+'" '+(o.id===road.revision?'selected':'')+'>'+esc(o.date)+' · '+o.lap+t('. kör',' · lap')+' · '+clock(o.time)+'</option>').join('')+'</select><button id="whole">'+t('Teljes pálya','Full track')+'</button><button id="zoom">'+(zoom?t('Távolítás','Zoom out'):t('Nagyítás','Zoom in'))+'</button>'+(road.ideal?.length?'<button id="ideal" aria-pressed="'+composite+'">'+t('Narancs · legjobb szakaszok','Orange · best segments')+'</button>':'')+'</div><svg id="map" viewBox="0 0 920 420"></svg><div id="legend" class="row">'+(road.personal && road.personal.sid+'-'+road.personal.lap!==road.revision?'<b style="color:#ffda50">'+t('Saját legjobb tiszta kör','Personal clean best')+' · '+clock(road.personal.time)+'</b>':'')+(road.aiLine?'<b style="color:#fff">┄ LMU FASTEST · '+esc(road.aiLayout)+'</b><b style="color:#99adbf">'+t('Pályaszélek','Track edges')+'</b>':'')+'<b style="color:#ff81ce">'+t('● Saját autó · mintavétel','● Own car · sampled')+'</b><b class="good">● '+t('Referencia','Reference')+' '+clock(road.refTime)+'</b><b class="blue">● '+t('Vizsgált kör','Selected lap')+'</b><b class="bad">● '+t('Veszteség','Loss')+'</b><b class="gold">◆ '+t('Fék','Brake')+'</b><b class="purple">◆ '+t('Teljes gáz','Full throttle')+'</b><b class="purple">'+t('┄ Padlógázas ív','┄ Flat-out bend')+'</b></div><svg id="plot" viewBox="0 0 920 115" preserveAspectRatio="none"></svg><input aria-label="'+t('Távolság','Distance')+'" id="scrub" type="range" min="0" max="'+Math.floor(road.length)+'" value="'+dist+'"><div id="sample"></div>','wide')+
+ card(t('Kanyar kiválasztása','Choose turn'),'<div class="row">'+road.corners.map(x=>'<button data-c="'+x.n+'" aria-pressed="'+(x.n===corner)+'">'+esc(x.name||('S'+x.n))+'</button>').join('')+'</div><br>'+(c?'<strong>'+esc(c.name||('S'+c.n))+' · '+c.apex+' m</strong>'+(c.valid?row(t('Időeltérés','Time delta'),signed(c.delta,3),change(c.delta))+row(t('Következővel együtt','With next turn'),signed(c.linkedDelta,3),change(c.linkedDelta))+row(t('Ív a csúcspontnál','Line at apex'),signed(c.line,2,' m'))+row(t('Fékpont','Brake point'),signed(c.brake,0,' m'))+row(t('Fékpontok tartománya','Braking range'),num(c.brakeRange,1,' m'))+row(t('Teljes gáz','Full throttle'),signed(c.gas,0,' m'))+row(t('Fék → gáz · saját / referencia','Brake → throttle · lap / reference'),signed(c.pedal,2)+' / '+signed(c.refPedal,2))+para(t('Pozitív idő = szünet, negatív = a pedálok együttes használata.','Positive time means a pause, negative means overlapping inputs.'))+row(t('Kijárat','Exit speed'),signed(c.exit,1,' km/h'))+para(t('Pozitív íveltérés = beljebb. Pozitív pedáltáv = később.','Positive line offset means tighter. Positive pedal distance means later.')):para(t('Kizárt vagy nem összehasonlítható szakasz.','Excluded or incomparable section.'))):para(t('Válassz kanyart vagy kattints a pályára. A csúszkával visszanézheted a sebességet és a pedálokat.','Select a corner or click the track. Scrub for speed and pedal data.')))+(c?.roadWidth?row(t('Pályaszélesség a mérési pontnál','Road width at sample'),num(c.roadWidth,1,' m'))+para(t('AI-eltérés • saját / referencia, a távolságok mediánja. A kisebb eltérés önmagában nem jelent jobb időt.','AI distance • lap / reference, median absolute distance. Closer does not guarantee a faster lap.')):'')+loss9(c)+phases(c)+para(t('A sárga és lila pontok a referencia mért értékei. S = mért szakasz, T = azonosított kanyar.','Yellow and purple markers come from the reference. S = measured segment, T = identified turn.')))+
  card(t('Elméleti kör · legjobb mért szakaszok','Theoretical lap · fastest measured segments'),(road.groups||[]).map(g=>row(Math.round(g.start)+'–'+Math.round(g.end%road.length)+' m · #'+g.sid+' / '+g.lap,num(g.time,3,' s'))).join('')||para(wait),'full')
 }
 function drawMap(){
@@ -243,11 +281,18 @@ function drawMap(){
  const near=(a,d)=>a.reduce((best,p)=>Math.abs(p[0]-d)<Math.abs(best[0]-d)?p:best,a[0]);
  const select=p=>!zoom||!c||Math.abs(p[0]-c.apex)<135;
  const A=R.filter(select),B=C.filter(select),all=A.concat(B);
+ const guide=(road.aiLine||[]).filter(select);
+ const edge=i=>guide.map(p=>[p[0],p[i],p[i+1]]);
+ if(guide.length)all.push(...guide,...edge(3),...edge(5));
  const xs=all.map(p=>p[1]),ys=all.map(p=>p[2]),mx=(Math.max(...xs)+Math.min(...xs))/2,my=(Math.max(...ys)+Math.min(...ys))/2;
  const scale=Math.min(840/Math.max(1,Math.max(...xs)-Math.min(...xs)),346/Math.max(1,Math.max(...ys)-Math.min(...ys)));
  const xy=p=>[460+(p[1]-mx)*scale,210-(p[2]-my)*scale];
  const line=(a,col,w,fn=xy,extra='')=>'<polyline points="'+a.map(p=>fn(p).map(n=>n.toFixed(2)).join(',')).join(' ')+'" fill="none" stroke="'+col+'" stroke-linejoin="round" stroke-width="'+w+'" '+extra+'/>';
  let s=line(A,'#273948',19)+line(A,'#55e8b3',6)+line(B,'#47a8ff',3,xy,'stroke-dasharray="7 3"');
+ if(guide.length){
+   s=line(A,'#273948',19)+line(edge(3),'#99adbf',1.5)+line(edge(5),'#99adbf',1.5)+line(A,'#55e8b3',5)+line(B,'#47a8ff',3,xy,'stroke-dasharray="7 3"')+line(guide,'#fff',1.8,xy,'stroke-dasharray="3 5"');
+ }
+ if(road.personal?.points?.length && road.personal.sid+'-'+road.personal.lap!==road.revision)s+=line(road.personal.points.filter(select),'#ffda50',2.2,xy,'stroke-dasharray="9 6"');
  if($('ideal'))$('ideal').onclick=()=>{composite=!composite;render()};
  if(composite)for(const part of road.ideal||[])s+=line(part.filter(select),'#ff9b37',3,xy,'stroke-dasharray="4 4"');
  for(const bend of road.bends||[]){
@@ -273,7 +318,7 @@ function drawMap(){
    s+=line(trail.filter(select),'#ff81ce',3)+'<circle r="6" fill="#ff81ce" cx="'+cx+'" cy="'+cy+'"/>';
  }
  svg.innerHTML=s+'<circle id="cursor" r="6" fill="white" stroke="#0a1018" stroke-width="2"/>';
- const plot=$('plot'),left=A[0][0],right=A.at(-1)[0],high=Math.max(1,...all.map(p=>p[3]));
+ const plot=$('plot'),left=A[0][0],right=A.at(-1)[0],high=Math.max(1,...A.concat(B).map(p=>p[3]));
  const xp=d=>(d-left)/Math.max(1,right-left)*920;
  const pt=p=>[xp(p[0]),110-p[3]*103/high];
  plot.innerHTML='<path d="M0 55H920 M0 110H920" stroke="#30455b"/>'+line(A,'#55e8b3',3,pt)+line(B,'#47a8ff',2,pt)+'<path id="bar" stroke="white"/>';
@@ -283,6 +328,7 @@ function drawMap(){
    const p=near(C,dist),r=near(R,dist),[x,y]=xy(p);
    $('cursor').setAttribute('cx',x);$('cursor').setAttribute('cy',y);$('bar').setAttribute('d','M'+xp(dist)+' 0v115');
    $('sample').innerHTML='<b>'+Math.round(dist)+' m</b> · <span class="blue">'+num(p[3])+'</span> / <span class="good">'+num(r[3])+'</span> km/h · '+t('Fék ','Brake ')+p[4]+' / '+r[4]+'% · '+t('Gáz ','Throttle ')+p[5]+' / '+r[5]+'%';
+   if(p[7]!=null)$('sample').innerHTML+=' · '+t('Távolság az AI-ívtől','AI distance')+' '+num(Math.abs(p[7]),2,' m')+' · '+t('Pályaszélesség','Road width')+' '+num(p[8],1,' m');
  }
  input.oninput=()=>show(+input.value);
  plot.onclick=e=>show(left+(right-left)*(e.clientX-plot.getBoundingClientRect().left)/plot.getBoundingClientRect().width);
@@ -377,7 +423,7 @@ function render(){
  $('track').textContent=[state.track,state.car].filter(Boolean).join(' · ');
  const labels={yellow:t('zászló','flag'),traffic:t('forgalom','traffic'),incident:t('incidens','incident'),damage:t('sérülés','damage'),cold:t('hideg gumi','cold tyres')};
  $('note').textContent=state.error?t('Adathiba · ','Data issue · ')+state.error:!state.session?t('Várakozás a játék adataira.','Waiting for game data.'):state.state==='loading'?t('Archívum betöltése…','Loading archive…'):tab===1?'':[(d.historical&&d.n)?t('Korábbi menet · ','Earlier session · ')+d.date:'',d.excluded?.length?t('Kihagyott szakaszok · ','Excluded sections · ')+d.excluded.map(k=>labels[k]||k).join(', '):''].filter(Boolean).join(' / ');
- main.innerHTML=(tab===2?interventions(d):'')+[overview,mapView,profile,race,report,radioPage,atlasPage][tab](d,p)+(tab===0?livePanels():tab===3?servicePanel():'');
+ main.innerHTML=(tab===2?progress9(d)+interventions(d):'')+[overview,mapView,profile,race,report,radioPage,atlasPage][tab](d,p)+(tab===0?livePanels():tab===3?servicePanel():'');
  if($('savedSetups'))$('savedSetups').onclick=()=>saveSetting('setups',{});
  if($('pitDriver'))$('pitDriver').onclick=()=>{
     const k='driver-'+state.session,v=prompt(t('Következő pilóta a játékban használt névvel','Next driver, as shown in game'),sessionStorage.getItem(k)||'');

@@ -24,6 +24,7 @@ from archivum import Archivum
 import setup_nevek
 import coach
 import edzo
+import rc9
 import radiotar
 import palyak
 import strategia
@@ -79,7 +80,7 @@ SZOVEG = {
         "erzes_szabaly": "Vettem: {mi}. Első lépésnek: {t}. Utána mondd, hogy jobb lett-e.",
         "erzes_kerdes": "Milyen volt az autó? Mondd el, alul- vagy túlkormányzott, és a kanyar melyik részén: bejáratnál, közepén vagy kijáratnál.",
         "pilot_err": "Vettem, de most nem érem el az AI-t, próbáld újra.",
-        "sp_behind": "Autó szorosan mögötted.", "sp_off": "Lecsúsztál! Óvatosan vissza a pályára.",
+        "sp_behind": "Autó szorosan mögötted.", "sp_off": "Pályán kívül. Óvatosan!",
         "sp_spin": "Megpördültél! Nézz körül, mielőtt visszaállsz.", "sp_slow": "Lassú autó előtted, vigyázz!",
         "flat": "Defekt: {hol} kerék. Gyere be a boxba!",
         "detached": "Levált egy alkatrész. Figyelj az autóra, nézzük a tempót.",
@@ -411,7 +412,7 @@ class Mernok:
         uz["liveFlag"] = kod in ("sector_yellow", "sector_yellow_here", "game_yellow", "game_yellow_0",
                                  "yellow_car", "fcy", "red")
         uz["priority"] = (-4 if kind == "critical" else -3 if uz["liveFlag"] and kod != "sector_yellow"
-                          else -2 if uz["liveFlag"] or kod in ("impact", "engine_hot", "sp_spin", "sp_slow", "slow_ahead", "stopped_ahead")
+                          else -2 if uz["liveFlag"] or kod in ("rejoin_rc","rejoin_local","impact", "engine_hot", "sp_spin", "sp_slow", "slow_ahead", "stopped_ahead")
                           else -1 if kind in ("spot", "blue") or kod in ("flat", "green")
                           else 0 if kind in ("rc", "fuel", "pen", "dmg", "flag")
                           else 1 if kind == "traffic" else 4 if kind == "coach" else 3)
@@ -769,6 +770,13 @@ class Mernok:
                     if "<TrackLimits" in esem["nyers"]:
                         msg.code="track_limits"
                     self.mond(msg,"rc",azon,szunet,rc=hivatalos)
+            if not hasattr(self,"stop_watch"):
+                self.stop_watch=rc9.StopWatch()
+            active=(fazis==5 and not me_car.get("inPit") and not self.garage.inside
+                    and (st.get("game") or "lmu")=="lmu" and not st.get("paused")
+                    and me_car.get("lapDist") is not None and 0<=me_car["lapDist"]<self._track_length)
+            if self.stop_watch.update(sid,time.monotonic(),st["me"].get("speed"),active):
+                self._rejoin()
             # --- spotter ---
             if fazis in (None, 3, 4, 5, 6) and not me_car.get("inPit"):
                 self._spotter(extra.get("spot"))
@@ -1260,6 +1268,13 @@ class Mernok:
         F["db"] += 1
         self.mond(self.T("fenyszoro"), "rc", "fenyszoro", 30)
 
+    def _rejoin(self, original=None):
+        hu="Nézz körül, mielőtt visszaindulsz."
+        en="Check traffic before rejoining."
+        msg=Ketnyelvu(hu if self.nyelv=="hu" else en,hu,en)
+        msg.code="rejoin_rc" if original else "rejoin_local"
+        self.mond(msg,"rc","rejoin",15,rc=original)
+
     def _jatek_uzenet(self, eredeti, forras="uzenet"):
         """A versenyirányítás (Race Control) üzenete: a képernyőn az eredeti, hivatalos szöveg látszik,
         a rádión a mérnök mondja el magyarul – ahogy a valóságban is."""
@@ -1269,6 +1284,10 @@ class Mernok:
         self._nyers_naplo(forras, t)
         target = re.match(r"car\s+#?(\d+)\s*[:, -]*\s*(.*)",t,re.I)
         command = target[2] if target else t
+        if command.casefold().rstrip("!. ")=="be careful when rejoining the circuit":
+            if not target or target[1].lstrip("0")==getattr(self,"_my_number",""):
+                self._rejoin(t)
+            return
         if re.match(r"(turn on (?:your )?headlights?\b|driving in dark without headlights?\b)",command,re.I):
             if target and target[1].lstrip("0")!=getattr(self,"_my_number",""):
                 return

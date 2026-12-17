@@ -1,8 +1,8 @@
-name: RaceDesk RC7 Windows
+name: RaceDesk RC9 Windows
 on:
   push:
     branches: ['develop/3.0']
-    paths: ['pc/**', 'tests/**', 'telepito/**', '.github/workflows/rc7.yml', 'RC7.md']
+    paths: ['pc/**', 'tests/**', 'telepito/**', '.github/workflows/rc7.yml', 'RC9.md']
 permissions:
   contents: read
 jobs:
@@ -24,22 +24,22 @@ jobs:
           python -m pip install pyinstaller sounddevice pyirsdk pyyaml
           python telepito/fuggosegek_gen.py pc telepito/_fuggosegek.py
           pyinstaller --noconfirm --onedir --noconsole --name RaceDesk-Engineer --paths telepito --hidden-import _fuggosegek --collect-data _sounddevice_data telepito/inditas.py
-          python telepito/rc7.py dist/RaceDesk-Engineer preview RaceDesk-3.0-RC7.zip
+          python telepito/rc9.py dist/RaceDesk-Engineer preview RaceDesk-3.0-RC9.zip
       - name: Test offline demo
         shell: pwsh
         run: |
           $env:APPDATA="$PWD\preview\Tesztadat"
           $env:RACEDESK_PREVIEW='1'
-          $p=Start-Process -FilePath "$PWD\preview\Program\RaceDesk-Engineer.exe" -ArgumentList '--demo','--nincs-ablak','--port','18769' -WindowStyle Hidden -PassThru
+          $p=Start-Process -FilePath "$PWD\preview\Program\RaceDesk-Engineer.exe" -ArgumentList '--demo','--nincs-ablak','--port','18771' -WindowStyle Hidden -PassThru
           try {
             Start-Sleep 8
-            $ping=Invoke-RestMethod http://127.0.0.1:18769/ping -TimeoutSec 5
-            if(!$ping.StartsWith('PITWALL 3.0.0-rc.7')){ throw 'RC7 demo failed' }
+            $ping=Invoke-RestMethod http://127.0.0.1:18771/ping -TimeoutSec 5
+            if(!$ping.StartsWith('PITWALL 3.0.0-rc.9')){ throw 'RC9 demo failed' }
           } finally { if(!$p.HasExited){$p.Kill()} }
       - uses: actions/upload-artifact@v4
         with:
-          name: RC7-Windows
-          path: RaceDesk-3.0-RC7.zip
+          name: RC9-Windows
+          path: RaceDesk-3.0-RC9.zip
           if-no-files-found: error
   prerelease:
     needs: package
@@ -49,11 +49,11 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: RC7-Windows
+          name: RC9-Windows
       - name: Publish isolated preview once
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh release view v3.0.0-rc.7 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create v3.0.0-rc.7 RaceDesk-3.0-RC7.zip -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'RaceDesk Engineer 3.0 RC7 · Windows' --notes 'Tesztverzió. Csomagold ki, majd indítsd a Demo.cmd vagy LMU.cmd fájlt. A stabil frissítést nem érinti. Részletek az OLVASS-EL.txt fájlban.'
+          if ! gh release view v3.0.0-rc.9 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create v3.0.0-rc.9 RaceDesk-3.0-RC9.zip -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'RaceDesk Engineer 3.0 RC9 · Windows' --notes 'Tesztverzió. Csomagold ki, majd indítsd a Demo.cmd vagy LMU.cmd fájlt. A stabil frissítést nem érinti. Részletek az OLVASS-EL.txt fájlban.'
           fi

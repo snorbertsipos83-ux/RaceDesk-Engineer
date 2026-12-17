@@ -1,5 +1,6 @@
 // Run against an isolated preview with a copy of the local driving archive.
 const {chromium}=require('playwright'),assert=require('node:assert/strict');
+const shot=process.env.RACEDESK_CHECK_LINE==='1'?'rc9-':'rc7-';
 const url='http://127.0.0.1:'+(process.env.RACEDESK_TEST_PORT||18769);
 (async()=>{
  const b=await chromium.launch({channel:'msedge',headless:true,args:['--mute-audio']});
@@ -18,12 +19,12 @@ const url='http://127.0.0.1:'+(process.env.RACEDESK_TEST_PORT||18769);
   assert.equal(live.mode,'race');
   assert.equal(live.health.demo,true);
   await page.waitForFunction(()=>state.health?.hz>0);
-  await page.screenshot({path:'rc7-health.png',fullPage:true});
+  await page.screenshot({path:shot+'health.png',fullPage:true});
   await page.locator('nav button').nth(3).click();
   await page.selectOption('#required','1');
   await page.click('#setStops');
   await page.waitForFunction(()=>state.requiredStops===1);
-  await page.screenshot({path:'rc7-strategy.png'});
+  await page.screenshot({path:shot+'strategy.png'});
   await page.selectOption('#required','');
   await page.click('#setStops');
   await page.waitForFunction(()=>state.requiredStops==null);
@@ -38,9 +39,19 @@ const url='http://127.0.0.1:'+(process.env.RACEDESK_TEST_PORT||18769);
       if(i===1){
         await page.locator('#map').waitFor();
         if(s.id===95)assert(await page.evaluate(()=>road.corners[0].phases.length===3));
+        if(process.env.RACEDESK_CHECK_LINE==='1' && [95,86,79].includes(s.id)){
+          assert(await page.evaluate(()=>road.aiLine.length>500&&road.current.some(x=>Number.isFinite(x[7]))));
+          await page.locator('#scrub').evaluate(e=>{e.value=1000;e.dispatchEvent(new Event('input'))});
+          assert((await page.locator('#sample').textContent()).includes('AI'));
+        }
+        if(s.id===86 && process.env.RACEDESK_CHECK_LINE==='1'){
+          assert(await page.evaluate(()=>road.personal&&road.corners.some(c=>c.lossParts?.length===3)));
+          await page.evaluate(()=>{corner=road.corners.find(c=>c.lossParts).n;render()});
+          assert(await page.locator('.split9').count());
+        }
         await page.locator('#zoom').click();
         await page.locator('#whole').click();
-        await page.screenshot({path:'rc7-'+name+'.png'});
+        await page.screenshot({path:shot+''+name+'.png'});
       }
       if(i===2&&s.id===86){
         assert(await page.evaluate(()=>Number.isFinite(state.data.profile.overlap)&&road.corners.at(-1).name==='T11'));
@@ -48,11 +59,11 @@ const url='http://127.0.0.1:'+(process.env.RACEDESK_TEST_PORT||18769);
       }
       if(i===2&&name==='Watkins'&&s.id===79){
         assert(await page.evaluate(()=>state.data.effects.export&&state.data.effects.corners.some(c=>c.abs>0&&c.tc>0)));
-        await page.screenshot({path:'rc7-Watkins-coach.png',fullPage:true});
+        await page.screenshot({path:shot+'Watkins-coach.png',fullPage:true});
       }
       if(i===6&&name==='Watkins'&&s.id===79){
         assert.equal(await page.evaluate(()=>road.edges.paired),95);
-        await page.screenshot({path:'rc7-edges.png'});
+        await page.screenshot({path:shot+'edges.png'});
       }
       if(i===4){
         const [file]=await Promise.all([page.waitForEvent('download'),page.locator('main > button').click()]);

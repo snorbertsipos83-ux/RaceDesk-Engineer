@@ -8,6 +8,8 @@ import time
 from statistics import median
 
 import atlasz
+import lmu_line
+import rc9
 import taktika
 import lmu_live
 import coach
@@ -188,16 +190,7 @@ def profile(rows):
 
 
 def setup_test(rows):
-    groups={}
-    for r in rows:
-        if r.get("setup_id") and not r["trace"][0].get("excluded"):
-            groups.setdefault(r["setup_id"],[]).append(r["ido"])
-    keys=[k for k in groups if len(groups[k])>=3]
-    if len(keys)>=2 and rows[-1].get("setup_id") in keys:
-        b=rows[-1]["setup_id"]
-        a=next(k for k in reversed(keys) if k!=b)
-        return dict(a=a,b=b,delta=round(median(groups[b])-median(groups[a]),3),
-                    n=len(groups[a]),m=len(groups[b]))
+    return rc9.setup(rows)
 
 
 def phase_metrics(trace,start,end):
@@ -320,6 +313,7 @@ def analyse(rows,L,memory):
                 section=[p[:3] for p in pts if g["start"]<=p[0]+offset<g["end"]]
                 if len(section)>1:
                     ideal.append(section)
+    personal=rc9.line_and_loss(comparable,corners,L)
     bends=atlasz.bends(m,L)
     for bend in bends:
         a,b=bend["start"],bend["end"]
@@ -330,7 +324,7 @@ def analyse(rows,L,memory):
         delta=duration(current["trace"])-duration(m)
         if abs(delta)<3:
             bend["delta"]=round(delta,3)
-    return data,dict(length=L,bends=bends,edges=atlasz.coverage(rows,L),ideal=ideal,options=options,refTime=ref["ido"],current=sample(current["trace"],L),ref=sample(m,L),
+    return data,dict(length=L,personal=personal,bends=bends,edges=atlasz.coverage(rows,L),ideal=ideal,options=options,refTime=ref["ido"],current=sample(current["trace"],L),ref=sample(m,L),
                      corners=corners,groups=groups,revision=str(current["szakasz_id"])+"-"+str(current["kor"]))
 
 
@@ -548,8 +542,9 @@ class Trainer:
             records=a.db.execute("""SELECT k.szakasz_id,k.kor,k.ido,k.palya_hom,k.nedves,k.eso,k.uzemanyag,
                      k.setup_id,k.pulzus,k.gumi,s.szakasz,s.datum FROM korok k JOIN szakaszok s ON s.id=k.szakasz_id
                      WHERE s.palya=? AND s.auto=? AND k.ervenyes=1 AND k.box=0 AND k.ido>0
-                     ORDER BY s.kezd DESC,k.kor DESC LIMIT 32""",(self.track,self.car)).fetchall()
+                     ORDER BY s.kezd DESC,k.kor DESC LIMIT 512""",(self.track,self.car)).fetchall()
         rows=[]
+        history=[]
         for row in records:
             r=dict(row)
             tyres=json.loads(r.pop("gumi") or "{}") or {}
@@ -559,13 +554,15 @@ class Trainer:
                 continue
             if tyres.get("length") and abs(tyres["length"]-self.L)>1:
                 continue
+            history.append(r)
+            if len(rows)>=16:
+                continue
             r["compound"]=tuple(x for x in tyres.get("compound") or [] if x)
             r["wear"]=med([x for x in tyres.get("kopas") or [] if isinstance(x,(int,float))])
             m=a.nyom_olvas(r["szakasz_id"],r["kor"])
             if m and valid(m,self.L,r["ido"]):
                 rows.append(dict(r,trace=m))
-                if len(rows)>=16:
-                    break
+        self.progress=rc9.history(history)
         return rows[::-1]
 
     def outcome(self,rows):
@@ -627,12 +624,14 @@ class Trainer:
                 result=self.outcome(rows) if lap and rows else None
                 data,track=analyse(rows,self.L,self.memory)
                 if track:
+                    lmu_line.attach(track,self.venue)
                     persisted=atlasz.store_edges(self.archive,self.layout,rows,self.L)
                     if persisted.get("observed"):
                         track["edges"]=persisted
                     self.label(track,rows,data)
                 if lap and data.get("sid")==self.sid:
                     self.remember_patterns(data)
+                data["progress"]=getattr(self,"progress",[])
                 data["result"]=result
                 data["trials"]=sum(x["trials"] for x in self.memory.values())
                 data["better"]=sum(x["better"] for x in self.memory.values())
@@ -689,6 +688,7 @@ class Trainer:
         if not r:
             return self.map
         data,track=analyse([x for x in rows if x is not r]+[r],self.L,{})
+        lmu_line.attach(track,self.venue)
         self.label(track,rows,data)
         track["edges"]=self.map.get("edges",track.get("edges",{}))
         track["options"]=self.map.get("options",[])
@@ -935,6 +935,7 @@ def review(archive,sid,selected=""):
         if extra:
             road["edges"]=extra
     venue=atlasz.identify(track) if game in (None,"lmu") else {}
+    lmu_line.attach(road,venue)
     turns=[]
     if venue:
         key=atlasz.identity(game or "lmu",track,length)
