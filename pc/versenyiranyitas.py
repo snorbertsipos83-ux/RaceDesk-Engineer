@@ -102,6 +102,7 @@ PONTOS = {
     "illegal pass": "Szabálytalan előzés.",
     "warning: accelerating too early": "Figyelmeztetés: túl korán gyorsítottál.",
     "warning: driving too slow under yellow": "Figyelmeztetés: túl lassan mész a sárga alatt.",
+    "skipping formation lap": "A felvezető kör kimarad.",
     "warning: driving too slow": "Figyelmeztetés: túl lassan mész.",
     "warning: you are ahead of the car you should be following": "Figyelmeztetés: előrébb vagy annál az autónál, amelyet követned kellene.",
     "driving too slow": "Túl lassan mész.",
@@ -173,8 +174,6 @@ def mernok_mondat(eredeti):
     if not t or CSENDES.search(t):
         return None, True
     kulcs = t.lower().rstrip("!. ")
-    if "headlight" in kulcs:           # pl. „TURN ON YOUR HEADLIGHTS NOW: B1”, „Car 83 turn on your headlights”
-        return "Kapcsold fel a fényszórókat, a versenyirányítás kéri!", True
     for k, v in PONTOS.items():
         if kulcs == k.rstrip("!. "):
             return v, True
@@ -195,10 +194,10 @@ def mernok_mondat(eredeti):
 
 # ---------------------------------------------------------------------------------------------
 # Az LMU eseménynaplója (results stream) – valódi minta a játékból (2026-12-12, Watkins Glen):
-#   <Penalty Driver="Norbert Sipos" ID="3" Penalty="Drive Thru" Time="10" Laps="0" Reason="Speeding In Pitlane" et="523.4">
-#       Norbert Sipos received Drive Thru penalty, 10s, 0laps for Speeding In Pitlane. Result: penalties=1, 1st=Drive Thru,10s</Penalty>
-#   <TrackLimits Driver="Norbert Sipos" ID="3" Lap="0" WarningPoints="0" CurrentPoints="0" Resolution="6" et="572.8">Invalid Lap Off Track</TrackLimits>
-#   <Incident et="455.3">Norbert Sipos(3) reported contact (4.83) with Immovable</Incident>
+#   <Penalty Driver="Example Driver" ID="3" Penalty="Drive Thru" Time="10" Laps="0" Reason="Speeding In Pitlane" et="523.4">
+#       Example Driver received Drive Thru penalty, 10s, 0laps for Speeding In Pitlane. Result: penalties=1, 1st=Drive Thru,10s</Penalty>
+#   <TrackLimits Driver="Example Driver" ID="3" Lap="0" WarningPoints="0" CurrentPoints="0" Resolution="6" et="572.8">Invalid Lap Off Track</TrackLimits>
+#   <Incident et="455.3">Example Driver(3) reported contact (4.83) with Immovable</Incident>
 # ---------------------------------------------------------------------------------------------
 _ATTR = re.compile(r'(\w+)="([^"]*)"')
 _TAG = re.compile(r"^<(\w+)([^>]*)>(.*?)(?:</\1>)?$", re.S)

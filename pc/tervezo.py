@@ -3,12 +3,19 @@ import math
 from statistics import median
 
 import strategia
+import taktika
 
 
 def boxterv(st, auto, tempo, ve_kor, gumi_kor=None):
     """A legkevesebb megállással számol, majd egyenletes etapokat keres."""
     ses, me = st["session"], st["me"]
     if ses.get("name") != "VERSENY" or auto.get("inPit"):
+        return None
+    if any(v is not None and (not isinstance(v, (int,float)) or not math.isfinite(v)) for v in
+           (st.get("trackLen"), auto.get("lapDist"), auto.get("laps"), ses.get("timeLeft"), ses.get("maxLaps"),
+            me.get("fuel"), me.get("fuelPerLap"), me.get("ve"), ve_kor, tempo)):
+        return None
+    if me.get("fuel") is None or me["fuel"] < 0 or (me.get("fuelPerLap") or 0) <= 0:
         return None
     hossz = st.get("trackLen") or 0
     tort = min(1, max(0, (auto.get("lapDist") or 0) / hossz)) if hossz > 0 else 0
@@ -30,14 +37,29 @@ def boxterv(st, auto, tempo, ve_kor, gumi_kor=None):
     elso = math.floor(tav + tort - 0.3 + 1e-8)
     terv = dict(range=round(tav, 2), left=round(kor-tort, 2), ve=er["korlat"] != "üzemanyag",
                 now=akt, margin=round(tav-kor+tort, 2))
+    terv.update(veRate=ve_kor,reserve=0.3, resource="ve" if terv["ve"] else "fuel",
+                vePending=me.get("ve") is not None and me["ve"] >= 0 and not (ve_kor and ve_kor>0))
+    mandatory = st.get("requiredStops")
+    terv.update(mandatory=mandatory, finish=akt+kor-1)
+    if mandatory is not None and (type(mandatory) is not int or mandatory < 0 or mandatory >= kor):
+        return dict(terv, unknown=True, rulesConflict=True)
     if elso >= kor:
-        return dict(terv, stops=0)
+        if not mandatory:
+            return dict(terv, stops=0)
+        return dict(terv,stops=mandatory,start=akt,end=akt+kor-mandatory-1,
+                    target=akt+max(1,kor//(mandatory+1))-1,requiredOnly=True)
     if elso < 1:
         return dict(terv, urgent=True)
     if not tank or tank < 1.3:
         return dict(terv, unknown=True)
     kap = math.floor(tank-0.3+1e-8)
-    db = math.ceil((kor-elso)/kap)
+    need = math.ceil((kor-elso)/kap)
+    db = max(need,mandatory or 0)
+    elso = min(elso,kor-db)
+    if elso < 1:
+        return dict(terv, unknown=True, rulesConflict=True)
+    if not mandatory:
+        terv["savePct"] = strategia.sporolas(kor-tort+.3,tav,db)
     kezd = max(1, kor-db*kap)
     ideal = min(elso, max(kezd, round((kor-tort)/(db+1)+tort)))
     if gumi_kor is not None:
@@ -146,5 +168,13 @@ def elemzes(st, auto, korok, ve, regi, edzes):
     if len(tiszta)>=6:
         p["trend"]=round(median(tiszta[-3:])-median(tiszta[-6:-3]),3)
     box=boxterv(st,auto,tempo,median(ve[-3:]) if ve else None,gumi["laps"] if gumi else None)
-    return dict(pace=p, tyres=gumi, setup=beallitas(korok,fokusz[0] if fokusz else None),
+    if box:
+        service=[k["allas_s"] for k in korok if (k.get("allas_s") or 0)>3]
+        box["service"]=service[-1] if service else None
+    age=0
+    for lap in reversed(korok):
+        if lap.get("box"):
+            break
+        age+=1
+    return dict(drift=taktika.pace_drift(korok),age=age,pace=p, tyres=gumi, setup=beallitas(korok,fokusz[0] if fokusz else None),
                 corners=fokusz, samples=len(edzes), box=box, issues=hiba)

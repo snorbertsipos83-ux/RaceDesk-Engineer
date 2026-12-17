@@ -16,6 +16,15 @@ from itertools import combinations
 
 # irany: "J" jobb / "B" bal (csak ahol egyértelmű, egy ívű kanyarnál); lassu: a pálya leglassabb kanyarai közé tartozik
 PALYAK = {
+    # LMU Daytona road course, validated against archived BMW GT3 distance minima.
+    # https://www.daytonainternationalspeedway.com/wp-content/uploads/sites/1003/2024/01/17/DIS-23-772356-2024-Rolex-24-Festival-Style-Map.pdf
+    "daytona": {"minta": r"daytona.*road course", "kanyarok": [
+        {"nev":"T1", "poz":.080},
+        {"nev":"International Horseshoe", "poz":.162},
+        {"nev":"West Horseshoe", "poz":.307},
+        {"nev":"T6", "poz":.374},
+        {"nev":"Sikán", "poz":.690},
+    ]},
     "spa": {"minta": r"spa|francorchamps", "kanyarok": [
         {"nev": "La Source", "irany": "J", "lassu": True},
         {"nev": "Les Combes"},

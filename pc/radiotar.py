@@ -96,8 +96,10 @@ def topic(text):
 
 def intent(text):
     text = normalized(text)
+    text = re.sub(r"^(?:mernok |kerlek |most )+|(?: most| kerlek| legyszi)+$", "", text)
     for code, patterns in {
-        "fuel": "uzemanyag|mennyi az uzemanyag|mennyi uzemanyag van meg|mennyi uzemanyagom maradt|mennyi uzemanyag van|mennyi a benzin|mennyi uzemanyagom van|mennyi uzemanyag maradt|mennyi benzin maradt|mennyi benzinem van|fuel|how much fuel do i have|fuel level",
+        "finish": "kierunk a vegeig|eleg lesz a benzin|eleg lesz az uzemanyag|eleg lesz a celig|can we finish without stopping",
+        "fuel": "mennyi uzemanyagom van meg|mennyi benzin van|mennyi nafta maradt|hogy allunk uzemanyaggal|uzemanyag|mennyi az uzemanyag|mennyi uzemanyag van meg|mennyi uzemanyagom maradt|mennyi uzemanyag van|mennyi a benzin|mennyi uzemanyagom van|mennyi uzemanyag maradt|mennyi benzin maradt|mennyi benzinem van|fuel|how much fuel do i have|fuel level",
         "range": "hany korre eleg|hany korre eleg az uzemanyag|hany korre eleg a benzin|meg hany korre eleg az uzemanyag|hany korre eleg meg az uzemanyag|fuel laps|how many laps of fuel",
         "position": "hanyadik vagyok|mi a helyezesem|pozicio|position|what position am i in",
         "lap": "hanyadik korben vagyok|melyik korben vagyok|melyik korben jarunk|what lap am i on",
@@ -109,6 +111,10 @@ def intent(text):
         "oil": "olajhomerseklet|hany fokos az olaj|oil temperature",
         "ahead": "mennyi a hatranyom|mennyi a kulonbseg elottem|gap ahead",
         "behind": "mennyi az elonyom|mennyi a kulonbseg mogottem|gap behind",
+        "tyres": "hogy allnak a gumik|mennyire kopott a gumi|gumiallapot|tyre wear",
+        "sector": "melyik szektorban vagyok|aktualis szektor|current sector",
+        "pit": "mikor alljak ki|mikor megyunk a boxba|melyik korben alljak ki|when should i pit",
+        "weather": "esik az eso|milyen az ido|esik|is it raining",
         "window": "boxablak|mikor nyilik a boxablak|pit window",
     }.items():
         if text in patterns.split("|"):
@@ -154,6 +160,32 @@ def answer(key, st, plan, tactical, lang, variant=0):
         if valid(other.get("gap")):
             return phrase(*(("Előtted","Ahead") if key=="ahead" else ("Mögötted","Behind")),
                           num(other["gap"])+(" másodperc." if hu else " seconds."))
+    if key=="weather" and valid(session.get("rain")) and session["rain"]<=1:
+        if session["rain"]>.01:
+            return ["Esik az eső." if hu else "It is raining."]
+        return ["Jelenleg nincs számottevő eső." if hu else "No significant rain right now."]
+    if key=="sector" and car.get("sector") in (1,2,3):
+        return phrase("Szektor","Sector",str(car["sector"]))
+    if key=="tyres":
+        wear=[t.get("wear") for t in (me.get("tyres") or [])]
+        if len(wear)==4 and all(valid(x) and x<=1 for x in wear):
+            return phrase("Legkisebb megmaradt gumiállapot","Lowest remaining tyre life",str(round(min(wear)*100))+"%.")
+    if key=="pit":
+        box=plan.get("box") or {}
+        if session.get("name")=="VERSENY" and box.get("now")==me.get("lap") and box.get("target"):
+            return (["Tervezett kiállás",sorszam(box["target"]),"kör végén."] if hu else
+                    ["Planned stop at the end of lap",str(box["target"])+"."])
+    if key=="finish":
+        box=plan.get("box") or {}
+        if (session.get("name")!="VERSENY" or not me.get("lap") or box.get("now")!=me.get("lap")
+                or box.get("unknown") or box.get("rulesConflict") or not valid(box.get("range"))):
+            return None
+        if box.get("mandatory"):
+            return ["A megadott szabály szerint még ki kell állnunk." if hu else "We still have a mandatory stop."]
+        if box.get("urgent") or box.get("stops"):
+            return ["A tervezett tartalékkal nem elég a hatótáv." if hu else "Not enough range with our planned reserve."]
+        if box.get("stops")==0 and not box.get("vePending"):
+            return ["A becslés szerint kiérünk a célig." if hu else "Estimated range is enough to finish."]
     if key=="window":
         box=plan.get("box") or {}
         if box.get("target") and box["end"] >= (me.get("lap") or 0):
@@ -166,7 +198,7 @@ def race(plan, tactical, lang, variant):
     hu=lang=="hu"
     for side in ("behind","ahead"):
         x=tactical.get(side) or {}
-        if x.get("catch") is not None and 0<x["catch"]<=3 and x.get("gain",0)>.05:
+        if x.get("samples",3)>=2 and x.get("catch") is not None and 0<x["catch"]<=3 and x.get("gain",0)>.05:
             if side=="behind":
                 lead=("A mögötted lévő közelít." if hu else "The car behind is closing.")
             else:
@@ -202,6 +234,30 @@ def fragments(m, lang):
     code=m.get("code")
     hu=lang=="hu"
     text=m.get(lang) or m["text"]
+    if hu and code in ("lap","pb"):
+        mat=re.search(r"(?:(\d+):)?(\d{1,2})\.(\d{3})(.*)",text)
+        if mat:
+            mins,secs,ms,tail=mat.groups()
+            head=(szam(int(mins),True)+" perc " if mins and int(mins) else "")
+            head+=szam(int(secs),True)+" másodperc"
+            fraction=int(ms)
+            out=[head+" és" if fraction else head+"."]
+            if fraction:
+                divisor,unit=(100,"tized") if fraction%100==0 else (10,"század") if fraction%10==0 else (1,"ezred")
+                out.append(szam(fraction//divisor,True)+" "+unit+".")
+            tail=tail.lstrip(", ").strip()
+            if code=="pb":
+                return out+["Új legjobb kör!"]
+            delta=re.fullmatch(r"\+(\d+)[,.](\d) a legjobbhoz\.?",tail)
+            if delta:
+                seconds,tenths=map(int,delta.groups())
+                units=[]
+                if seconds:
+                    units.append(szam(seconds,True)+" másodperc")
+                if tenths:
+                    units.append(szam(tenths,True)+" tized")
+                tail=" és ".join(units)+" a hátrányod." if units else "Azonos tizeden belül."
+            return out+([tail] if tail else [])
     if m.get("parts") and lang==m["lang"]:
         result=[]
         for x in m["parts"]:

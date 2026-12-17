@@ -89,7 +89,14 @@ def en_nev(kulcs):
 def szovegesen(valtozasok, db=None, nyelv="hu"):
     """Rádióba (felolvasható): „hátsó szárny 3.8 deg, eddig 3.3 deg”."""
     eddig = "eddig" if nyelv == "hu" else "was"
-    t = [f"{v['nev'] if nyelv == 'hu' else en_nev(v['kulcs'])} {v['uj'] or '–'}, {eddig} {v['regi'] or '–'}" for v in valtozasok[:db] if v]
+    def label(value):
+        if nyelv=="hu" and value:
+            match=re.fullmatch(r"P(\d+)(?:\s*\([^)]*\))?",str(value).strip(),re.I)
+            if match:
+                from kiejtes import sorszam
+                return sorszam(int(match[1]))+" fokozat"
+        return value or "–"
+    t = [f"{v['nev'] if nyelv == 'hu' else en_nev(v['kulcs'])} {label(v['uj'])}, {eddig} {label(v['regi'])}" for v in valtozasok[:db] if v]
     if db and len(valtozasok) > db:
         t.append(f"és még {len(valtozasok) - db}" if nyelv == "hu" else f"and {len(valtozasok) - db} more")
     return ", ".join(t)

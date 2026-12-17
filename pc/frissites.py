@@ -21,13 +21,18 @@ ELLENORZES_MP = 6 * 3600
 
 def telepitett():
     """A telepítővel feltett változat fut-e (csak annál van foltfrissítés)."""
-    return bool(os.environ.get("RACEDESK_TELEPITES"))
+    return bool(os.environ.get("RACEDESK_TELEPITES")) and not os.environ.get("RACEDESK_PREVIEW")
 
 
 def verzio_tuple(v):
     try:
-        return tuple(int(x) for x in str(v).split("."))
-    except ValueError:
+        base, _, tag = str(v).partition("-")
+        parts = tuple(int(x) for x in base.split("."))
+        if not tag:
+            return parts+(0,)
+        name, _, number = tag.partition(".")
+        return parts+({"alpha":-3,"beta":-2,"rc":-1}[name],int(number))
+    except (ValueError, KeyError):
         return (0,)
 
 
@@ -129,6 +134,29 @@ class Frissito:
                     f.write(adat)
                 with self.lock:
                     self.allapot["folyamat"] = f"letöltés {n}/{len(kell)}"
+            import sqlite3
+            root=os.environ.get("RACEDESK_ADAT")
+            if root and os.path.isdir(root):
+                backup=os.path.join(os.environ["LOCALAPPDATA"],"RaceDesk-Backups",time.strftime("%Y%m%d-%H%M%S")+"-pre-update")
+                os.makedirs(backup,exist_ok=False)
+                for rel in ("beallitasok.json","kanyarnevek.json","tudasbazis.md","archivum","hang","naplo","telemetria","radio21.sqlite"):
+                    src=os.path.join(root,rel)
+                    dest=os.path.join(backup,rel)
+                    if os.path.isdir(src):
+                        shutil.copytree(src,dest,ignore=shutil.ignore_patterns("archivum.db*"))
+                    elif os.path.isfile(src) and not rel.endswith(".sqlite"):
+                        shutil.copy2(src,dest)
+                for rel in ("archivum/archivum.db","radio21.sqlite"):
+                    if os.path.isfile(os.path.join(root,rel)):
+                        a=sqlite3.connect(os.path.join(root,rel))
+                        b=sqlite3.connect(os.path.join(backup,rel))
+                        try:
+                            a.backup(b)
+                            if b.execute("pragma integrity_check").fetchone()[0]!="ok":
+                                raise ValueError("Adatmentési hiba")
+                        finally:
+                            b.close()
+                            a.close()
             with open(os.path.join(var, "kesz.json"), "w", encoding="utf-8") as f:   # ez jelzi: minden megvan
                 json.dump({"verzio": j["verzio"], "fajlok": kell, "torol": torol}, f, ensure_ascii=False)
         except Exception as e:

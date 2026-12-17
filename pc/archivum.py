@@ -130,7 +130,7 @@ class Archivum:
         s1, s2 = _r(k.get("s1"), 3), _r(k.get("s2"), 3)
         s3 = _r(ido - s1 - s2, 3) if ido and s1 and s2 and ido > s1 + s2 else None
         w = idojaras or {}
-        gumi = {"hom": k.get("gumi_hok_BE_JE_BH_JH"), "karkasz": k.get("karkasz"), "kopas": k.get("kopas"), "nyomas": k.get("nyomas")}
+        gumi = {"game": k.get("game"), "length": k.get("length"), "compound": k.get("compound"), "hom": k.get("gumi_hok_BE_JE_BH_JH"), "karkasz": k.get("karkasz"), "kopas": k.get("kopas"), "nyomas": k.get("nyomas")}
         with self.lock:
             elozo = self.db.execute("SELECT uzemanyag FROM korok WHERE szakasz_id=? AND kor<? ORDER BY kor DESC LIMIT 1",
                                     (sid, k.get("kor") or 0)).fetchone()
@@ -360,7 +360,7 @@ class Archivum:
             elozo = e
         return ki[-db:]
 
-    def szakasz_setup_hatas(self, sid, uj, regi, min_kor=3):
+    def szakasz_setup_hatas(self, sid, uj, regi, min_kor=3, *, details=False):
         """Ugyanabban a szakaszban: az új beállítással futott tiszta körök mediánja mínusz a régié (negatív = gyorsabb)."""
         with self.lock:
             sor = lambda x: [r["ido"] for r in self.db.execute(
@@ -372,7 +372,14 @@ class Archivum:
         a2, b2 = [x for x in a if x <= lj * 1.05], [x for x in b if x <= lj * 1.05]
         if len(a2) < min_kor or len(b2) < min_kor:
             return None
-        return round(median(a2) - median(b2), 3)
+        delta=round(median(a2)-median(b2),3)
+        if not details:
+            return delta
+        def mad(xs):
+            centre=median(xs)
+            return median(abs(t-centre) for t in xs)
+        new,old=mad(a2),mad(b2)
+        return delta, abs(delta)<=max(.1,round(new+old,3)), old-new>.05
 
     def legjobb_nyom(self, palya, auto="", szakasz_id=None, kiveve=None):
         """A legjobb érvényes, teljes nyommal mentett kör: a megadott szakaszból, vagy (szakasz_id nélkül) a pályán
