@@ -45,3 +45,17 @@ class ReszlegesIllesztes(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GyariHangok(unittest.TestCase):
+    def test_szoveg_szerint_felismeri(self):
+        import hang
+        with tempfile.TemporaryDirectory() as d:
+            for modell in ("eleven_flash_v2_5", "eleven_multilingual_v2"):
+                h = hang.Hang({"elevenlabs_api_kulcs": "", "elevenlabs_hang": "bIHbv24MWmeRgasZH58o",
+                               "elevenlabs_modell": modell}, d)
+                ut = h._kulcs_fajl("Autó balról!", "hu", "bIHbv24MWmeRgasZH58o")
+                self.assertTrue(os.path.getsize(ut) > 1000)
+                masik = h._kulcs_fajl("Autó balról!", "hu", "masik-hang")
+                self.assertFalse(os.path.exists(masik))       # más hanghoz nem keverjük
+            self.assertGreaterEqual(len(h.gyari), 40)

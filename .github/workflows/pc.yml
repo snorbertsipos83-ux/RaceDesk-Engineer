@@ -49,7 +49,7 @@ jobs:
         working-directory: pc
         run: |
           pip install pyinstaller sounddevice pyirsdk pyyaml
-          pyinstaller --onefile --name RaceDesk-Engineer --add-data "web;web" --hidden-import sounddevice --hidden-import irsdk --hidden-import yaml --hidden-import jatekok --collect-data _sounddevice_data --icon NONE pitwall.py
+          pyinstaller --onefile --name RaceDesk-Engineer --add-data "web;web" --add-data "gyari;gyari" --hidden-import sounddevice --hidden-import irsdk --hidden-import yaml --hidden-import jatekok --collect-data _sounddevice_data --icon NONE pitwall.py
           copy dist\RaceDesk-Engineer.exe ..\RaceDesk-Engineer.exe
       - name: EXE próba (mikrofon-modul benne van?)
         shell: pwsh

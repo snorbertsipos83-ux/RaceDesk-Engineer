@@ -22,6 +22,25 @@ API = os.environ.get("RACEDESK_EL_API", "https://api.elevenlabs.io/v1")   # tesz
 ALAP_MODELL = "eleven_flash_v2_5"   # ~100 ms, magyarul is beszél
 
 
+def gyari_hangtar():
+    """A programmal érkező hangok (gyari/hang/hangtar.json): (nyelv, szöveg, hang-azonosító) -> fájl."""
+    import sys
+    ki = {}
+    for alap in (os.path.dirname(os.path.abspath(__file__)), getattr(sys, "_MEIPASS", "")):
+        mappa = os.path.join(alap, "gyari", "hang")
+        try:
+            with open(os.path.join(mappa, "hangtar.json"), encoding="utf-8") as f:
+                for h in json.load(f).get("hangok", []):
+                    ut = os.path.join(mappa, h["fajl"])
+                    if os.path.isfile(ut):
+                        ki[(h["nyelv"], h["szoveg"].strip(), h["hang"])] = ut
+            if ki:
+                return ki
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return ki
+
+
 class Hang:
     def __init__(self, beall, adatmappa):
         self.beall = beall
@@ -35,6 +54,7 @@ class Hang:
         self.szünet = 0
         self.folyamatban = {}       # kulcs -> threading.Event
         self.lock = threading.Lock()
+        self.gyari = gyari_hangtar()
         for _ in range(2):
             threading.Thread(target=self._szal, daemon=True).start()
 
@@ -81,7 +101,20 @@ class Hang:
     # ---------------- generálás ----------------
     def _kulcs_fajl(self, szoveg, nyelv, hang):
         h = hashlib.sha1(f"{self.modell()}|{hang}|{nyelv}|{kiejtes(szoveg, nyelv)}".encode("utf-8")).hexdigest()   # a kiejtett alak a kulcs: a régi, rosszul ejtett felvételek nem jönnek elő
-        return os.path.join(self.mappa, h + ".mp3")
+        ut = os.path.join(self.mappa, h + ".mp3")
+        if not os.path.isfile(ut):
+            # gyári felvétel ugyanezzel a hanggal: a szöveg szerint keressük (modell- és kiejtésfüggetlenül),
+            # és a gyorsítótárba másoljuk – így ElevenLabs-kredit nélkül, azonnal szól
+            g = self.gyari.get((nyelv, (szoveg or "").strip(), hang))
+            if g:
+                try:
+                    tmp = ut + ".tmp"
+                    with open(g, "rb") as be, open(tmp, "wb") as ki:
+                        ki.write(be.read())
+                    os.replace(tmp, ut)
+                except OSError:
+                    pass
+        return ut
 
     def _ker(self, szoveg, nyelv, hang, prioritas, varj, deadline=None):
         hang = hang or self.hang_id()

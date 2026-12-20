@@ -1,0 +1,334 @@
+{
+ "leiras": "Gyári mérnöki rádióhangok (ElevenLabs). A szöveg szerint keresi a program, ezért a kiejtési szabályok változása után is felismeri őket.",
+ "hangok": [
+  {
+   "fajl": "hu_001.mp3",
+   "szoveg": "A 2. szektor tiszta.",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_002.mp3",
+   "szoveg": "Autó balról!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_003.mp3",
+   "szoveg": "Autó jobbról!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_004.mp3",
+   "szoveg": "Autó szorosan mögötted.",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_005.mp3",
+   "szoveg": "Az 1. szektor tiszta.",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_006.mp3",
+   "szoveg": "Bal elöl és hátul súlyos futóműsérülés! Ne folytasd!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_007.mp3",
+   "szoveg": "Full course yellow! Lassíts, tartsd a tempót a delta szerint.",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_008.mp3",
+   "szoveg": "Gyorsabb autó közeledik mögötted.",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_009.mp3",
+   "szoveg": "Három széles, középen vagy!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_010.mp3",
+   "szoveg": "Jelentős aerodinamikai sérülés. Óvatosan a boxig!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_011.mp3",
+   "szoveg": "Jobb elöl és hátul súlyos futóműsérülés! Ne folytasd!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_012.mp3",
+   "szoveg": "Kapcsold fel a fényszórót!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_013.mp3",
+   "szoveg": "Kontakt! Sérülés: jobb elöl.",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_014.mp3",
+   "szoveg": "Kék zászló, engedd el a gyorsabb autót.",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_015.mp3",
+   "szoveg": "Lassú autó előtted, vigyázz!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_016.mp3",
+   "szoveg": "Megpördültél! Nézz körül, mielőtt visszaállsz.",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_017.mp3",
+   "szoveg": "Megpördültél. Óvatosan!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_018.mp3",
+   "szoveg": "Mindkét bal keréknél súlyos futómű- és gumisérülés! Ne folytasd!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_019.mp3",
+   "szoveg": "Mindkét jobb keréknél súlyos futómű- és gumisérülés! Ne folytasd!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_020.mp3",
+   "szoveg": "Nincs büntetés.",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_021.mp3",
+   "szoveg": "Nézz körül, mielőtt visszaindulsz.",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_022.mp3",
+   "szoveg": "Piros zászló, a futamot megállították. Lassan a boxba.",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_023.mp3",
+   "szoveg": "Pályán kívül. Óvatosan!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_024.mp3",
+   "szoveg": "Rádiópróba. Tisztán hallak.",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_025.mp3",
+   "szoveg": "Sárga a te szektorodban, a 2. szektorban! Ne előzz!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_026.mp3",
+   "szoveg": "Sárga a te szektorodban, a 3. szektorban! Ne előzz!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_027.mp3",
+   "szoveg": "Sárga a te szektorodban, az 1. szektorban! Ne előzz!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_028.mp3",
+   "szoveg": "Sárga zászló a 2. szektorban!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_029.mp3",
+   "szoveg": "Sárga zászló a 3. szektorban!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_030.mp3",
+   "szoveg": "Sárga zászló az 1. szektorban!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_031.mp3",
+   "szoveg": "Sárga zászló! Lassíts, ne előzz!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_032.mp3",
+   "szoveg": "Sárga zászló, a 2. szektorban! Lassíts, ne előzz!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_033.mp3",
+   "szoveg": "Sárga zászló, a 3. szektorban! Lassíts, ne előzz!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_034.mp3",
+   "szoveg": "Sárga zászló, az 1. szektorban! Lassíts, ne előzz!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_035.mp3",
+   "szoveg": "Sérült a futómű. Óvatosan a boxig!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_036.mp3",
+   "szoveg": "Sötétedik. Ellenőrizd a fényszórót!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_037.mp3",
+   "szoveg": "Súlyos kerék- vagy futóműsérülés! Ne folytasd a versenyt!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_038.mp3",
+   "szoveg": "Tiszta a pálya, mehetsz.",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_039.mp3",
+   "szoveg": "Tiszta balra.",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_040.mp3",
+   "szoveg": "Tiszta jobbra.",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_041.mp3",
+   "szoveg": "Tiszta.",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_042.mp3",
+   "szoveg": "Túlmelegszik a motor! Ellenőrizd a hőmérsékletet!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_043.mp3",
+   "szoveg": "Zöld, zöld, zöld! Mehet!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_044.mp3",
+   "szoveg": "Érvénytelen kör.",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_045.mp3",
+   "szoveg": "Ütközés!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_046.mp3",
+   "szoveg": "Ütközés! Ellenőrizzük a sérülést.",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  },
+  {
+   "fajl": "hu_047.mp3",
+   "szoveg": "Üzemanyag! Ebben a körben gyere be a boxba!",
+   "nyelv": "hu",
+   "hang": "bIHbv24MWmeRgasZH58o",
+   "modell": "eleven_flash_v2_5"
+  }
+ ]
+}
