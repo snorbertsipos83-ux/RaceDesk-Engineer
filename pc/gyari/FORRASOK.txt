@@ -11,5 +11,5 @@ lovely-lmu.json
   [szám, név, eleje, jelölő, vége] adatai maradtak meg. Ez a fájl ugyanezzel
   a licenccel, nem kereskedelmi célra használható.
 
-kanyarnevek.json, tudasbazis.md
+kanyarnevek.json, tudasbazis.md (a forrásokat a tudásbázis maga jelöli meg)
   A RaceDesk saját adatai.
