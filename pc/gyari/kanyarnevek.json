@@ -1,0 +1,138 @@
+{
+ "Watkins Glen International": [
+  {
+   "d": 360,
+   "nev": "Ninety",
+   "forras": "beepitett"
+  },
+  {
+   "d": 1945,
+   "nev": "Inner Loop",
+   "forras": "beepitett"
+  },
+  {
+   "d": 2340,
+   "nev": "Outer Loop",
+   "forras": "beepitett"
+  },
+  {
+   "d": 2430,
+   "nev": "Outer Loop",
+   "forras": "beepitett"
+  },
+  {
+   "d": 2780,
+   "nev": "Chute",
+   "forras": "beepitett"
+  },
+  {
+   "d": 3309,
+   "nev": "Toe",
+   "forras": "beepitett"
+  },
+  {
+   "d": 3985,
+   "nev": "Heel",
+   "forras": "beepitett"
+  },
+  {
+   "d": 4298,
+   "nev": "T9",
+   "forras": "beepitett"
+  },
+  {
+   "d": 4751,
+   "nev": "T10",
+   "forras": "beepitett"
+  },
+  {
+   "d": 5054,
+   "nev": "T11",
+   "forras": "beepitett"
+  }
+ ],
+ "Autodromo Nazionale Monza": [
+  {
+   "d": 961,
+   "nev": "Rettifilo",
+   "forras": "beepitett"
+  },
+  {
+   "d": 2138,
+   "nev": "Roggia",
+   "forras": "beepitett"
+  },
+  {
+   "d": 2525,
+   "nev": "első Lesmo",
+   "forras": "beepitett"
+  },
+  {
+   "d": 2868,
+   "nev": "második Lesmo",
+   "forras": "beepitett"
+  },
+  {
+   "d": 3932,
+   "nev": "Ascari",
+   "forras": "beepitett"
+  },
+  {
+   "d": 5164,
+   "nev": "Parabolica",
+   "forras": "beepitett"
+  }
+ ],
+ "Circuit de Spa-Francorchamps": [
+  {
+   "d": 268,
+   "nev": "La Source",
+   "forras": "beepitett"
+  },
+  {
+   "d": 2053,
+   "nev": "Les Combes",
+   "forras": "beepitett"
+  },
+  {
+   "d": 2403,
+   "nev": "Malmedy",
+   "forras": "beepitett"
+  },
+  {
+   "d": 2939,
+   "nev": "Rivage",
+   "forras": "beepitett"
+  },
+  {
+   "d": 3160,
+   "nev": "T9",
+   "forras": "beepitett"
+  },
+  {
+   "d": 3714,
+   "nev": "Pouhon",
+   "forras": "beepitett"
+  },
+  {
+   "d": 4377,
+   "nev": "Fagnes",
+   "forras": "beepitett"
+  },
+  {
+   "d": 4828,
+   "nev": "Campus",
+   "forras": "beepitett"
+  },
+  {
+   "d": 6122,
+   "nev": "Paul Frère",
+   "forras": "beepitett"
+  },
+  {
+   "d": 6665,
+   "nev": "Bus Stop",
+   "forras": "beepitett"
+  }
+ ]
+}

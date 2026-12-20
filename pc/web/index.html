@@ -912,13 +912,27 @@ function pedalHossz(tr,a,b){ let fek=0,gaz=0,ossz=0;
 function fekZonak(tr){ const z=[]; let eleje=null, elozo=null;
   for(const p of tr||[]){ if(elozo&&p.d-elozo.d>80){ eleje=null; } if(p.brk>8&&eleje==null) eleje=p.d; if(p.brk<=8&&eleje!=null){ if(p.d-eleje>=10) z.push({a:eleje,b:p.d,h:p.d-eleje}); eleje=null; } elozo=p; }
   return z; }
-function drawTrack(g,W,Hh,st,opt={}){
-  const raw=st.track||[]; const pts=raw.filter(Boolean);
-  if(pts.length<6){ g.fillStyle='#4a5562'; g.font='16px '+FONT; g.textAlign='center'; g.fillText('A pályarajz pár másodperc alatt elkészül, amint autók mennek a pályán…',W/2,Hh/2); return; }
-  const partial=raw.length!==pts.length || st.trackPartial, hasD=pts[0].length>2;
-  let minX=1e9,maxX=-1e9,minZ=1e9,maxZ=-1e9; for(const p of pts){minX=Math.min(minX,p[0]);maxX=Math.max(maxX,p[0]);minZ=Math.min(minZ,p[1]);maxZ=Math.max(maxZ,p[1]);}
+// OpenStreetMap-körvonal (a játék koordinátáiban), amíg a saját pályarajz nem kész
+function guideRajz(g,guide,P,opt){ g.lineJoin='round'; g.lineCap='round';
+  for(const [w,c] of [[opt.small?8:14,'#1b222a'],[2,'#36414d']]){ g.strokeStyle=c; g.lineWidth=w;
+    for(const l of guide){ g.beginPath(); l.forEach((p,i)=>{ const q=P(p[0],p[1]); i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]); }); g.stroke(); } } }
+function drawGuideOnly(g,W,Hh,st,guide,opt){
+  let minX=1e9,maxX=-1e9,minZ=1e9,maxZ=-1e9; for(const l of guide) for(const p of l){minX=Math.min(minX,p[0]);maxX=Math.max(maxX,p[0]);minZ=Math.min(minZ,p[1]);maxZ=Math.max(maxZ,p[1]);}
   const pad=opt.small?14:34, sc=Math.min((W-2*pad)/(maxX-minX||1),(Hh-2*pad)/(maxZ-minZ||1));
   const ox=(W-(maxX-minX)*sc)/2, oz=(Hh-(maxZ-minZ)*sc)/2; const P=(x,z)=>[ox+(x-minX)*sc, oz+(maxZ-z)*sc];
+  guideRajz(g,guide,P,opt);
+  for(const c of (st.cars||[])){ if(opt.onlyMe && !c.me) continue; const q=P(c.x,c.z); const r=c.me?(opt.small?7:10):(opt.small?4.5:6.5);
+    g.beginPath(); g.arc(q[0],q[1],r,0,7); g.fillStyle=c.me?'#18d6c8':clsCol(c.cls); g.globalAlpha=c.inPit?0.35:1; g.fill(); g.lineWidth=2; g.strokeStyle='#06080b'; g.stroke(); g.globalAlpha=1; } }
+function drawTrack(g,W,Hh,st,opt={}){
+  const raw=st.track||[]; const pts=raw.filter(Boolean);
+  const guide=(st.trackGuide||[]).filter(l=>l&&l.length>1);
+  if(pts.length<6 && guide.length){ drawGuideOnly(g,W,Hh,st,guide,opt); return; }
+  if(pts.length<6){ g.fillStyle='#4a5562'; g.font='16px '+FONT; g.textAlign='center'; g.fillText('A pályarajz pár másodperc alatt elkészül, amint autók mennek a pályán…',W/2,Hh/2); return; }
+  const partial=raw.length!==pts.length || st.trackPartial, hasD=pts[0].length>2;
+  let minX=1e9,maxX=-1e9,minZ=1e9,maxZ=-1e9; for(const p of pts.concat(...guide)){minX=Math.min(minX,p[0]);maxX=Math.max(maxX,p[0]);minZ=Math.min(minZ,p[1]);maxZ=Math.max(maxZ,p[1]);}
+  const pad=opt.small?14:34, sc=Math.min((W-2*pad)/(maxX-minX||1),(Hh-2*pad)/(maxZ-minZ||1));
+  const ox=(W-(maxX-minX)*sc)/2, oz=(Hh-(maxZ-minZ)*sc)/2; const P=(x,z)=>[ox+(x-minX)*sc, oz+(maxZ-z)*sc];
+  if(guide.length) guideRajz(g,guide,P,opt);
   const len=st.trackLen||1;
   const atD=d=>{ d=((d%len)+len)%len;
     if(!hasD){ const i=Math.floor(d/len*pts.length)%pts.length; return pts[i]; }
@@ -2817,7 +2831,7 @@ function connect(){
   ws.onmessage=e=>{ try{ const d=JSON.parse(e.data);
       // frissítés után a gépen futó új változat más verziót küld: az oldal is töltődjön újra (új felület)
       if(d.ver){ if(!window.ELSO_VER) window.ELSO_VER=d.ver; else if(d.ver!==window.ELSO_VER){ window.ELSO_VER=d.ver; location.reload(); return; } }
-      if(d.cars){ for(const k of ['track','trackPartial','lapTrace','bestTrace','weatherHist','garageRest','garageAge','weatherRest','damageRest','sat','carImg']){ if(d[k]===undefined && live && live[k]!==undefined) d[k]=live[k]; } }
+      if(d.cars){ for(const k of ['track','trackPartial','trackGuide','lapTrace','bestTrace','weatherHist','garageRest','garageAge','weatherRest','damageRest','sat','carImg']){ if(d[k]===undefined && live && live[k]!==undefined) d[k]=live[k]; } }
       live=d; lastLive=Date.now();
       
       // a rádiót rögtön az üzenet megérkezésekor dolgozzuk fel: a háttérben lévő ablakban a böngésző az időzítőket lelassítja,

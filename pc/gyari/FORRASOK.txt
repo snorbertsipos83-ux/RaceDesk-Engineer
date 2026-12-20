@@ -1,0 +1,15 @@
+RaceDesk Engineer – gyári adatok
+
+palyak/*__gyari.json, palyak/muhold_*.json
+  Pályarajzok és műholdas illesztések, a RaceDesk saját méréseiből (Le Mans Ultimate memóriaadatok).
+
+lovely-lmu.json
+  Forrás: Lovely Track Data – https://github.com/Lovely-Sim-Racing/lovely-track-data
+  © Lovely Sim Racing (https://lsr.gg), licenc: CC BY-NC-SA 4.0
+  https://creativecommons.org/licenses/by-nc-sa/4.0/
+  Módosítás: az LMU-fájlokból csak a pálya neve, hossza és a kanyarok
+  [szám, név, eleje, jelölő, vége] adatai maradtak meg. Ez a fájl ugyanezzel
+  a licenccel, nem kereskedelmi célra használható.
+
+kanyarnevek.json, tudasbazis.md
+  A RaceDesk saját adatai.

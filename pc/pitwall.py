@@ -55,7 +55,7 @@ from frissites import Frissito
 import lmu_telemetria
 
 import boxfal
-VERZIO = "4.0.2"
+VERZIO = "4.0.3"
 ALAP_PORT = 8765
 REST_ALAP = "http://127.0.0.1:6397"
 
@@ -80,6 +80,60 @@ def adatmappa():
     m = os.path.join(alap, "RaceDesk_adatok")
     os.makedirs(m, exist_ok=True)
     return m
+
+
+def gyari_adatok(cel=None):
+    """A telepítővel érkező gyári adatok (gyari/) bemásolása az adatmappába – soha nem írja felül a sajátodat.
+    Pályarajzok és műholdas illesztések: ha nincs meg; tudásbázis: ha nincs; Lovely-kanyaradat: ha nincs, vagy a
+    gyári több pályát tartalmaz; kanyarnevek: a hiányzó pályák hozzáadása."""
+    cel = cel or adatmappa()
+    forras = eroforras("gyari")
+    if not os.path.isdir(forras):
+        return
+    import shutil
+    def masol(a, b):
+        tmp = b + ".tmp"
+        shutil.copyfile(a, tmp)
+        os.replace(tmp, b)
+    try:
+        pm = os.path.join(forras, "palyak")
+        for f in (os.listdir(pm) if os.path.isdir(pm) else []):
+            b = os.path.join(cel, f)
+            if f.endswith(".json") and not os.path.exists(b):
+                masol(os.path.join(pm, f), b)
+                if "__gyari" in f:
+                    os.utime(b, (946684800, 946684800))   # régi dátum: a saját rajzod mindig előbbre kerül
+        a, b = os.path.join(forras, "tudasbazis.md"), os.path.join(cel, "tudasbazis.md")
+        if os.path.isfile(a) and not (os.path.isfile(b) and os.path.getsize(b) > 0):
+            masol(a, b)
+        a, b = os.path.join(forras, "lovely-lmu.json"), os.path.join(cel, "lovely-lmu.json")
+        if os.path.isfile(a):
+            try:
+                with open(b, encoding="utf-8-sig") as fh:
+                    regi = len(json.load(fh).get("data") or [])
+            except (OSError, ValueError, AttributeError):
+                regi = -1
+            with open(a, encoding="utf-8") as fh:
+                uj = len(json.load(fh).get("data") or [])
+            if uj > regi:
+                masol(a, b)
+        a, b = os.path.join(forras, "kanyarnevek.json"), os.path.join(cel, "kanyarnevek.json")
+        if os.path.isfile(a):
+            with open(a, encoding="utf-8") as fh:
+                gyari = json.load(fh)
+            try:
+                with open(b, encoding="utf-8") as fh:
+                    sajat = json.load(fh)
+            except (OSError, ValueError):
+                sajat = {}
+            if isinstance(gyari, dict) and isinstance(sajat, dict) and any(k not in sajat for k in gyari):
+                for k, v in gyari.items():
+                    sajat.setdefault(k, v)
+                with open(b + ".tmp", "w", encoding="utf-8") as fh:
+                    json.dump(sajat, fh, ensure_ascii=False, indent=2)
+                os.replace(b + ".tmp", b)
+    except Exception as e:
+        print("gyári adatok:", e)
 
 
 def beallitasok():
@@ -1177,6 +1231,14 @@ class Feldolgozo:
             ki["sat"] = {"fit": MUHOLD.eredmeny, "state": MUHOLD.allapot} if MUHOLD is not None else None
             ki["weatherRest"] = self.idojaras_rest
             ki["trackPartial"] = False
+            ki["trackGuide"] = None
+            if not self.palya and MUHOLD is not None:
+                # amíg a saját rajz nem kész: a teljes pálya körvonala az OpenStreetMap-ből, halványan alá
+                try:
+                    ki["trackGuide"] = MUHOLD.vezeto(szoveg(si.mTrackName), [self.racs[k] for k in sorted(self.racs)],
+                                                     len(self.racs) / max(1, nracs))
+                except Exception:
+                    ki["trackGuide"] = None
             if self.palya:
                 ki["track"] = self.palya
                 if MUHOLD is not None:
@@ -2537,6 +2599,8 @@ def main():
     ap.add_argument("--port", type=int)
     ap.add_argument("--nincs-ablak", action="store_true", help="ne nyissa meg a boxfalat webapp-ablakban")
     args = ap.parse_args()
+    if not args.demo:
+        gyari_adatok()
     beall = beallitasok()
     if os.environ.get("RACEDESK_PREVIEW") and not args.demo and os.environ.get("RACEDESK_SNAPSHOT"):
         import proba
