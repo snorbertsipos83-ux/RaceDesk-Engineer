@@ -63,6 +63,8 @@ def scenarios(st, plan, traffic, trend):
             age = plan.get("age",0)
             offset = round(max(0,drift)*(age*until + (until**2+remaining**2-laps**2)/2),2)
         rows.append(dict(code=code,lap=lap,space=gap,risks=risks,tyreCost=offset))
+    if not rows:
+        return result
     base = rows[0]["tyreCost"]
     for row in rows:
         row["delta"] = round(row["tyreCost"]-base,2) if base is not None else None

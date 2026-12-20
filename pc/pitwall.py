@@ -36,7 +36,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # A portable preview must never run with the installed driver's settings.
 if __name__ == "__main__" and os.path.isfile(os.path.join(os.path.dirname(__file__), "..", "preview.flag")):
-    expected=os.path.abspath(os.path.join(os.path.dirname(__file__),"..","..","Tesztadat","RaceDesk-Engineer"))
+    area="Demoadat" if "--demo" in sys.argv else "Tesztadat"
+    expected=os.path.abspath(os.path.join(os.path.dirname(__file__),"..","..",area,"RaceDesk-Engineer"))
     if (os.environ.get("RACEDESK_PREVIEW")!="1" or
             os.path.normcase(os.environ.get("RACEDESK_ADAT",""))!=os.path.normcase(expected)):
         raise SystemExit("Indítsd a Demo.cmd vagy az LMU.cmd fájllal.")
@@ -53,7 +54,8 @@ from jatekok import JATEKOK, JatekValaszto
 from frissites import Frissito
 import lmu_telemetria
 
-VERZIO = "3.0.0"
+import boxfal
+VERZIO = "4.0.0"
 ALAP_PORT = 8765
 REST_ALAP = "http://127.0.0.1:6397"
 
@@ -749,7 +751,9 @@ class Feldolgozo:
         age = time.monotonic()-stamp[0] if stamp else None
         if not stamp or age<0 or age>stamp[2] or not lmu_live.number(feny,0,1):
             feny=None
-        return {"sampleTime":stamp[1] if stamp else None,
+        game_time=(((self.garazs_rest or {}).get("/rest/garage/UIScreen/CarSetupOverview") or {}).get("sessionTime") or {}).get("timeOfDay")
+        return {"gameTime":game_time if stamp and lmu_live.number(game_time,0,86400) else None,
+                "sampleTime":stamp[1] if stamp else None,
                 "age":round(age,2) if age is not None else None,
                 "en": bool(t.mHeadlights) if t is not None else None,
                 "masok": round(sum(masok) / len(masok), 2) if masok else None, "masokDb": len(masok),
@@ -850,7 +854,11 @@ class Feldolgozo:
         if jv is None:
             return {"waiting": "Nem találom a saját autódat (nézőként vagy?)."}
         kulcs = f"{szoveg(si.mTrackName)}__{szoveg(jv.mVehicleName)}"
-        if kulcs != self.kulcs:
+        sequence = (self.beall.get("jatek"), si.mSession, si.mCurrentET, jv.mTotalLaps)
+        restart = boxfal.new_session(getattr(self,"_sequence",None), sequence)
+        self._sequence = sequence
+        if kulcs != self.kulcs or restart:
+            self.kor_utolag = None
             self.kulcs = kulcs
             if MUHOLD is not None:
                 MUHOLD.palya(szoveg(si.mTrackName))   # pályaváltás: a régi műholdas illesztés ne maradjon meg
@@ -1051,7 +1059,7 @@ class Feldolgozo:
                   "systems":live, "previousInvalid":getattr(self,"previous_invalid",False),
                   "ve":ve if ve is not None else -1.0,
                   "liftCoast": (getattr(self, "lmu", None) or {}).get("lc"), "water": t.mEngineWaterTemp, "oil": t.mEngineOilTemp,
-                  "lastLap": jv.mLastLapTime if jv.mLastLapTime > 0 else 0,
+                  "lapStartET": jv.mLapStartET, "lastLap": jv.mLastLapTime if jv.mLastLapTime > 0 else 0,
                   "best": jv.mBestLapTime if jv.mBestLapTime > 0 else 0,
                   "lastS1": jv.mLastSector1 if jv.mLastSector1 > 0 else 0,
                   "lastS2": jv.mLastSector2 - jv.mLastSector1 if jv.mLastSector2 > 0 and jv.mLastSector1 > 0 else 0,
@@ -1594,6 +1602,7 @@ class Kezelo(BaseHTTPRequestHandler):
             result["claudeReady"]=bool(MERNOK.api_kulcs())
             result["voiceReady"]=bool(HANG and HANG.kulcs() and HANG.aktiv())
             result["offline"] = bool(MERNOK.beall.get("radio_offline"))
+            result["safetyPack"] = safety_pack(HANG,MERNOK.nyelv) if HANG else None
             return self._kuld(200,"application/json",json.dumps(result).encode())
         if ut == "/edzo/history" and self._helyi() and MERNOK:
             q=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
@@ -1701,10 +1710,31 @@ class Kezelo(BaseHTTPRequestHandler):
                 ttl=4 if m.get("code")=="sp_spin" else {"traffic": 1, "spot": 1.5, "flag": 5}[m["kind"]]
                 varj=min(varj,m["t"]+ttl-time.time())
             if q.get("clips") and m:
+                if ny=="hu" and m.get("code") in ("lap","pb") and hang:
+                    import korhang, radiotar
+                    text=m.get("hu") or szoveg
+                    choices=[korhang.compose(text,m["code"])]
+                    if HANG.beall.get("radio_offline"):
+                        old=radiotar.fragments(m,ny)
+                        choices.extend([[(word,260) for word in old],[(text,0)]])
+                        choices.extend(korhang.reserve(text,m["code"]))
+                    for pieces in choices:
+                        paths=[HANG._kulcs_fajl(word,ny,hang) for word,_ in pieces]
+                        if not paths or not all(os.path.isfile(f) and os.path.getsize(f)>500 for f in paths):
+                            continue
+                        audio=[]
+                        for path in paths:
+                            with open(path,"rb") as f:
+                                audio.append(base64.b64encode(f.read()).decode("ascii"))
+                        payload=dict(audio=audio,gaps=[gap for _,gap in pieces])
+                        return self._kuld(200,"application/json",json.dumps(payload).encode())
                 if m.get("code")=="multi_yellow":
                     # Use already available sector clips. No delay waiting for a new combination.
                     m = dict(m,groupAudio=[getattr(MERNOK.T("sector_yellow",s=i),ny) for i in m["sectors"]])
-                paths = HANG.clips(m,szoveg,ny,hang,varj)
+                # Prefer a matching cached urgent message, including the previous full recording.
+                paths = cached_alert(HANG,m,ny,hang,szoveg) if varj>0 else []
+                if not paths:
+                    paths = HANG.clips(m,szoveg,ny,hang,varj)
                 if len(paths)>1:
                     clips = []
                     for path in paths:
@@ -1755,6 +1785,7 @@ class Kezelo(BaseHTTPRequestHandler):
         if ut == "/helyi":   # ez a gép-e a kérő (csak itt lehet API-kulcsot beírni)
             ki = {"helyi": self._helyi()}
             if ki["helyi"] and MERNOK is not None:      # a játékválasztó jelenlegi értéke (csak a gépnek)
+                ki["lights_ocr"] = MERNOK.beall.get("lights_ocr",True)
                 ki["jatek"] = MERNOK.beall.get("jatek") or "lmu"
                 ki["gt7_ip"] = MERNOK.beall.get("gt7_ip") or ""
                 ki["kulcs_anthropic"] = bool(MERNOK.api_kulcs())   # csak az, hogy van-e
@@ -1769,7 +1800,7 @@ class Kezelo(BaseHTTPRequestHandler):
     def do_POST(self):
         ut = self.path.split("?", 1)[0]
         n = int(self.headers.get("Content-Length") or 0)
-        if ut in ("/lights/mark","/edzo/stops","/edzo/turns","/edzo/service","/edzo/setups") and (self.headers.get("Sec-Fetch-Site","same-origin")!="same-origin" or not 0<n<=131072 or self.headers.get_content_type()!="application/json"):
+        if ut in ("/radio/prepare","/lights/mark","/edzo/stops","/edzo/turns","/edzo/service","/edzo/setups") and (self.headers.get("Sec-Fetch-Site","same-origin")!="same-origin" or not 0<n<=131072 or self.headers.get_content_type()!="application/json"):
             return self._kuld(400,"application/json",b'{"ok":false}')
         if ut == "/mernok/hang" and self._helyi():
             # rádió gombnyomásra: a felvett hang → szöveg (ElevenLabs) → üzenet a mérnöknek
@@ -1790,6 +1821,18 @@ class Kezelo(BaseHTTPRequestHandler):
             adat = json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n else {}
         except ValueError:
             adat = {}
+        if ut=="/radio/prepare" and self._helyi() and MERNOK and HANG:
+            if (self.headers.get("Sec-Fetch-Site")!="same-origin" or not isinstance(adat,dict)
+                    or getattr(FD,"demo",True) or MERNOK.beall.get("radio_offline")
+                    or not HANG.kulcs() or not HANG.aktiv()):
+                return self._kuld(403,"application/json",b'{"ok":false}')
+            lang=MERNOK.nyelv
+            voice=HANG.hang_id()
+            pack=safety_pack(HANG,lang)
+            if not pack or not pack["missing"] or adat.get("approved")!=pack["missing"]:
+                return self._kuld(409,"application/json",b'{"ok":false}')
+            HANG.elore([(line,lang) for line in pack["missing"]],voice)
+            return self._kuld(200,"application/json",b'{"ok":true}')
         if ut=="/lights/mark" and self._helyi() and MERNOK:
             ok=MERNOK.mark_light()
             return self._kuld(200,"application/json",json.dumps({"ok":ok}).encode())
@@ -1854,7 +1897,7 @@ class Kezelo(BaseHTTPRequestHandler):
             return self._kuld(200, "application/json", b'{"ok":true}')
         if ut == "/frissites/ellenoriz" and FRISSITO is not None and self._helyi():
             try:
-                if os.environ.get("RACEDESK_PREVIEW") and not getattr(FD,"demo",True):
+                if os.environ.get("RACEDESK_PREVIEW") and not getattr(FD,"demo",True) and "-rc." in VERZIO:
                     import rc9
                     ki=rc9.check_release(VERZIO)
                 else:
@@ -1953,6 +1996,8 @@ class Kezelo(BaseHTTPRequestHandler):
                     adat.pop(key,None)
             if self._helyi() and isinstance(adat.get("radio_offline"),bool) and self.headers.get("Sec-Fetch-Site","same-origin")=="same-origin":
                 b["radio_offline"] = adat["radio_offline"]
+            if self._helyi() and self.headers.get("Sec-Fetch-Site")=="same-origin" and isinstance(adat.get("lights_ocr"),bool):
+                b["lights_ocr"]=adat["lights_ocr"]
             if adat.get("nyelv") in ("hu", "en"):
                 b["nyelv"] = adat["nyelv"]
             if "mernok_hang" in adat:
@@ -2143,6 +2188,47 @@ def radio_hang(m, ny):
     return MERNOK_SZOVEG[ny][kod] if kod else m.get(ny) or m["text"]
 
 
+def cached_alert(engine,message,lang,voice,spoken):
+    if not voice or not engine.aktiv():
+        return []
+    code=message.get("code")
+    if code not in ("sp_spin","impact","sector_yellow_here","game_yellow","yellow_car","fenyszoro","lights_required"):
+        return []
+    choices=[spoken,message.get(lang)]
+    if code in ("sp_spin","impact"):
+        choices.append(MERNOK_SZOVEG[lang][code])
+    if code in ("sector_yellow_here","game_yellow","yellow_car"):
+        choices.append(MERNOK_SZOVEG[lang]["game_yellow_0"])
+    for phrase in filter(None,choices):
+        path=engine._kulcs_fajl(phrase,lang,voice)
+        if os.path.isfile(path) and os.path.getsize(path)>0:
+            return [path]
+    return []
+
+
+def safety_pack(engine,lang):
+    """Check the selected voice locally without triggering synthesis."""
+    if lang not in ("hu","en"):
+        return None
+    voice=engine.hang_id()
+    if not voice:
+        return None
+    catalog=MERNOK_SZOVEG[lang]
+    alerts=[(code,catalog[code]) for code in ("sp_left","sp_right","sp_three","sp_off","sp_spin",
+             "impact","sp_slow","game_yellow_0","red","blue","fcy","fenyszoro")]
+    for sector in range(1,4):
+        alerts.append(("sector_yellow",catalog["sector_yellow"].format(s=sector,nevelo="az" if sector==1 else "a")))
+    if lang=="hu":
+        alerts.extend([("lights_required","Kapcsold fel a fényszórót!"),("track_limits","Érvénytelen kör.")])
+    missing=[]
+    for code,phrase in alerts:
+        message=dict(code=code,text=phrase,rc="Lap deleted")
+        standard=radio_hang(message,lang)
+        if not any(os.path.isfile(engine._kulcs_fajl(t,lang,voice)) for t in (standard,phrase)):
+            missing.append(standard)
+    return dict(total=len(alerts),missing=missing)
+
+
 def hang_elokeszit():
     if os.environ.get("RACEDESK_PREVIEW"):
         return
@@ -2161,6 +2247,9 @@ def hang_elokeszit():
         lista.append((MERNOK_SZOVEG[ny][k], ny))
     for k in ("sector_yellow", "sector_yellow_here", "sector_clear", "game_yellow"):
         lista.extend((getattr(MERNOK.T(k, s=i), ny), ny) for i in (1, 2, 3))
+    lista.append((MERNOK_SZOVEG[ny]["fenyszoro"],ny))
+    if ny=="hu":
+        lista.extend((line,ny) for line in ("Érvénytelen kör.","Kapcsold fel a fényszórót!","Megpördültél. Óvatosan!","Ütközés!"))
     HANG.elore(lista, HANG.hang_id())
 
 
@@ -2233,6 +2322,9 @@ def fo_ciklus(mem, fd, hz, minta_hz=30):
                     diag["source"]=getattr(fd,"ve_source",None)
                     extra["setups"]=fd.setup_names
                     diag["demo"]=getattr(fd,"demo",False)
+                    if not diag["demo"] and uzenet.get("game")=="lmu":
+                        diag["sampleAge"]=round(max(0,time.monotonic()-fd.rest_beat),1)
+                        uzenet["paused"]=diag["sampleAge"]>=3
                     diag.update(hz=minta_hz,frames=measured,p95=getattr(fd,"p95",None),rejects=getattr(getattr(mem,"forras",mem),"rejects",0),
                                 elapsedMs=round((time.time()-t0)*1000,2))
                     if kuld and time.monotonic()-getattr(fd,"_perf", -100)>30:
@@ -2419,6 +2511,10 @@ def main():
     ap.add_argument("--nincs-ablak", action="store_true", help="ne nyissa meg a boxfalat webapp-ablakban")
     args = ap.parse_args()
     beall = beallitasok()
+    if os.environ.get("RACEDESK_PREVIEW") and not args.demo and os.environ.get("RACEDESK_SNAPSHOT"):
+        import proba
+        beall.update(proba.snapshot(os.environ.pop("RACEDESK_SNAPSHOT"),adatmappa()))
+        beall.update(elevenlabs=True,mernok_hang=True,jatek="lmu")
     ai_key,voice_key=preview_ai(beall,args.demo) if os.environ.get("RACEDESK_PREVIEW") else ("","")
     port = args.port or int(beall.get("port", ALAP_PORT))
     if args.demo:
@@ -2469,6 +2565,10 @@ def main():
     srv = szerver_inditas(port, args, beall)      # előbb a port: ha már fut egy példány, ez nem indul el mellette
     if srv is None:
         return
+    if os.name=="nt" and not args.demo:
+        import lmu_ocr
+        MERNOK.ocr_reader=lmu_ocr.Reader(beall)
+        MERNOK.ocr_reader.start()
     if beall.get("hang_elotoltes",False) and not args.demo:
         threading.Thread(target=hang_elokeszit, daemon=True).start()
     if not args.demo:

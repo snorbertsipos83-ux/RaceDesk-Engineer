@@ -44,25 +44,10 @@ def history(records):
             for (sid,date),times in list(groups.items())[:12]][::-1]
 
 
+import boxfal
 def setup(rows):
-    groups = {}
-    for r in rows:
-        key = r.get("setup_id")
-        if key and not r["trace"][0].get("excluded"):
-            groups.setdefault(key,[]).append(r["ido"])
-    current = rows[-1].get("setup_id")
-    other = next((r.get("setup_id") for r in reversed(rows)
-                  if r.get("setup_id") != current and len(groups.get(r.get("setup_id"),[])) >= 3),None)
-    if other is None or len(groups.get(current,[])) < 3:
-        return None
-    a,b = groups[other],groups[current]
-    def mad(times):
-        centre = median(times)
-        return median(abs(t-centre) for t in times)
-    delta = median(b)-median(a)
-    noise = max(.1,mad(a)+mad(b))
-    return dict(a=other,b=current,n=len(a),m=len(b),delta=round(delta,3),
-                noise=round(noise,3),choice=("repeat" if abs(delta)<=noise else "current" if delta<0 else "previous"))
+    trial = boxfal.setup_trial(rows)
+    return trial if trial and trial["choice"] != "wait" else None
 
 
 def line_and_loss(rows, corners, length):

@@ -294,6 +294,75 @@ body.portrait #help{display:none}
 #pilotValues b{color:#f4faff;font-size:clamp(26px,4.2vw,64px)}
 #pilotValues div:last-child b{color:#55dfc8}
 @media(orientation:portrait){#pilotValues{grid-template-columns:repeat(2,1fr)}}
+body.desk{--panel:#102338;--panel2:#162b43;--line:#26435e;--txt:#edf4ff;--dim:#adc5df;--faint:#829bb6;--me:#54dff1;--bg:#071527;background:linear-gradient(150deg,#071527,#070e18 65%);font-family:"Segoe UI",sans-serif}
+.desk #app{padding:0 16px 16px;grid-template-rows:118px minmax(0,1fr);gap:14px}
+.desk #hdr{position:relative;margin:0 -16px;background:linear-gradient(105deg,#0b3153,#0d1930 58%,#122540);border-top:4px solid #45d6ec;padding:4px 20px 51px;gap:12px}
+.desk #hdr .blk{background:transparent;border:none;border-right:1px solid #28435f;border-radius:0;padding:3px 18px}
+.desk #hdr .val{font-size:20px}
+.desk #hdr .brand{flex-direction:row;align-items:center;gap:9px;color:white;font:italic 800 23px "Segoe UI";letter-spacing:1.6px;min-width:255px}
+.desk #hdr .brand:before{content:"";width:28px;height:17px;transform:skew(-22deg);background:repeating-linear-gradient(90deg,#61e2fb 0 6px,transparent 6px 10px)}
+.desk #pilotOpen small{font-size:21px;color:#59e2ce}
+.desk #tabs{position:absolute;bottom:0;left:0;right:0;height:47px;background:#0d1930;padding:0 20px;gap:4px;border-bottom:1px solid var(--line)}
+.desk #tabs div{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;font:600 17px "Segoe UI";letter-spacing:.15px;padding:0 19px;color:#b9ccdc}
+.desk #tabs div:hover,.desk button:not(.brand):hover{background-color:#194363;color:white}
+.desk #tabs div.on{background:#143654;border-color:#4fe1ef;color:white}
+.desk #tabs span,.desk #help{display:none}
+.desk #tabs [data-p="9"]{margin-left:auto}
+.desk :focus-visible{outline:2px solid #54dff1;outline-offset:-3px}
+.desk .page{gap:14px;min-width:0}
+.desk .panel{border-color:#203955;border-radius:6px;background:linear-gradient(155deg,#102338,#0d192a)}
+.desk .ptitle{color:#adcbe4;font-size:14px;letter-spacing:1.35px}
+.desk .ptitle:before,.desk .eyebrow:before{content:"";border-left:3px solid #4fe1ef;margin-right:10px}
+.desk :is(input,select,button):not(.brand):not(.prim):not(.ptt):not(.on){border-radius:6px;border-color:#31516b;background-color:#162b43;color:#e3efff;font-family:inherit}
+.desk #tower,.desk #p3r>.panel:last-child{overflow:auto}
+.desk #mapP .ptitle{font-size:12px;letter-spacing:.35px}
+.desk #tyresBig .tb{gap:5px;padding:8px 14px}
+.desk #pttFab{position:static;width:48px;height:48px;font-size:21px;align-self:center;flex:none}
+.desk #bPtt:not(.active){border:1px solid #3a647e;background:#133752;color:#def5ff;padding:0 16px}
+.desk #hdr .blk:last-child{flex-shrink:0}
+.desk #tabs div.on{box-shadow:inset 0 -1px #4fe1ef}
+.desk #home #goFocus:hover{background:#a3f6ff}
+.desk #home #recentRows{max-height:635px;overflow:auto}
+.desk #tower table{font-family:"Segoe UI",sans-serif}
+.desk #tower thead,.desk #tower th,.desk #lapT th,.desk #archLista th{background:#122b45}
+.desk #tower tbody tr:hover{background:#163450}
+.desk #p6r{grid-template-rows:auto minmax(0,1fr)}
+.desk #wait{top:118px;background:#091628}
+.desk #coachFrame{position:static;width:100%;height:100%;box-shadow:none;border:0;border-radius:6px;min-height:0}
+.desk #trainerPage{grid-template-rows:minmax(0,1fr)}
+.desk #settingsPage{overflow:auto;align-content:start;grid-template-columns:repeat(2,minmax(0,1fr))}
+.desk #settingsPage article{padding:26px;overflow:visible}
+.desk #settingsPage .ptitle{padding:0 0 24px}
+.desk #settingsPage article>div:not(.ptitle){display:flex;flex-wrap:wrap;gap:12px;padding:14px 0;align-items:center}
+.desk #settingsPage :is(input,select,button){padding:12px;font-size:18px;max-width:100%;min-width:0}
+.desk #settingsPage input{flex:1 1 270px}
+.desk #settingsPage .small{font-size:17px}
+.desk #home{grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:auto auto 1fr;overflow:auto;align-content:start}
+.desk #home article{grid-column:span 4;padding:25px 30px;overflow:auto}
+.desk #home .lead{grid-column:1/-1;background:linear-gradient(105deg,#0c4056,#10253d 60%,#0d192a);border-left:4px solid #4fe1ef;display:flex;align-items:center;justify-content:space-between;gap:26px}
+.desk #home .wide{grid-column:span 8}
+.desk .eyebrow{font-size:15px;letter-spacing:2px;font-weight:700;color:#b7d4ee;text-transform:uppercase}
+.desk #home h1{font-size:32px;margin:12px 0}
+.desk #home h2{font-size:42px;margin:8px 0;font-weight:650}
+.desk #home p{font-size:20px;color:#bfd0e3;line-height:1.5}
+.desk #home button,.desk #settingsLink,.desk #fullScreen{cursor:pointer;padding:11px 20px;font-size:17px;border:1px solid #386581;color:#9eecfa;white-space:nowrap;align-self:center}
+.desk #home #goFocus{background:#55dded;color:#062338;font-weight:700}
+.desk .metricRow{display:flex;justify-content:space-between;gap:12px;padding:17px 0;font-size:20px;border-bottom:1px solid var(--line);color:#bfcee2}
+.desk .metricRow b{color:#fff}
+.desk #home svg{width:100%;display:block;height:220px;margin:12px 0}
+.desk #home .rail{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.desk #home #briefText{margin:18px 0 26px;color:white}
+.desk #home.offline{grid-template-rows:auto 1fr}
+.desk #home.offline .liveOnly,.desk.idle #hdr .blk:not(.brand):not(:last-child):not(#hVol){display:none!important}
+.desk #home:not(.offline) #historyPanel{display:none}
+.desk #home #historyPanel{grid-column:1/-1}
+.desk.portrait #app{grid-template-rows:225px 1fr}
+.desk.portrait #hdr{padding-bottom:90px}
+.desk.portrait #tabs{height:88px;flex-wrap:wrap}
+.desk.portrait #tabs div{flex:auto}
+.desk.portrait #home article,.desk.portrait #settingsPage article{grid-column:1/-1}
+.desk.portrait #home{grid-template-rows:auto}
+.desk.portrait #wait{top:225px}
 </style>
 </head>
 <body>
@@ -403,7 +472,7 @@ body.portrait #help{display:none}
 
   <!-- 6. MÉRNÖK -->
   <div class="page" id="p6">
-    <div class="panel" id="radioP"><div class="ptitle"><span>Rádió · versenymérnök</span><button id="coachOpen" style="display:none">EDZŐ 3.0</button><button id="planBtn" aria-controls="planView" aria-expanded="false">ELEMZÉS</button></div><div id="planView" tabindex="0" hidden></div><div id="lightReadout" hidden><span id="lightValue"></span><button type="button" id="lightMark">Most szólt az LMU</button></div><div id="radioLog"></div>
+    <div class="panel" id="radioP"><div class="ptitle"><span>Rádió · versenymérnök</span><button id="coachOpen" style="display:none">EDZŐ</button><button id="planBtn" aria-controls="planView" aria-expanded="false">ELEMZÉS</button></div><div id="planView" tabindex="0" hidden></div><div id="lightReadout" hidden><span id="lightValue"></span><button type="button" id="lightMark">Most szólt az LMU</button></div><div id="radioLog"></div>
       <div id="msgRow"><input id="msgIn" maxlength="500" placeholder="Üzenet a mérnöknek…"><button id="bMsg">Küldés</button><button id="bPtt" class="ptt">🎙 Rádió – tartsd nyomva</button></div></div>
     <div id="p6r">
       <div class="panel" id="engCtl"><div class="ptitle">Versenymérnök · beállítások</div>
@@ -655,7 +724,7 @@ function drawPilot(st,flag,color){
     plan?.urgent?(en?'Check range now':'Ellenőrizd a hatótávot!'):
     plan?.vePending?(en?'Waiting for energy data':'Virtuális energia mérése folyamatban'):
     plan?.ve?(en?'Limited by virtual energy':'A virtuális energia fogy el előbb'):
-    (en?'RaceDesk · Driver':'RaceDesk · Pilóta');
+    (!st.engineer?.busy && !st.engineer?.localYellow && st.engineer?.brief?.[curLang] || (en?'RaceDesk · Driver':'RaceDesk · Pilóta'));
   if(floatPanel&&!floatPanel.closed){
     try{
       const doc=floatPanel.document;
@@ -1613,7 +1682,27 @@ const csakEleven=()=>TTS_KULCS;
 function hangEsemeny(h,status){
   if(h.m.id!=null) post('/radio/naplo',{id:h.m.id,status});
 }
+let lastSafetyTone=-Infinity;
+function safetyFallback(h,status){
+  if(h.manual || h.started || h.p>0 || !['unavailable','timeout','error'].includes(status) ||
+      !['flag','critical','spot','rc','blue','pen','dmg','fuel','traffic'].includes(h.m.kind) ||
+      !voiceOn() || !rdVol || performance.now()>=h.until || h.warned || !ervenyes(h)) return;
+  if(performance.now()-lastSafetyTone<800)return;
+  h.warned=true; lastSafetyTone=performance.now();
+  if(acGet()?.state==='running') hangSip();
+  else if(acGet()?.state==='suspended') hangZarJelzes(true);
+  if(!document.body)return;
+  let el=document.getElementById('rd-alert');
+  if(!el){
+    el=document.createElement('div'); el.id='rd-alert'; el.setAttribute('role','alert');
+    el.style.cssText='position:fixed;left:50%;bottom:8%;transform:translateX(-50%);z-index:48;padding:12px 20px;background:#ffd852;color:#161912;border-radius:6px;max-width:85vw;font:bold 20px system-ui;pointer-events:none';
+    document.body.appendChild(el);
+  }
+  el.textContent=(curLang==='hu'?'Hanghiba · ':'Audio unavailable · ')+(h.m[h.lang]||h.m.text||h.m.code);
+  clearTimeout(el.timer); el.timer=setTimeout(()=>el.remove(),2300);
+}
 function hangTorol(h,status){
+  safetyFallback(h,status);
   hangSor=hangSor.filter(x=>x!==h);
   h.vege=true;
   if(h===aktivHang) hangSzünet();
@@ -1625,6 +1714,7 @@ function hangSzünet(){
   const h=aktivHang;
   aktivHang=hangMost=hangGain=null;
   if(!h) return;
+  if(h.started && !h.vege) h.pausedSince=performance.now();
   h.run=null;
   if(h.audio){ h.audio.onended=h.audio.onerror=h.audio.onplaying=null; h.audio.pause(); }
   else {
@@ -1642,6 +1732,7 @@ function stopSpeak(){
 function ervenyes(h){
   const m=h.m, st=radioSt, e=st.engineer||{}, c=m.code||'', sectors=e.yellowSectors||[];
   if(!h.manual && (!voiceOn() || e.sessionId!==h.sid)) return false;
+  if(!h.manual && st.paused && ['spot','traffic','flag','blue','coach','strat','rival'].includes(m.kind))return false;
   if(c==='lights_required' && st.lights?.en===true) return false;
   if(c==='fenyszoro' && (e.inPit||st.lights?.en!==false||!st.lights.dark||e.garageMenu||st.paused)) return false;
   if(c==='sp_off' && hangSor.some(x=>x.m.code==='sp_spin' && x.blob))return false;
@@ -1649,10 +1740,15 @@ function ervenyes(h){
   if(['rejoin_local','rejoin_rc'].includes(c) && (e.inPit||e.garageMenu||st.me?.speed>35))return false;
   if(c==='sp_spin' && (e.inPit||st.me?.speed>=120)) return false;
   if(c==='pit_cancel' && (e.inPit||st.cars?.find(car=>car.me)?.pitState!==0)) return false;
+  if(c==='pit_forecast' && (e.inPit||e.mode!=='race'||e.pitForecast?.[0]!==st.me?.lap+1||
+      e.yellowSectors?.length||e.busy||e.blueActive||st.paused||performance.now()-h.added>5000))return false;
   if(c==='pit_request' && (e.inPit||st.cars?.find(car=>car.me)?.pitState!==1)) return false;
   if(m.kind==='engineer' && h.garage && !e.garageMenu) return false;
   if(h.gepi && csakEleven()) return false;
   if(m.kind==='coach' && (['race','warmup','review'].includes(e.mode)||e.inPit)) return false;
+  // Do not start a late lesson in the braking zone. Keep safety calls independent.
+  if(m.kind==='coach' && m.lesson && !h.started && st.me?.lap===m.lesson.lap+1 &&
+      m.lesson.apex-st.me?.lapDist<Math.max(120,(st.me?.speed||0)/3.6*4))return false;
   if(m.kind==='coach' && m.lesson && (st.me?.lap>m.lesson.lap+1 ||
       (st.me?.lap===m.lesson.lap+1 && st.me?.lapDist>=m.lesson.apex))) return false;
   if(m.kind==='coach' && e.mode==='qualifying' && st.me?.lapDist>st.trackLen*.1) return false;
@@ -1672,7 +1768,8 @@ function ervenyes(h){
   if(c.startsWith('formacio') && e.phase!==3) return false;
   if(e.phase===8 && ['gaps','strat','rival','coach','pos','traffic','spot'].includes(m.kind)) return false;
   if(m.kind==='spot' && e.inPit) return false;
-  if(['required_last','strat_last','strat_window','fuel_box','fuel_low','strat_fcy_box','query_finish','query_window','query_pit'].includes(c)){
+  if(c==='urgent_range'&&(e.inPit||e.phase===8||!e.plan?.box?.urgent||e.plan.box.now!==st.me?.lap))return false;
+  if(['window_only','required_last','strat_last','strat_window','fuel_box','fuel_low','strat_fcy_box','query_finish','query_window','query_pit'].includes(c)){
     const plan=e.plan?.box;
     if(e.inPit||e.strategyError||!plan||plan.now!==st.me?.lap||e.phase===8)return false;
     if(!c.startsWith('query_')&&!plan.stops)return false;
@@ -1718,6 +1815,8 @@ function ervenyes(h){
 }
 // Decode each MP3 separately. A single PCM buffer keeps pause/resume and priority handling intact.
 async function radioWav(clips,shortLap=false){
+  const gaps=clips?.gaps;
+  if(gaps)clips=clips.audio;
   const ac=acGet();
   if(!ac||!Array.isArray(clips)||!clips.length) throw Error('audio');
   const chunks=await Promise.all(clips.map(async value=>{
@@ -1728,10 +1827,10 @@ async function radioWav(clips,shortLap=false){
     while(a<b && Math.abs(channel[a])<.003)a++;
     while(b>a && Math.abs(channel[b-1])<.003)b--;
     if(b<=a)throw Error('empty clip');
-    const pad=Math.round(ac.sampleRate*.018);
+    const pad=Math.round(ac.sampleRate*(gaps?.length ? .005 : .018));
     return channel.slice(Math.max(0,a-pad),b+pad);
   }));
-  const gap=i=>i===chunks.length-1?0:Math.round(ac.sampleRate*(shortLap?(i===0 && chunks.length===3 ? .06 : .26) : .045));
+  const gap=i=>i===chunks.length-1?0:Math.round(ac.sampleRate*(gaps?gaps[i]/1000:shortLap?(i===0 && chunks.length===3 ? .06 : .26) : .045));
   const n=chunks.reduce((total,x,i)=>total+x.length+gap(i),0);
   const data=new DataView(new ArrayBuffer(44+2*n));
   const tag=(i,s)=>[...s].forEach((ch,j)=>data.setUint8(i+j,ch.charCodeAt(0)));
@@ -1757,21 +1856,27 @@ async function hangBetolt(h){
     if(!r.ok) throw Error();
     const b=r.headers?.get('content-type')?.includes('application/json') ? await radioWav(await r.json(),h.lang==='hu'&&['pb','lap'].includes(h.m.code)) : await r.blob();
     if(h.vege) return;
+    if(!b.size) throw Error();
     h.blob=URL.createObjectURL(b);
     hangEsemeny(h,'ready');
   }catch(e){ if(!h.vege) hangTorol(h,'unavailable'); }
   hangKov();
 }
-let coachAfter=0;
+let coachAfter=0, clearSince=null;
 function hangKov(){
   const now=performance.now(), eng=radioSt.engineer||{}, busy=eng.busy||eng.blueActive||eng.localYellow||
     eng.spotState?.bal||eng.spotState?.jobb||eng.incident||eng.yellowSectors?.length;
+  if(busy)clearSince=0;
+  else if(clearSince===0)clearSince=now||.001;
   const hazardSector=x=>radioSt.cars?.find(car=>car.id===x.m.target)?.sector ??
       (eng.yellowSectors?.length===1?eng.yellowSectors[0]:null);
   const waitForClear=x=>(busy && !(eng.garageMenu&&x.m.code==='erzes_kerdes') && (x.m.kind==='coach'||x.m.kind==='engineer')) ||
-    (x.m.kind==='coach' && !x.run && (now<coachAfter || hangSor.some(y=>['lap','pb'].includes(y.m.kind))));
+    (x.m.kind==='coach' && !x.run && ((clearSince!=null && now-clearSince<700) || now<coachAfter || hangSor.some(y=>['lap','pb'].includes(y.m.kind))));
   for(const h of [...hangSor]){
     if(!ervenyes(h)){ hangTorol(h,'obsolete'); continue; }
+    if(h.pausedSince!=null && ['coach','strat','info','rival'].includes(h.m.kind) && now-h.pausedSince>2500){
+      hangTorol(h,'expired');continue;
+    }
     if(h!==aktivHang && h.m.code?.startsWith('query_') && now-h.added>6000){hangTorol(h,'expired');continue;}
     if(h===aktivHang){
       if(now>h.watch) hangTorol(h,'timeout');
@@ -1789,7 +1894,9 @@ function hangKov(){
       if(now-(h.freeAt??h.added)>4500){hangTorol(h,'expired');continue;}
     }
     if(now>=h.until){ hangTorol(h,'expired'); continue; }
-    if(h.url && !h.abort && (TTS_ON||h.manual)) hangBetolt(h);
+    if(h.url && !h.abort && (TTS_ON||h.manual||csakEleven())) hangBetolt(h);
+    if(!h.started && h.url && !h.blob && h.p<=0 && now-h.added>=800 && now<h.until)
+      safetyFallback(h,'timeout');
   }
   if(document.getElementById('hangZar')) return;
   const h=hangSor.find(x=>(x.blob||x.gepi) && !waitForClear(x) &&
@@ -1814,6 +1921,7 @@ function hangKov(){
     else hangTorol(old,'interrupted');
   }
   aktivHang=h;
+  h.pausedSince=null;
   const run=h.run={};
   h.watch=now+15000;
   const end=status=>{ if(h.run===run){
@@ -1859,7 +1967,10 @@ function hangFelvesz(m,lang,url,gepi,manual=false){
   const ttl=m.code==='sp_spin'?4:m.code==='pit_cancel'?5:m.liveFlag || m.kind==='critical' ? Infinity :
     ({traffic:1,spot:1.5,flag:6,blue:3,coach:25,engineer:(st.engineer?.garageMenu?75:20),pos:4,gaps:5,lap:90,pb:90,rival:8})[m.kind]||20;
   const age=m.t&&st.now?Math.max(0,st.now-m.t):0;
-  const h={m,lang,url,gepi,manual,garage:st.engineer?.garageMenu,added:now,p:m.priority??3,sid:st.engineer?.sessionId,until:now+1000*(ttl-age)};
+  const sides=st.engineer?.spotState;
+  const alongside=sides && ({sp_left:sides.bal,sp_right:sides.jobb,sp_three:sides.bal&&sides.jobb})[m.code];
+  const priority=alongside?-3.75:m.priority??3;
+  const h={m,lang,url,gepi,manual,garage:st.engineer?.garageMenu,added:now,p:priority,sid:st.engineer?.sessionId,until:now+1000*(ttl-age)};
   for(const x of [...hangSor]){
     if(manual||x.manual) continue;
     if(['slow_ahead','sp_slow','stopped_ahead'].includes(m.code) && m.target!=null && x.m.target===m.target &&
@@ -1873,6 +1984,13 @@ function hangFelvesz(m,lang,url,gepi,manual=false){
     }
     if(m.code==='lights_required' && x.m.code==='fenyszoro') hangTorol(x,'superseded');
     if(m.id===x.m.id){ hangEsemeny(h,'duplicate'); return; }
+    if(m.code==='sector_yellow' && x.m.code==='sector_yellow_here' && m.sector===x.m.sector && ervenyes(x)){
+      hangEsemeny(h,'duplicate'); return;
+    }
+    if(m.kind==='coach' && x.m.kind==='coach' && m.lesson && x.m.lesson){
+      if(m.lesson.lap<=x.m.lesson.lap){hangEsemeny(h,'duplicate');return;}
+      hangTorol(x,'superseded');continue;
+    }
     const side=/^sp_(left|right|three|clear)/;
     if(m.kind==='pos'&&x.m.kind==='pos' || m.kind==='critical'&&x.m.kind==='critical' ||
        ['pb','lap'].includes(m.kind)&&['pb','lap'].includes(x.m.kind) ||
@@ -1960,17 +2078,23 @@ function speak(text, lang, kesz){
 }
 function lightReadout(st){
   const row=$('lightReadout'), L=st.lights, b=$('lightMark'), en=curLang==='en';
-  row.hidden=!window.HELYI||st.game!=='lmu'||!L?.sampleTime;
+  const labels={off:['Kikapcsolva','Disabled'],standby:['Várakozás az előtérben futó játékra, kikapcsolt lámpával','Waiting for foreground game with lights off'],scanning:['Figyelés aktív','Scanning'],no_text:['Nincs olvasható felirat','No readable text'],no_engine:['Nincs Windows OCR nyelv','Windows OCR unavailable'],unsupported:['Nem támogatott ablakméret','Unsupported window size'],error:['OCR-hiba','OCR error'],missing:['Az LMU mappája nem található','LMU folder missing']};
+  const status=(labels[L?.ocr]||['Nincs aktív LMU-mérés','No active LMU session'])[en?1:0];
+  if($('ocrStatus')&&$('ocrStatus').textContent!==status)$('ocrStatus').textContent=status;
+  row.hidden=!window.HELYI||st.game!=='lmu'||(!L?.sampleTime&&!L?.first?.ocr);
   if(row.hidden)return;
   const first=L.first||{}, fmt=v=>Number.isFinite(v)?v.toFixed(5).replace('.',en?'.':','):'–';
   const lines=[(en?'Light ':'Fény ')+fmt(L.feny)];
-  for(const [key,name] of [['game','LMU'],['pilot',en?'Driver mark':'Saját jelölés'],['advisory','RaceDesk'],['relay',en?'Relay':'Továbbítás']]){
-    if(first[key]) lines.push(name+' '+first[key].clock+' · '+fmt(first[key].level));
+  for(const [key,name] of [['game','LMU'],['ocr',en?'Screen':'Képernyő'],['pilot',en?'Driver mark':'Saját jelölés'],['advisory','RaceDesk'],['relay',en?'Relay':'Továbbítás']]){
+    if(first[key]){
+      const e=first[key],game=Number.isFinite(e.gameTime)?' · LMU '+new Date(e.gameTime*1000).toISOString().slice(11,19):'';
+      lines.push(name+' '+e.clock+game+' · '+fmt(e.level));
+    }
   }
   if(L.logError)lines.push(en?'Log write failed':'Naplózási hiba');
   const label=lines.join('   |   ');
   if($('lightValue').textContent!==label)$('lightValue').textContent=label;
-  b.hidden=!!first.game||!!first.pilot;
+  b.hidden=!!first.game||!!first.pilot||!!first.ocr;
   b.disabled=!Number.isFinite(L.feny)||L.age>4;
   b.textContent=en?'LMU warned now':'Most szólt az LMU';
   b.title=en?'Mark the first headlight warning from the game':'A játék első fényszóró-felszólításának megjelölése';
@@ -2085,17 +2209,142 @@ $('planBtn').onclick=()=>{
   $('planBtn').setAttribute('aria-expanded',String(!panel.hidden));
   drawPlan(lastSt?.engineer?.plan);
 };
-function closeTrainer(){
-  $('coachFrame')?.remove();
-  $('coachOpen').focus();
+const deskOrder=[7,0,1,2,3,4,5,8,6,9];
+const deskLabels=['Verseny','Telemetria','Autó','Időjárás','Garázs','Mérnök','Archívum','Áttekintés','Edző','Beállítások'];
+const deskEnglish=['Race','Telemetry','Car','Weather','Garage','Engineer','Archive','Overview','Coach','Settings'];
+let returnPage=7, recent=null, coachInfo=null, nextPoll=0, polling=false;
+const localText=(hu,en)=>curLang==='en'?en:hu;
+function deskLabelsUpdate(){
+  if(!document.body.classList.contains('desk'))return;
+  document.querySelectorAll('#tabs [data-p]').forEach(el=>el.textContent=(curLang==='en'?deskEnglish:deskLabels)[+el.dataset.p]);
+  document.querySelectorAll('[data-hu-label]').forEach(el=>el.textContent=localText(el.dataset.huLabel,el.dataset.enLabel));
 }
-$('coachOpen').onclick=()=>{
-  if(!window.HELYI||$('coachFrame'))return;
+function installDesk(profile){
+  NP=10;
+  document.body.classList.add('desk');
+  $('pilotOpen').innerHTML='RACEDESK <small>4.0</small>';
+  $('hdr').insertBefore($('pttFab'),$('hdr').lastElementChild);
+  const bar=$('tabs');
+  bar.replaceChildren();
+  for(const p of deskOrder){
+    const tab=document.createElement('div');
+    tab.dataset.p=p;tab.tabIndex=0;tab.setAttribute('role','button');
+    tab.onclick=()=>setPage(p);
+    tab.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();e.stopPropagation();tab.click()}};
+    bar.append(tab);
+  }
+  $('app').insertAdjacentHTML('beforeend',`
+    <div class="page" id="home">
+      <article class="panel lead"><div><div class="eyebrow" id="focusTag"></div><h1 id="focusTitle"></h1><p id="focusNote"></p></div><button id="goFocus"></button></article>
+      <article class="panel" id="historyPanel"><div class="eyebrow" data-hu-label="Legutóbbi menetek" data-en-label="Recent sessions"></div><div id="recentRows"></div></article>
+      <article class="panel liveOnly"><div class="eyebrow" id="k1"></div><h2 id="v1" style="color:#62e1ca"></h2><p id="u1"></p></article>
+      <article class="panel liveOnly"><div class="eyebrow" id="k2"></div><h2 id="v2"></h2><p id="u2"></p></article>
+      <article class="panel liveOnly"><div class="eyebrow" id="k3"></div><h2 id="v3"></h2><p id="u3"></p></article>
+      <article class="panel wide liveOnly"><div class="rail"><div class="eyebrow" data-hu-label="Köridők" data-en-label="Lap times"></div><button data-dest="1" data-hu-label="Telemetria ↗" data-en-label="Telemetry ↗"></button></div><div id="lapGraph"></div><div id="sectorsHome"></div></article>
+      <article class="panel liveOnly"><div class="eyebrow" data-hu-label="Utolsó rádióüzenet" data-en-label="Last radio call"></div><p id="briefText"></p><button data-dest="5" data-hu-label="Mérnök ↗" data-en-label="Engineer ↗"></button><div id="homeDetails"></div></article>
+    </div>
+    <div class="page" id="trainerPage"></div>
+    <div class="page" id="settingsPage"></div>`);
+  const settings=[
+    ['Hang és nyelv','Audio and language',['bLang','bVoice','bVolDn','bVolUp','bVoiceTest']],
+    ['AI és mérnöki hang','AI and voice',['keyRow','elRow']],
+    ['Vezérlők','Controls',['whlRow','whlHangRow']],
+    ['Játék és autó','Game and car',['jatekRow','carRow']]];
+  for(const [hu,en,ids] of settings){
+    const card=document.createElement('article');card.className='panel';
+    const title=document.createElement('div');title.className='ptitle';title.dataset.huLabel=hu;title.dataset.enLabel=en;card.append(title);
+    const group=document.createElement('div');group.className='btns';
+    if(ids[0]==='bLang')card.append(group);
+    for(const id of ids)(group.parentNode?group:card).append($(id));
+    $('settingsPage').append(card);
+  }
+  $('bDeb').insertAdjacentHTML('afterend','<button id="settingsLink" data-dest="9" data-hu-label="Beállítások ↗" data-en-label="Settings ↗"></button>');
+  document.querySelectorAll('[data-dest]').forEach(b=>b.onclick=()=>setPage(+b.dataset.dest));
+  if(document.fullscreenEnabled){
+    const b=document.createElement('button');b.id='fullScreen';b.textContent='⛶';b.title='Teljes képernyő / Full screen';
+    b.onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
+    $('hdr').insertBefore(b,$('hdr').lastElementChild);
+  }
+  const panel=document.createElement('article');
+  panel.className='panel';
+  panel.innerHTML='<div class="ptitle" data-hu-label="LMU · Képernyőfelismerés" data-en-label="LMU · Screen recognition"></div><label><input id="ocrSwitch" type="checkbox"> <span data-hu-label="Angol fényszóró-felszólítás felismerése" data-en-label="Detect English headlight prompts"></span></label><p style="margin-top:14px;color:var(--dim)" data-hu-label="Csak az előtérben lévő játék ablakát figyeli, helyben. Nem ment képeket." data-en-label="Local only. Scans the foreground game window without saving images."></p><p id="ocrStatus" style="margin-top:12px;color:var(--me)"></p>';
+  $('settingsPage').append(panel);
+  const check=$('ocrSwitch');
+  check.checked=profile.lights_ocr!==false;
+  check.onchange=async()=>{
+    check.disabled=true;
+    const r=await post('/beallitas',{lights_ocr:check.checked});
+    if(!r.ok){check.checked=!check.checked;alert(localText('Sikertelen mentés','Could not save setting'))}
+    check.disabled=false;
+  };
+  deskLabelsUpdate();
+  setPage(params.has('page')?+params.get('page'):7);
+}
+function closeTrainer(){if(page===8)setPage(returnPage)}
+$('coachOpen').onclick=()=>setPage(8);
+function openTrainer(){
   const frame=document.createElement('iframe');
-  frame.id='coachFrame';frame.title=curLang==='en'?'Driver coach':'Vezetői edző';
-  frame.src='/edzo?lang='+(curLang==='en'?'en':'hu');
-  document.body.appendChild(frame); frame.focus();
-};
+  frame.id='coachFrame';frame.title=localText('Vezetési edző','Driver coach');
+  frame.src='/edzo?lang='+curLang+'&embedded=1';
+  $('trainerPage').append(frame);
+}
+function homeRows(id,rows){
+ const target=$(id),key=JSON.stringify(rows);
+ if(target.dataset.key===key)return;
+ target.dataset.key=key;target.replaceChildren();
+ for(const [label,value] of rows){
+   const el=document.createElement('div'),b=document.createElement('b');
+   el.className='metricRow';b.textContent=value;el.append(String(label),b);target.append(el);
+ }
+}
+function homeGraph(){
+ const laps=H.laps.filter(l=>l.time>0&&Number.isFinite(l.time)).slice(-12);
+ const graph=$('lapGraph'),key=curLang+JSON.stringify(laps);
+ if(key===graph.dataset.key)return;
+ graph.dataset.key=key;
+ if(!laps.length){graph.textContent=localText('Az első mért kör után jelenik meg.','Available after your first timed lap.');homeRows('sectorsHome',[]);return}
+ const times=laps.map(x=>x.time),min=Math.min(...times),range=Math.max(.1,Math.max(...times)-min);
+ const pts=times.map((v,i)=>[60+i*960/Math.max(1,times.length-1),168-(v-min)*125]);
+ graph.innerHTML='<svg viewBox="0 0 1080 220" aria-hidden="true">'+[45,108,170].map(y=>'<path d="M25 '+y+'H1055" stroke="#264865"/>').join('')+'<polyline points="'+pts.join(' ')+'" stroke="#4fe1ef" stroke-width="3" fill="none"/>'+pts.map(([x,y],i)=>'<circle cx="'+x+'" cy="'+y+'" r="6" fill="'+(times[i]===min?'#60e7af':'#72d4ff')+'"/><text x="'+x+'" y="'+(y-14)+'" font-size="16" text-anchor="middle" fill="white">'+fmtLap(times[i])+'</text><text x="'+x+'" y="208" text-anchor="middle" fill="#abc6db">'+Number(laps[i].lap)+'</text>').join('')+'</svg>';
+ const last=laps.at(-1);
+ homeRows('sectorsHome',[1,2,3].map(i=>['S'+i+' · '+localText('Utolsó kör','Last lap'),fmtSec(last['s'+i])]));
+}
+function homePoll(offline){
+ if(polling||Date.now()<nextPoll)return;
+ polling=true;nextPoll=Date.now()+(offline?10000:2500);
+ fetch(offline?'/archiv/lista?':'/edzo.json').then(r=>r.json()).then(data=>{
+   if(offline)recent=(data.szakaszok||[]).slice(0,7);else coachInfo=data;
+ }).catch(()=>{if(offline)recent=false;else coachInfo=null}).finally(()=>polling=false);
+}
+function drawHome(st){
+ const t=localText,txt=(id,v)=>{if($(id).textContent!==String(v))$(id).textContent=v};
+ const offline=!st;
+ $('home').classList.toggle('offline',offline);
+ homePoll(offline);
+ if(offline){
+   txt('focusTag',t('Archívum','Archive'));txt('focusTitle',$('waitCim').textContent);txt('focusNote',$('waitSub').textContent);
+   txt('goFocus',t('Archívum megnyitása','Open archive'));$('goFocus').onclick=()=>setPage(6);
+   homeRows('recentRows',recent?.length?recent.map(x=>[x.datum+' · '+x.palya+' · '+x.szakasz,x.korszam+t(' kör',' laps')+'   '+fmtKorido(x.legjobb)]):[[recent===null?'…':recent===false?t('Az archívum nem elérhető.','Archive unavailable.'):t('Még nincs mentett menet.','No saved sessions.'),'']]);return;
+ }
+ const e=st.engineer||{},m=st.me||{},c=st.cars.find(x=>x.me)||{},s=strategy(st),review=e.stintReview;
+ const end=st.session.flag==='CHK',garage=e.garageMenu||m.inGarage||e.mode==='review';
+ const race=e.mode==='race'||(!e.mode&&/^(VERSENY|RACE)$/i.test(st.session.name)),qual=e.mode==='qualifying';
+ const f=coachInfo?.track===st.session.track&&coachInfo?.session&&coachInfo?.mode===e.mode?coachInfo.data?.focus:null;
+ const target=end||garage?8:race?0:qual?1:8;
+ txt('focusTag',end?t('Leintés','Finish'):garage?t('Garázs · kiértékelés','Garage · review'):race?t('Versenystratégia','Race strategy'):qual?t('Időmérő','Qualifying'):t('Következő feladat','Next task'));
+ txt('focusTitle',end||garage?st.session.track+' · '+t('Menetjelentés','Session report'):race?st.session.track+' · '+t('Verseny','Race'):f?[f.name,t(f.hu,f.en)].filter(Boolean).join(' · '):qual?t('Ellenőrizd a szektoridőket.','Check your sector times.'):t('Hasonlítsd össze az íveket és a fékpontokat.','Compare racing lines and braking points.'));
+ txt('focusNote',[vehicleTitle(m),st.session.track,st.session.name].filter(Boolean).join('   ·   '));
+ txt('goFocus',t(deskLabels[target],deskEnglish[target])+' ↗');$('goFocus').onclick=()=>setPage(target);
+ const metric=(i,k,v,u)=>{txt('k'+i,k);txt('v'+i,v);txt('u'+i,u)};
+ metric(1,t('Legjobb kör','Best lap'),fmtLap(c.best||m.best),t('Utolsó kör','Last lap')+'   '+fmtLap(c.last||m.lastLap));
+ metric(2,race||end?t('Helyezés','Position'):t('Teljesített körök','Completed laps'),race||end?(c.pos?'P'+c.pos:'–'):c.laps??'–',garage&&review?t('Mért körök','Timed laps')+' · '+review.valid:race?t('Teljesített körök','Completed laps')+' · '+(c.laps??'–'):st.session.name);
+ const box=s?.winA!=null&&s.winB!=null?s.winA+' – '+s.winB:'–';
+ const tyres=(m.tyres||[]).map(x=>x.wear).filter(Number.isFinite);
+ metric(3,race?t('Boxablak','Pit window'):t('Üzemanyag','Fuel'),race?box:Number.isFinite(m.fuel)?m.fuel.toFixed(1)+' L':'–',t('Hatótáv','Range')+' · '+(s?.fuelLaps!=null?s.fuelLaps.toFixed(1)+t(' kör',' laps'):'–'));
+ txt('briefText',e.radio?.length?radioSzoveg(e.radio.at(-1)):t('Még nincs rádióüzenet.','No radio messages yet.'));
+ homeRows('homeDetails',[[t('Pályahőmérséklet','Track temperature'),$('hTemp').textContent.split(' / ').at(-1)],[t('Gumi · átlagos állapot','Tyres · average condition'),tyres.length?Math.round(100*tyres.reduce((a,b)=>a+b,0)/tyres.length)+'%':'–'],[t('Hátralévő idő','Time left'),$('hTime').textContent]]);
+ homeGraph();
+}
 window.addEventListener('message',e=>{
   if(e.origin===location.origin && e.source===$('coachFrame')?.contentWindow && e.data==='rd-close')closeTrainer();
 });
@@ -2105,14 +2354,14 @@ function vehicleTitle(m){
 }
 function drawEngineer(st){
   const labels={practice:['EDZŐ','COACH'],qualifying:['IDŐMÉRŐ','QUALIFYING'],warmup:['BEMELEGÍTÉS','WARMUP'],race:['FUTAM','RACE'],review:['JELENTÉS','REPORT']};
-  $('coachOpen').textContent=(labels[st.engineer?.mode]||labels.practice)[curLang==='en'?1:0]+' 3.0';
+  $('coachOpen').textContent=(labels[st.engineer?.mode]||labels.practice)[curLang==='en'?1:0];
   drawPlan(st.engineer?.plan);
   const eng=st.engineer||{}; const L=TR[curLang]||{};
   $('radioLog').innerHTML=(eng.radio||[]).filter(m=>m.kind!=='spot').slice().reverse().map(m=>`<div class="rmsg ${m.kind}"><span class="t">${new Date(m.t*1000).toTimeString().slice(0,5)}</span><span>${radioSzoveg(m).replace(/</g,'&lt;')}${m.rc&&curLang!=='en'?`<span class="rcorig">RACE CONTROL: ${m.rc.replace(/</g,'&lt;')}</span>`:''}</span></div>`).join('') || `<div class="small" style="padding:20px 0">${curLang==='en'?'No radio messages yet.':'Még nincs rádióüzenet.'}</div>`;
   const en=curLang==='en';
   $('engStatus').innerHTML = (en?'Rule-based radio (flags, blue flag, fuel, gaps): <b>active</b><br>':'Szabály alapú rádió (zászlók, kék zászló, üzemanyag, hátrányok): <b>működik</b><br>') +
     (eng.localRadio ? (en?'<b>Local radio only</b>':'<b>Csak helyi rádió</b>') : eng.hasKey ? (en?'AI engineer (Claude): <b>active</b>':'AI-mérnök (Claude): <b>működik</b>') + (eng.llm&&eng.llm!=='ok'?` · <span style="color:var(--red)">${eng.llm}</span>`:'')
-                : (en?'AI engineer: <b style="color:var(--yellow)">no API key</b> – enter it below on the PC':'AI-mérnök: <b style="color:var(--yellow)">nincs API-kulcs</b> – írd be lent, a gépen')) +
+                : (en?'AI engineer: <b style="color:var(--yellow)">no API key</b> – enter it in Settings':'AI-mérnök: <b style="color:var(--yellow)">nincs API-kulcs</b> – add meg a Beállításokban')) +
     '<br>' + (en?'ElevenLabs voice: ':'ElevenLabs hang: ') + (eng.localRadio && eng.tts ? (en?'saved clips':'mentett hangok') : eng.tts? `<b>${en?'active':'működik'}</b>` : `<b style="color:var(--yellow)">${en?'off (no key) – device voice is used':'nincs kulcs – az eszköz saját hangja szól'}</b>`) + (eng.ttsErr?` · <span style="color:var(--red)">${eng.ttsErr}</span>`:'') +
     '<br>' + (en?'Knowledge base: ':'Tudásbázis: ') + (eng.kb? `<b>${Math.round(eng.kb/1000)} k ${en?'characters':'karakter'}</b>` : `<b style="color:var(--yellow)">${en?'missing':'hiányzik'}</b>`);
   if(st.me?.identity){
@@ -2271,7 +2520,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   // a telefon és a tévé csak követi az adatokat: a vezérlés, a hang és az archívum csak a gépen (fő program) van
   const csakPC=['coachOpen','jatekRow','keyRow','elRow','carRow','teleMentRow','msgRow','whlRow','whlHangRow','engStatus','bVoiceTest','bDeb','bVoice','bVolDn','bVolUp','hVol']; csakPC.forEach(id=>$(id).style.display='none');
   fetch('/helyi').then(r=>r.json()).then(j=>{ if(j&&j.helyi){ udvozles(j); frissitesFigyel(); csakPC.forEach(id=>$(id).style.display=''); window.HELYI=true; if(j.jatek) $('jatekSel').value=j.jatek; $('gt7Ip').value=j.gt7_ip||''; jatekIp(); hangGazdaLeszek(); hangLista();
-    $('tabArch').style.display=''; NP=7; if(PTT.mod) $('pttFab').style.display='block'; hangKijelzo(); } }).catch(()=>{});
+    $('tabArch').style.display=''; installDesk(j); if(PTT.mod) $('pttFab').style.display='block'; hangKijelzo(); } }).catch(()=>{});
   $('bTeleMent').onclick=()=>{ $('teleMentInfo').textContent='…'; post('/telemetria/ment',{}).then(r=>r&&r.json?r.json():r).then(j=>{
     const info=$('teleMentInfo');
     const path=j?.ok ? j.mappa+(j.mappa.includes('\\')?'\\':'/')+j.fajl : '';
@@ -2368,7 +2617,7 @@ new MutationObserver(ms=>{ if(curLang!=='en') return; for(const m of ms){ if(m.t
 function applyLang(l){ curLang=l; trTree(document.body);
   const ki=document.getElementById('keyIn'); if(ki){ if(!ki.dataset.hu) ki.dataset.hu=ki.placeholder; ki.placeholder=l==='en'?trS(ki.dataset.hu):ki.dataset.hu; }
   const lsz=document.getElementById('lmuExpSzuro'); if(lsz){ if(!lsz.dataset.hu) lsz.dataset.hu=lsz.placeholder; lsz.placeholder=l==='en'?trS(lsz.dataset.hu):lsz.dataset.hu; }
-  document.documentElement.lang=l; }
+  document.documentElement.lang=l;deskLabelsUpdate(); }
 
 // ---------- lapozás (távirányító D-pad: bal/jobb, vagy 1-2-3) ----------
 let page=0;
@@ -2379,16 +2628,28 @@ function tippFrissit(){ const h=$('help'); if(h){ h.textContent=TV_TIPP[page]||T
 function gorgetheto(){ const lap=document.querySelectorAll('.page')[page]; if(!lap) return null;
   const jelolt=[lap,...lap.querySelectorAll('*')].filter(el=>el.scrollHeight>el.clientHeight+8 && /auto|scroll/.test(getComputedStyle(el).overflowY));
   return jelolt.sort((a,b)=>(b.scrollHeight-b.clientHeight)-(a.scrollHeight-a.clientHeight))[0]||null; }
-function setPage(p){ page=((p%NP)+NP)%NP; document.querySelectorAll('.page').forEach((el,i)=>el.classList.toggle('on',i===page)); tippFrissit();
+function stepDesk(d){
+ if(!window.HELYI)return setPage(page+d);
+ setPage(deskOrder[(deskOrder.indexOf(page)+d+NP)%NP]);
+}
+function setPage(p){
+ if(!Number.isInteger(p))p=0;
+ if(window.HELYI){
+   if(p===8&&page!==8){returnPage=page;openTrainer()}
+   if(p!==8)$('coachFrame')?.remove();
+   if(p===7)nextPoll=0;
+ }
+ page=((p%NP)+NP)%NP; document.querySelectorAll('.page').forEach((el,i)=>el.classList.toggle('on',i===page)); tippFrissit();
   if(page===6){ ARCH.betoltve=false; archOldal(); }
-  document.querySelectorAll('#tabs div').forEach((el,i)=>el.classList.toggle('on',i===page)); try{localStorage.setItem('pwPage',page);}catch(e){} tick(); }
+  document.querySelectorAll('#tabs div').forEach((el,i)=>{const active=+el.dataset.p===page;el.classList.toggle('on',active);el.setAttribute('aria-pressed',String(active))}); try{localStorage.setItem('pwPage',page);}catch(e){} tick(); }
 document.addEventListener('keydown',e=>{ const k=e.key;
-  if($('coachFrame')){if(k==='Escape')closeTrainer();return}
-  if(k==='ArrowRight'||k==='MediaFastForward'||k==='PageDown') { setPage(page+1); e.preventDefault(); }
-  else if(k==='ArrowLeft'||k==='MediaRewind'||k==='PageUp') { setPage(page-1); e.preventDefault(); }
+  if(e.target.closest('input,textarea,select,[contenteditable]')||$('pilot').open)return;
+  if($('coachFrame')&&k==='Escape'){closeTrainer();return}
+  if(k==='ArrowRight'||k==='MediaFastForward'||k==='PageDown') { stepDesk(1); e.preventDefault(); }
+  else if(k==='ArrowLeft'||k==='MediaRewind'||k==='PageUp') { stepDesk(-1); e.preventDefault(); }
   else if(k==='ArrowDown') { vert(1); e.preventDefault(); }
   else if(k==='ArrowUp') { vert(-1); e.preventDefault(); }
-  else if(k>='1'&&k<=String(NP)) setPage(+k-1);
+  else if(/^[1-7]$/.test(k)&&+k<=NP) setPage(+k-1);
   else if(/INPUT|SELECT|TEXTAREA/.test((document.activeElement||{}).tagName||'')) return;
   else if(k==='m'||k==='M') { hangKiBe(); e.preventDefault(); }
   else if(k==='+') { hangero(10); e.preventDefault(); }
@@ -2418,7 +2679,7 @@ window.pitwallOk = ()=>{ if(page===5){ const L=tvGombok(); if(tvF>=0&&tvF<L.leng
   else if(page===1){ const o=[...$('tLap').options].map(x=>x.value); const i=o.indexOf(String(TV.lap)); TV.lap=o[(i+1)%o.length]; $('tLap').value=TV.lap; TV.hoverD=null; tick(); } };
 window.pitwallSel = d => vert(d);
 document.addEventListener('click',e=>{ const tr=e.target.closest&&e.target.closest('#tbody tr[data-id]'); if(tr){ selId=+tr.dataset.id; tick(); } });
-window.pitwallKey = d => setPage(page+d); // az Android alkalmazás is hívhatja
+window.pitwallKey = d => stepDesk(d); // az Android alkalmazás is hívhatja
 
 function render(st){
   lastSt=st;
@@ -2443,6 +2704,7 @@ function render(st){
   else if(page===3){ drawWeather(st); }
   else if(page===4){ drawGarage(st); }
   else if(page===5){ drawEngineer(st); }
+  else if(page===7){drawHome(st)}
   else if(page===2){ drawCar(st); drawStint(st); drawLapTable(st); }
 }
 
@@ -2558,7 +2820,20 @@ function tick(){
       $('waitJatek').style.display=window.HELYI?'flex':'none';
       document.querySelectorAll('#waitJatek button').forEach(b=>b.classList.toggle('on', b.dataset.j===((live&&live.jatek)||'lmu'))); } }
   if(mode!==lastMode){ H=newH(); lastMode=mode; } // élő és demó adat soha ne keveredjen
-  $('hConn').innerHTML='<span class="dot" style="background:'+(mode==='ÉLŐ'?'var(--green)':mode==='DEMÓ'?'var(--yellow)':'var(--red)')+'"></span>'+mode+(st&&st.engineer&&st.ver?' <small style="opacity:.6">v'+st.ver+'</small>':'');
+  const connection=mode==='ÉLŐ' && st.paused?(curLang==='en'?'NO NEW DATA':'NINCS FRISS ADAT'):
+    mode==='ÉLŐ' && st.diagnostics?.demo?'DEMÓ':mode;
+  $('hConn').innerHTML='<span class="dot" style="background:'+(connection==='ÉLŐ'?'var(--green)':mode==='ÉLŐ'||mode==='DEMÓ'?'var(--yellow)':'var(--red)')+'"></span>'+connection+(st&&st.engineer&&st.ver?' <small style="opacity:.6">v'+st.ver+'</small>':'');
+  if(window.HELYI){
+    const idle=mode!=='ÉLŐ'&&mode!=='DEMÓ';
+    if(document.body.classList.contains('idle')!==idle){nextPoll=0;coachInfo=null;recent=null}
+    document.body.classList.toggle('idle',idle);
+    if(idle){
+      $('hClock').textContent=new Date().toTimeString().slice(0,8);
+      if(page>=6)$('wait').style.display='none';
+      if(page===7)drawHome(null);
+      return;
+    }
+  }
   try{ render(st); }catch(err){ console.error(err); }
 }
 function fit(){ const b=document.body; const por=innerHeight>innerWidth*1.05; b.classList.toggle('portrait',por);
@@ -2571,11 +2846,11 @@ function fit(){ const b=document.body; const por=innerHeight>innerWidth*1.05; b.
 window.addEventListener('resize',fit); window.addEventListener('orientationchange',()=>setTimeout(fit,250));
 document.querySelectorAll('#tabs div').forEach((el,i)=>el.addEventListener('click',()=>setPage(i)));
 let tx=null; document.addEventListener('touchstart',e=>{tx=e.touches[0].clientX;},{passive:true});
-document.addEventListener('touchend',e=>{ if(tx==null) return; if(e.target.closest&&e.target.closest('#teleC,#wxMap')){ tx=null; return; } const dx=e.changedTouches[0].clientX-tx; if(Math.abs(dx)>60) setPage(page+(dx<0?1:-1)); tx=null; },{passive:true});
+document.addEventListener('touchend',e=>{ if(tx==null) return; if(e.target.closest&&e.target.closest('#teleC,#wxMap')){ tx=null; return; } const dx=e.changedTouches[0].clientX-tx; if(Math.abs(dx)>60) stepDesk(dx<0?1:-1); tx=null; },{passive:true});
 window.addEventListener('load',()=>{
   fit();
   let p=+(params.get('page')||0); if(!params.has('page')){ try{ p=+(localStorage.getItem('pwPage')||0); }catch(e){} }
-  connect(); setPage(p); setInterval(tick,150);
+  connect(); setPage(window.HELYI&&!params.has('page')?7:p); setInterval(tick,150);
 });
 </script>
 </body>

@@ -115,7 +115,9 @@ class Frissito:
         """Letölti a megváltozott fájlokat, ellenőrzi, előkészíti, majd újraindítja a programot."""
         with self.lock:
             j, terv = self.jegyzek, self.terv
-            if not j or not terv or self.allapot.get("teljes_kell"):
+            if (not j or not terv or not any(terv) or self.allapot.get("teljes_kell")
+                    or self.allapot.get("folyamat") or not j.get("verzio")
+                    or verzio_tuple(j["verzio"]) <= verzio_tuple(self.sajat)):
                 return False
             self.allapot["folyamat"] = "letöltés"
         kell, torol = terv
@@ -124,6 +126,7 @@ class Frissito:
         try:
             import shutil
             shutil.rmtree(var, ignore_errors=True)
+            os.makedirs(var, exist_ok=True)
             for n, rel in enumerate(kell, 1):
                 adat = _letolt(j["forras"] + "/".join(urllib.request.quote(r) for r in rel.split("/")), 60)
                 if hashlib.sha256(adat).hexdigest() != j["fajlok"][rel]["sha256"]:

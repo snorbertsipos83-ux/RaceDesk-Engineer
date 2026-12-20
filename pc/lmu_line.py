@@ -110,9 +110,38 @@ def compare(points,road):
         for phase,(a,b) in zip(corner.get("phases",[]),[(-100,-30),(-30,30),(30,130)]):
             if phase.get("lap") and phase.get("ref") and not same_lap:
                 phase["toAI"]=[measure(road[key],d+a,d+b) for key in ("current","ref")]
+    return geometry(points)
+
+
+def geometry(points):
     return [[round(d,1),round(x+dx*k,2),round(z+dz*k,2),
              round(x-dx*l,2),round(z-dz*l,2),round(x+dx*r,2),round(z+dz*r,2)]
             for d,x,z,dx,dz,l,r,k in points]
+
+
+def preview(venue, length):
+    """Provide static geometry only; never use the AI path as a measured lap."""
+    if not venue or not length or not math.isfinite(length) or length<=0:
+        return {}
+    try:
+        root=lmu_telemetria.lmu_mappa()
+        if not root:
+            return {}
+        layouts=[venue["layout"]] if venue.get("layout") else venue["variants"]
+        candidates=[]
+        for name in layouts:
+            for file in (Path(root)/"Installed"/"Locations").glob("*/*/layout"+name+".mas"):
+                pts=load(file,file.stat().st_mtime_ns)
+                if (len(pts)>=100 and abs(pts[-1][0]-length)<=18 and abs(pts[0][0])<=15
+                        and all(0<b[0]-a[0]<18 for a,b in zip(pts,pts[1:]))):
+                    candidates.append((name,pts))
+        if len(candidates)!=1:
+            return {}
+        name,pts=candidates[0]
+        return dict(aiLine=geometry(pts),aiLayout=name,length=length,preview=True,
+                    revision="layout:"+name+":"+str(round(length,1)),corners=[])
+    except (OSError,ValueError,TypeError,KeyError,IndexError,OverflowError):
+        return {}
 
 
 def attach(road,venue):

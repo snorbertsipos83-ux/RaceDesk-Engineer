@@ -22,16 +22,16 @@ class Naplo:
         self.fajl = None
 
     # ---------------- írás ----------------
-    def szakasz(self, palya, szakasz, auto):
+    def szakasz(self, palya, szakasz, auto, *, restart=False):
         """Új szakasz kezdete, ha a pálya / szakasz / autó megváltozott. True, ha új kezdődött."""
         kulcs = (palya or "", szakasz or "", auto or "")
-        if self.akt and tuple(self.akt["kulcs"]) == kulcs:
+        if not restart and self.akt and tuple(self.akt["kulcs"]) == kulcs:
             return False
         most = time.localtime()
         self.akt = {"kulcs": list(kulcs), "palya": palya, "szakasz": szakasz, "auto": auto,
                     "kezdet": time.strftime("%Y-%m-%d %H:%M", most), "korok": [], "kiertekelesek": [],
                     "radio": [], "setup": None, "idojaras": {}}
-        self.fajl = os.path.join(self.mappa, f"{time.strftime('%Y-%m-%d_%H%M', most)}_{_fajlnev(palya)}_{_fajlnev(szakasz)}.json")
+        self.fajl = os.path.join(self.mappa, f"{time.strftime('%Y-%m-%d_%H%M', most)}_{_fajlnev(palya)}_{_fajlnev(szakasz)}_{os.urandom(10).hex()}.json")
         return True
 
     def kor(self, adat, setup=None, idojaras=None):

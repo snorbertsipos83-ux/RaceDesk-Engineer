@@ -40,7 +40,7 @@ def boxterv(st, auto, tempo, ve_kor, gumi_kor=None):
     terv.update(veRate=ve_kor,reserve=0.3, resource="ve" if terv["ve"] else "fuel",
                 vePending=me.get("ve") is not None and me["ve"] >= 0 and not (ve_kor and ve_kor>0))
     mandatory = st.get("requiredStops")
-    terv.update(mandatory=mandatory, finish=akt+kor-1)
+    terv.update(mandatory=mandatory, finish=akt+kor-1, capacity=math.floor(tank-.3+1e-8) if tank else None)
     if mandatory is not None and (type(mandatory) is not int or mandatory < 0 or mandatory >= kor):
         return dict(terv, unknown=True, rulesConflict=True)
     if elso >= kor:
@@ -159,6 +159,20 @@ def elemzes(st, auto, korok, ve, regi, edzes):
     if regi is None:
         hiba.append("archive")
     p=dict(n=len(tiszta), history=len(regi or []))
+    recent=[]
+    for k in reversed(korok[-6:]):
+        if k.get("box") or k.get("excluded") or not k.get("ido_s"):
+            break
+        recent.append(k)
+    p["recent"]=len(recent)
+    if len(recent)>=3:
+        times=[r["ido_s"] for r in recent]
+        tempo=median(times)
+        p["scatter"]=round(median(abs(t-tempo) for t in times),3)
+        sectors=[(r["s1"],r["s2"],r["ido_s"]-r["s1"]-r["s2"]) for r in recent
+                 if (r.get("s1") or 0)>0 and (r.get("s2") or 0)>0 and r["ido_s"]>r["s1"]+r["s2"]]
+        if len(sectors)>=3:
+            p["splits"]=[round(median(x),3) for x in zip(*sectors)]
     if tiszta:
         p.update(best=min(tiszta),pace=round(tempo,3))
     if regi:

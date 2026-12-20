@@ -42,7 +42,7 @@ class Release30(unittest.TestCase):
         self.assertIsNone(edzo.focus_for([[e],[dict(e,vonal_m=1.5)]],{}))
 
     def test_version(self):
-        self.assertEqual(pitwall.VERZIO,"3.0.0")
+        self.assertGreater(frissites.verzio_tuple(pitwall.VERZIO),frissites.verzio_tuple("3.0.0"))
         for old in ("2.1.0","3.0.0-rc.9"):
             self.assertGreater(frissites.verzio_tuple(pitwall.VERZIO),frissites.verzio_tuple(old))
 

@@ -66,18 +66,19 @@ class Archivum:
         self.utolso_nyom = None      # a legutóbb elmentett kör nyoma (a coachnak)
 
     # ------------------------------------------------------------------ írás
-    def szakasz(self, palya, szakasz, auto, csapat="", rajtszam="", osztaly=""):
+    def szakasz(self, palya, szakasz, auto, csapat="", rajtszam="", osztaly="", *, restart=False):
         """Az élő szakasz kezdete (ha a pálya / szakasz / autó megváltozott, új szakasz)."""
         kulcs = (palya or "", szakasz or "", auto or "")
-        if self.akt and self.akt_kulcs == kulcs:
+        if not restart and self.akt and self.akt_kulcs == kulcs:
             return self.akt
         most = time.time()
         with self.lock:
             cur = self.db.execute(
                 "INSERT INTO szakaszok(kezd,datum,palya,szakasz,auto,csapat,rajtszam,osztaly,forras,kulcs) VALUES(?,?,?,?,?,?,?,?,?,?)",
                 (most, time.strftime("%Y-%m-%d %H:%M", time.localtime(most)), palya or "", szakasz or "", auto or "",
-                 csapat or "", str(rajtszam or ""), osztaly or "", "elo", f"elo:{most:.3f}"))
+                 csapat or "", str(rajtszam or ""), osztaly or "", "elo", f"elo:{os.urandom(10).hex()}"))
             self.db.commit()
+            self.utolso_nyom = None
             self.akt, self.akt_kulcs = cur.lastrowid, kulcs
         return self.akt
 
@@ -138,16 +139,18 @@ class Archivum:
             if elozo and elozo["uzemanyag"] is not None and k.get("uzemanyag_L") is not None:
                 d = elozo["uzemanyag"] - k["uzemanyag_L"]
                 fogy = _r(d) if 0 < d < 30 else None
-            self.db.execute(
-                """INSERT OR REPLACE INTO korok(szakasz_id,kor,ido,s1,s2,s3,ervenyes,box,t,ora,hely,oszt_hely,uzemanyag,fogyasztas,
+            saved = self.db.execute(
+                """INSERT INTO korok(szakasz_id,kor,ido,s1,s2,s3,ervenyes,box,t,ora,hely,oszt_hely,uzemanyag,fogyasztas,
                    levego,palya_hom,eso,nedves,felho,szel,gumi,fek,pulzus,setup_id,max_seb)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(szakasz_id,kor) DO NOTHING""",
                 (sid, k.get("kor"), ido, s1, s2, s3, 1 if ido else 0, 1 if k.get("box") else 0, time.time(),
                  k.get("datum") or time.strftime("%H:%M:%S"), k.get("hely"), k.get("oszt_hely"), _r(k.get("uzemanyag_L")), fogy,
                  _r(w.get("levego_C"), 1), _r(w.get("palya_C"), 1), _r(w.get("eso"), 3), _r(w.get("nedvesseg"), 3),
                  _r(w.get("felho"), 3), _r(w.get("szel"), 1), json.dumps(gumi), json.dumps(k.get("fek")), _r(k.get("pulzus"), 0),
                  self.setup_id(setup) if isinstance(setup, dict) else None, _r(k.get("max_seb"), 1)))
             self.db.commit()
+            if not saved.rowcount:
+                return False
         # a kör telemetria-nyoma: a legutóbb befejezett kör mintái (a körszámozás a két forrásban eltérhet,
         # ezért időben párosítjuk: amit a Feldolgozó az utolsó 2 percben zárt le, és még nem használtunk fel)
         if szakasz_id is None and self.nyom_forras and k.get("kor") is not None:

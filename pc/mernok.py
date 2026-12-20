@@ -252,6 +252,7 @@ ELOTTE_MAX_M = 500     # ennyi méteren belül szólunk a lassú / álló autór
 class LightLog:
     """One local journal per profile. Never infer a game event from a dark sample."""
     def __init__(self,folder,sid,track):
+        self.samples=[]
         self.path=os.path.join(folder,"fenymeres.jsonl")
         self.session=sid
         self.track=track
@@ -266,6 +267,9 @@ class LightLog:
             level=lights.get("feny")
             prev=self.last
             self.last=dict(sample=stamp,level=level,on=lights.get("en"),pit=pit,speed=round(speed or 0,1))
+            self.last["gameTime"]=lights.get("gameTime")
+            if stamp and (not self.samples or self.samples[-1]["sample"]!=stamp):
+                self.samples=(self.samples+[self.last])[-8:]
             if level is not None and stamp and (not prev or any(self.last[k]!=prev[k] for k in ("sample","on","pit"))):
                 self.write("sample",time.time())
             lights["first"]=self.first.copy()
@@ -282,10 +286,20 @@ class LightLog:
                 return True
             return self.write(source,now)
 
-    def write(self,source,now):
-        value=self.last.copy()
-        if source!="sample" and not 0<=now-value["sample"]<=4:
+    def screen_event(self,captured):
+        with self.lock:
+            if "ocr" in self.first or not self.last:
+                return
+            recent=[v for v in self.samples if 0<=captured-v["sample"]<=4]
+            value=recent[-1].copy() if recent else dict(self.last,level=None,gameTime=None,sample=None)
+            value["delayMs"]=round(1000*(time.time()-captured))
+            self.write("ocr",captured,value)
+
+    def write(self,source,now,value=None):
+        value=value if value is not None else self.last.copy()
+        if source!="sample" and (not value["sample"] or not 0<=now-value["sample"]<=4):
             value["level"]=None
+            value["gameTime"]=None
         value.update(t=round(now,3),clock=time.strftime("%H:%M:%S",time.localtime(now)),source=source)
         try:
             if os.path.exists(self.path) and os.path.getsize(self.path)>8000000:
@@ -299,6 +313,10 @@ class LightLog:
             self.first[source]=value
         self.error=False
         return True
+
+
+import boxfal
+import muhely
 
 
 class Mernok:
@@ -438,7 +456,7 @@ class Mernok:
             ut = os.path.join(self.mappa, "radio.jsonl")
             most = time.time()
             sor = {"t": round(most, 3), "id": m["id"], "kind": m["kind"], "code": m.get("code"),
-                   "status": status, "ms": round((most - m["t"]) * 1000)}
+                   "tier":m.get("tier"), "status": status, "ms": round((most - m["t"]) * 1000)}
             with self.radio_lock:
                 if os.path.exists(ut) and os.path.getsize(ut) > 2000000:
                     os.replace(ut, ut + ".1")
@@ -479,6 +497,10 @@ class Mernok:
                 uz["spoken"]={"hu":" ".join(parts)}
         if kod=="sp_spin":
             uz["priority"]=-2.5
+        if kind=="strat" or kod in ("pit_request","pit_cancel"):
+            uz["priority"]=1.5
+        uz["tier"]=(0 if kind=="critical" or kod in ("sp_left","sp_right","sp_three","yellow_car","stopped_ahead")
+                    else 1 if uz["priority"]<=0 else 2 if uz["priority"]<3 else 3 if uz["priority"]==3 else 4)
         if getattr(text, "lesson", None):
             uz["lesson"] = text.lesson
         if kind == "engineer":
@@ -533,6 +555,13 @@ class Mernok:
             kod = v.get("warning") or ("engine_hot" if v.get("hot") else "check_damage")
             self.mond(self.T(kod), "critical" if v.get("critical") else "dmg", kod, 5)
             return
+        trainer=getattr(self,"trainer",None)
+        if trainer and time.monotonic()-getattr(self,"last_live",-100)<2:
+            answer=(muhely.local_answer(szoveg,trainer.summary,self.nyelv)
+                    or boxfal.coach_answer(szoveg,trainer.summary,trainer.turn_title,self.nyelv))
+            if answer:
+                self.mond(answer,"engineer",azonnal=True)
+                return
         term = radiotar.topic(szoveg)
         if term and getattr(self,"library",None):
             cache_key = "definition:"+self.nyelv+":"+term
@@ -565,16 +594,24 @@ class Mernok:
             except Exception:
                 pass
             self._erzes_ota_kor = len(self.korok)
+        identity=((getattr(self,"utolso_allapot",None) or {}).get("me") or {}).get("identity") or {}
+        data=trainer.details if trainer else {}
+        mode=getattr(self,"_mode","monitor")
+        if e and trainer and data and not data.get("historical") and mode in ("practice","review"):
+            trainer.feedback=dict(e,setup=trainer.cache[-1].get("setup_id") if trainer.cache else None)
+            diag=muhely.diagnosis(data,identity.get("fixed"),e)
+            data["diagnosis"]=diag
+            if diag["kind"]=="balance":
+                self.mond(muhely.balance_tip(diag,self.nyelv),"engineer",azonnal=True)
+                return
+        if e and (not self.api_kulcs() or (data.get("training") or {}).get("block") or identity.get("fixed") or mode in ("qualifying","race")
+                  or (data.get("trial") or {}).get("choice") in ("wait","repeat")):
+            note=trainer.summary.get("brief",{}) if trainer else {}
+            reply=(note.get(self.nyelv) if note and note.get("code") in ("training","repeat") and mode in ("practice","review")
+                   else boxfal.feeling(e,data,identity,mode,self.nyelv))
+            self.mond(reply,"engineer",azonnal=True)
+            return
         if not self.api_kulcs():
-            if e and ((getattr(self,"utolso_allapot",None) or {}).get("me",{}).get("identity") or {}).get("fixed"):
-                self.mond("Fix beállítás. A visszajelzést rögzítettem." if self.nyelv=="hu" else "Fixed setup. Feedback noted.", "engineer",azonnal=True)
-                return
-            if e:
-                # AI-kulcs nélkül is: a szabálytár első iránya
-                t = erzes_mod.tanacs(e)
-                self.mond(self.T("erzes_szabaly", mi=Ketnyelvu(erzes_mod.leiras(e, self.nyelv), erzes_mod.leiras(e, "hu"), erzes_mod.leiras(e, "en")),
-                                 t=t[0] if t else "-"), "engineer", azonnal=True)
-                return
             if self.beall.get("radio_offline"):
                 self.mond("Csak helyi mód. Ehhez a kérdéshez AI szükséges." if self.nyelv=="hu"
                           else "Local mode. This question requires AI.", "engineer", azonnal=True)
@@ -601,6 +638,8 @@ class Mernok:
                 "phase": getattr(self, "_radio_phase", None),
                 "sessionId": getattr(self, "_palya_szakasz", None),
                 "yellowSectors": getattr(self, "sarga_szektorok", []),
+                "brief": getattr(getattr(self,"trainer",None),"summary",{}).get("brief"),
+                "pitForecast": (getattr(getattr(self,"trainer",None),"summary",{}).get("outlook") or {}).get("pick",[])[:1],
                 "mode": self.trainer.mode if getattr(self,"trainer",None) else "monitor",
                 "strategyError": getattr(self, "strategy_error", None) or (getattr(self, "terv", None) or {}).get("error"),
                 "coach": getattr(self, "coach_eredmeny", None), "plan": getattr(self, "terv", None),
@@ -619,6 +658,9 @@ class Mernok:
                 self._mult = None
         self.terv = t = tervezo.elemzes(st, auto, self.korok, getattr(self, "_ve_fogy", []),
                                         self._mult, self._edzes)
+        if ((st["me"].get("identity") or {}).get("fixed") or getattr(self,"_mode",None) not in ("practice","review")
+                or (getattr(getattr(self,"trainer",None),"details",{}).get("trial") or {}).get("choice") in ("wait","repeat")):
+            t["setup"]=None
         if self.korok and self.korok[-1].get("excluded"):
             t["excluded"] = sorted({x for ok in self.korok[-1]["excluded"].values() for x in ok})
         if auto.get("inPit") or fazis != 5 or (st["me"].get("speed") or 0) < 30:
@@ -710,10 +752,13 @@ class Mernok:
         st["pitRaw"]=extra.get("pitRaw")
         st["setupNames"]=extra.get("setups")
         self.last_live = time.monotonic()
-        if self.naplo.szakasz(st["session"].get("track"), st["session"].get("name"), st["me"].get("carName")):
+        sequence = (st.get("game"), extra.get("session"), st["session"].get("elapsed"), st["me"].get("lap"))
+        restart = boxfal.new_session(getattr(self,"_sequence",None),sequence)
+        self._sequence = sequence
+        if self.naplo.szakasz(st["session"].get("track"), st["session"].get("name"), st["me"].get("carName"), restart=restart):
             self.korok = []             # új szakasz (más pálya / szakasz / autó): tiszta lap
         sid = self.archiv.szakasz(st["session"].get("track"), st["session"].get("name"), st["me"].get("carName"),
-                                  st["me"].get("team") or me_car.get("team") or "", me_car.get("num") or "", me_car.get("cls") or "")
+                                  st["me"].get("team") or me_car.get("team") or "", me_car.get("num") or "", me_car.get("cls") or "", restart=restart)
         if sid != getattr(self, "_palya_szakasz", None):
             self.__dict__.pop("_mult", None)
             self.mogotte_tav.clear()
@@ -781,6 +826,7 @@ class Mernok:
         self._boxkeres(sid, me_car)
         if getattr(self,"light_log",None):
             self.light_log.update(st["lights"],me_car.get("inPit"),st["me"].get("speed"))
+            self._screen_lights(st,sid)
         if e:
             # --- zászlók ---
             if fazis != e["phase"]:
@@ -830,7 +876,8 @@ class Mernok:
                     hivatalos = re.sub(r"\s*Result:.*$", "", hivatalos).strip()
                     if "headlight" in hivatalos.lower() and "flash" not in hivatalos.lower() and getattr(self,"light_log",None):
                         if re.search(r"turn on|switch on|now required|dark without",hivatalos,re.I):
-                            self.light_log.event("game")
+                            self._lights_required(hivatalos)
+                            continue
                     azon, szunet = radio_kulcs(esem["nyers"], k)
                     if azon.startswith("kontakt:"):
                         if not self._veszely.get("critical"):
@@ -868,13 +915,12 @@ class Mernok:
                 self._strat_fcy(st, me_car)
             # --- kör vége ---
             me, pme = st["me"], e["me"]
-            if me["lap"] != pme["lap"]:
+            if me["lap"] == pme["lap"] + 1:
                 # a köridő gyakran csak a körváltás után néhány tized mp-cel érkezik; érvénytelen kör esetén 0 marad
-                self.fuggo_kor = {"t": time.time(), "regi": pme.get("lastLap", 0), "kor": me["lap"] - 1}
+                self.fuggo_kor = {"t": time.monotonic(), "start": pme.get("lapStartET"), "regi": pme.get("lastLap", 0), "kor": me["lap"] - 1}
             if self.fuggo_kor:
-                uj = me.get("lastLap", 0)
-                friss = uj > 0 and abs(uj - self.fuggo_kor["regi"]) > 1e-3
-                if friss or time.time() - self.fuggo_kor["t"] > 4:
+                friss = boxfal.lap_result(self.fuggo_kor, me, time.monotonic())
+                if friss is not None:
                     self._kor_vege(st, me_car, me, ervenyes=friss, kor=self.fuggo_kor["kor"])
                     self.fuggo_kor = None
             # --- helyezés ---
@@ -889,6 +935,10 @@ class Mernok:
             self.trainer.diag.flags(expected, self.sarga_szektorok, time.monotonic())
             self.trainer.update(st, me_car, fazis, self.terv or {})
             self._garage_review(st,me_car,fazis)
+            if (self._mode == "practice" and fazis == 5 and not me_car.get("inPit")
+                    and not self.sarga_szektorok and not self._elfoglalt()
+                    and not self._veszely.get("hold") and not (st["me"].get("identity") or {}).get("fixed")):
+                self._setup_eredmeny()
             self._edzo_radio(st, me_car, fazis)
         except Exception as exc:
             self.trainer.error = type(exc).__name__
@@ -901,6 +951,10 @@ class Mernok:
         stint=list(g.laps)
         report=g.finish(st["cars"],car)
         report["local"]=edzo.local_review(stint,report,st["me"].get("identity") or {},self.nyelv)
+        note=(getattr(getattr(self,"trainer",None),"summary",{}).get("brief") or {})
+        if (report["valid"] and stint and note.get(self.nyelv) and note.get("code")!="monitor"
+                and getattr(self,"trainer",None) and self.trainer.details.get("lap")==stint[-1].get("kor")):
+            report["local"]+="\n"+note[self.nyelv]
         if phase in (7,8):
             return
         if not self.kiertekeles.get("busy"):
@@ -915,7 +969,8 @@ class Mernok:
             self.kiertekeles_kerese("garázs")
 
     def _edzo_radio(self, st, car, phase):
-        if phase != 5 or car.get("inPit") or self._veszely.get("hold") or self._elfoglalt():
+        if (phase != 5 or st.get("paused") or car.get("inPit") or self._veszely.get("hold") or self._elfoglalt()
+                or getattr(self,"_mode",None)=="review"):
             return
         if self._jatek_sarga_volt or self._kek_aktiv or self.sarga_szektorok or self._zavar - ({"cold"} if self._mode=="warmup" else set()):
             return
@@ -928,10 +983,39 @@ class Mernok:
                 self.mond(Ketnyelvu("Még hidegek a gumik." if self.nyelv=="hu" else "Tyres are still cold.",
                                     "Még hidegek a gumik.", "Tyres are still cold."), "info", "warmup", 180)
             return
+        if getattr(self,"_mode",None)=="race":
+            brief=self.trainer.summary.get("brief") or {}
+            outlook=self.trainer.summary.get("outlook") or {}
+            pick=outlook.get("pick") or []
+            if (outlook.get("reason")=="plan" and pick and pick[0]==lap+1
+                    and getattr(self.trainer,"forecast_lap",None)!=lap and brief.get("code")=="race"):
+                # Debounce the plan in case the projected rejoin oscillates in traffic.
+                now=time.monotonic()
+                prediction=(self.trainer.sid,lap,pick[0])
+                if getattr(self.trainer,"forecast_key",None)!=prediction:
+                    self.trainer.forecast_key=prediction
+                    self.trainer.forecast_since=now
+                elif now-self.trainer.forecast_since>=6:
+                    self.trainer.forecast_lap=lap
+                    hu,en="A jelenlegi terv szerint a következő kör végén javasolt a kiállás.","Current plan suggests a stop at the end of next lap."
+                    call=Ketnyelvu(hu if self.nyelv=="hu" else en,hu,en)
+                    call.code="pit_forecast"
+                    self.mond(call,"strat","pit_forecast",60)
+            else:
+                self.trainer.forecast_key=None
+            if brief.get("code") in ("wetter","drying","defend","attack"):
+                self.mond(Ketnyelvu(brief[self.nyelv],brief["hu"],brief["en"]),"strat","brief_"+brief["code"],120)
+            return
         if self._mode not in ("practice","qualifying") or not self._track_length:
             return
         if self._lap_dist > self._track_length * (.07 if self._mode=="qualifying" else .45):
             return
+        # Leave space for the entire call before the next learned braking point.
+        horizon=max(280,(st["me"].get("speed") or 0)/3.6*6+120)
+        for turn in (getattr(self,"palya_info",None) or {}).get("kanyarok",[]):
+            start=turn.get("fekpont_m")
+            if start is not None and 0<=(start-self._lap_dist)%self._track_length<horizon:
+                return
         tip=self.trainer.advice(lap)
         if not tip:
             return
@@ -1318,6 +1402,32 @@ class Mernok:
         log=getattr(self,"light_log",None)
         return bool(log and log.event("pilot"))
 
+    def _screen_lights(self,st,sid):
+        reader=getattr(self,"ocr_reader",None)
+        if not reader:
+            return
+        lights=st["lights"]
+        active=(st.get("game")=="lmu" and not st.get("paused") and
+                not st.get("garageMenu") and lights.get("en") is False)
+        lights["ocr"],capture=reader.poll(sid,active)
+        if capture is None:
+            return
+        self.light_log.screen_event(capture)
+        self._lights_required("Turn on your headlights",screen=True)
+
+    def _lights_required(self,t,screen=False):
+        if not screen and getattr(self,"light_log",None):
+            self.light_log.event("game")
+        now=time.time()
+        previous=getattr(self,"_feny_jatek",0)
+        self._feny_jatek=now
+        if getattr(self,"_lights",{}).get("en") is True or (previous and now-previous<10):
+            return
+        hu="Kapcsold fel a fényszórót!"
+        msg=Ketnyelvu(hu if self.nyelv=="hu" else t,hu,t)
+        msg.code="lights_required"
+        self.mond(msg,"rc","lights_required",10,rc=None if screen else t)
+
     def _fenyszoro(self, st, me_car, L):
         """A light-level estimate is advisory. Only the game can require lights."""
         most = time.time()
@@ -1366,15 +1476,7 @@ class Mernok:
         if re.match(r"(turn on (?:your |the )?headlights?\b|driving in dark without headlights?\b|headlights are now required\b|switch on (?:your |the )?headlights?\b)",command,re.I):
             if target and target[1].lstrip("0")!=getattr(self,"_my_number",""):
                 return
-            if getattr(self,"light_log",None):
-                self.light_log.event("game")
-            self._feny_jatek = time.time()
-            if getattr(self,"_lights",{}).get("en") is True:
-                return
-            hu="Kapcsold fel a fényszórót!"
-            msg=Ketnyelvu(hu if self.nyelv=="hu" else t,hu,t)
-            msg.code="lights_required"
-            self.mond(msg,"rc","lights_required",10,rc=t)
+            self._lights_required(t)
             return
         if t.casefold() == "blue flag - stay predictable":
             self._forgalom_utan = time.monotonic() + 5
@@ -1671,12 +1773,13 @@ class Mernok:
             self.archiv.kor(dict(self.korok[-1], datum=time.strftime("%H:%M:%S"), oszt_hely=me_car.get("classPos")), idoj, setup)
             if getattr(self, "trainer", None) and ervenyes and utolso>0 and not self.korok[-1].get("box"):
                 self.trainer.request(self.korok[-1]["kor"])
-            self._setup_figyel(setup)
+            if getattr(self,"_mode",None) == "practice" and not (me.get("identity") or {}).get("fixed"):
+                self._setup_figyel(setup)
             self._coach(st, szakasz)
             self.palya_frissit(st)
             # A gyorsabb ellenfél adata a kiértékelés része. A rádión csak egy feladatot adunk.
-        except Exception:
-            pass                        # az archívum hibája soha ne állítsa meg a mérnököt
+        except Exception as exc:
+            self.strategy_error = "lap/" + type(exc).__name__
         hu = self.nyelv == "hu"
         if legjobb and abs(utolso - legjobb) < 1e-3:
             self.mond(self.T("pb", lap=fmt_kor(utolso)), "pb", "pb", 5)
@@ -1967,15 +2070,24 @@ class Mernok:
         hatra = terv["left"]
         er = strategia.eroforras(me, vpl)
         ab = {"kiallas": terv.get("stops"), "ablak": [terv["start"], terv["end"]] if "start" in terv else None}
-        box_v = st.get("pitLoss") or 32
+        box_v = st.get("pitLoss")
         # a visszaállás becsléséhez a kiszolgálás (tankolás, kerékcsere) ideje is kell: a legutóbbi mért állásidő
         allasok = [k.get("allas_s") for k in self.korok if (k.get("allas_s") or 0) > 3]
-        vissza = strategia.visszaallas(st, me_car, box_v + (allasok[-1] if allasok else 0), kor_ido)
+        vissza = (strategia.visszaallas(st, me_car, box_v+allasok[-1], kor_ido)
+                  if box_v and box_v>0 and allasok and st["session"].get("flag")=="GREEN"
+                  and not st.get("paused") and len(tiszta)>=3 else None)
         spor = terv.get("savePct")
         self.strat = {"hatralevo_kor": hatra, "uzemanyag_kor": er["uzemanyag_kor"] and round(er["uzemanyag_kor"], 1),
                       "ve_kor": er["ve_kor"] and round(er["ve_kor"], 1), "korlat": er["korlat"], "kiallas": (ab or {}).get("kiallas"),
                       "ablak": (ab or {}).get("ablak"), "boxveszteseg_s": box_v, "ha_most_kiallsz": vissza, "sporolas_szazalek": spor,
                       "aktualis_kor": akt}
+        if terv.get("urgent"):
+            hu,en=("Kevés a virtuális energia. Ellenőrizd a hatótávot!","Virtual energy low. Check range!") if terv["ve"] else (
+                "Kevés az üzemanyag. Ellenőrizd a hatótávot!","Fuel low. Check range!")
+            call=Ketnyelvu(hu if self.nyelv=="hu" else en,hu,en)
+            call.code="urgent_range"
+            self.mond(call,"fuel","urgent_range",60)
+            return
         if (terv.get("stops") or 0) > 0 and not terv["ve"] and 1.4 <= terv["range"] < 3.2 and akt < terv["end"]:
             self.mond(self.T("fuel_low", l=f'{terv["range"]:.1f}'.replace(".", ",")), "fuel", "fuellow", 20)
         if not ab or not ab.get("ablak"):
@@ -1992,7 +2104,13 @@ class Mernok:
                 ki_hu = ki_hu[0].lower() + ki_hu[1:]
                 hu = f", {ki_hu} mögé, {e['res_s']:.1f} másodpercre".replace(".", ",")
                 kihez = Ketnyelvu(hu, hu, f", {e['res_s']:.1f} s behind #{e['num'] or e['nev']}")
-            self.mond(self.T("strat_window", a=a, b=b, hely=vissza["hely"] if vissza else "?", kihez=kihez), "strat", "ablak", 60)
+            if vissza:
+                self.mond(self.T("strat_window", a=a, b=b, hely=vissza["hely"], kihez=kihez), "strat", "ablak", 60)
+            else:
+                hu,en=f"Kiállási ablak a {a}. és a {b}. kör között.",f"Pit window from lap {a} to {b}."
+                call=Ketnyelvu(hu if self.nyelv=="hu" else en,hu,en)
+                call.code="window_only"
+                self.mond(call,"strat","ablak",60)
         if akt == b and terv.get("mandatory"):
             self.mond(self.T("required_last"), "flag", "ablakvege", 120)
         elif akt == b and ab["kiallas"] >= 1:
@@ -2120,24 +2238,38 @@ class Mernok:
         if sid != f["akt"]:
             s = self.archiv.setupok([f["akt"], sid])
             valt = setup_nevek.kulonbseg(s.get(f["akt"]), s.get(sid))
-            f.update(regi=f["akt"], akt=sid, kesz=False, valt=valt)
+            f.update(regi=f["akt"], akt=sid, kesz=False, valt=valt, last_choice=None)
             if valt:
                 self.mond(self.T("setup_valt", valt=Ketnyelvu(setup_nevek.szovegesen(valt, 3), setup_nevek.szovegesen(valt, 3),
                                                                setup_nevek.szovegesen(valt, 3, "en"))), "info", "setupvalt", 20)
             return
-        if f["kesz"] or not f["regi"] or not f["valt"]:
+
+    def _setup_eredmeny(self):
+        # Wait for the worker to finish the current lap. Never query telemetry on the 30 Hz loop.
+        f = getattr(self,"setup_kov",None)
+        if not f or f["kesz"] or not f["valt"] or f["szakasz"] != self.trainer.sid:
             return
-        result = self.archiv.szakasz_setup_hatas(self.archiv.akt, f["akt"], f["regi"],details=True)
-        if result is None:
+        data = self.trainer.details
+        trial = data.get("setup")
+        if not trial or data.get("sid") != self.trainer.sid or not self.korok or data.get("lap") != self.korok[-1]["kor"]:
             return
-        d, uncertain, steadier = result
-        f["kesz"] = True
-        valt = Ketnyelvu(setup_nevek.szovegesen(f["valt"], 2), setup_nevek.szovegesen(f["valt"], 2), setup_nevek.szovegesen(f["valt"], 2, "en"))
+        if (trial["a"],trial["b"]) != (f["regi"],f["akt"]):
+            return
+        if trial.get("single") is False:
+            f["kesz"]=True
+            self.mond("Nem különíthető el egyetlen állítás hatása. Végezzünk külön próbát." if self.nyelv=="hu"
+                      else "Cannot isolate one change. Test one setting at a time.", "info","setuphatas",30)
+            return
+        d, uncertain, steadier = trial["delta"], trial["choice"]=="repeat", trial["steadier"]
+        if f.get("last_choice") == trial["choice"]:
+            return
+        f["last_choice"] = trial["choice"]
+        f["kesz"] = not uncertain
         ds = f"{abs(d):.1f}".replace(".", ",")
         kulcs = "setup_ugyanaz" if abs(d) < 0.1 else ("setup_jobb" if d < 0 else "setup_rosszabb")
         if uncertain:
             kulcs="setup_steady" if steadier else "setup_ugyanaz"
-        self.mond(self.T(kulcs, valt=valt, d=ds), "info", "setuphatas", 30)
+        self.mond(self.T(kulcs, d=ds), "info", "setuphatas", 30)
 
     def _archiv_kereses(self, kerdes, st):
         """Ha a pilóta egy másik (archivált) pályát említ, annak az összefoglalóját is megkapja a mérnök."""
@@ -2180,8 +2312,6 @@ class Mernok:
             "uzemanyag_L": round(me.get("fuel", 0), 2),
             "fogyasztas_L_kor": round(me.get("fuelPerLap"), 2) if (me.get("fuelPerLap") or 0) > 0 else "még nincs mérve",
             "virt_energia": me.get("ve") if (me.get("ve") or -1) >= 0 else "ebben az autóban nincs", "korulotted": szomszed, "utolso_korok": [self._kor_kivonat(k) for k in self.korok[-8 if reszletes else -4:]],
-            "eddigi_radio": [str(m["text"]) for m in self.uzenetek if m.get("kind") != "log"][-6:],
-            "pilota_pulzus_bpm": (st.get("hr") or {}).get("bpm") or "nincs mérés (Apple Watch nincs csatlakoztatva)",
             "gumik_most": self._gumik(me),
             "motor_most": {"viz_C": me.get("water"), "olaj_C": me.get("oil"), "sebesseg_kmh": me.get("speed"), "fokozat": me.get("gear"),
                            "delta_a_legjobbhoz_s": me.get("delta")},
@@ -2215,9 +2345,6 @@ class Mernok:
             ez = self.archiv.erzesek(st["session"].get("track"), me.get("carName"), 8 if reszletes else 4)
             if ez:
                 o["vezetoi_visszajelzesek"] = ez
-            o["beallitasok_osszevetese_ezen_a_palyan"] = [
-                {k: v for k, v in e.items() if k != "valtozas"} for e in
-                self.archiv.setup_osszevetes(st["session"].get("track"), me.get("carName"), 8 if reszletes else 4)] or "még nincs adat"
         except Exception:
             pass
         if reszletes:
@@ -2227,9 +2354,17 @@ class Mernok:
             o["kor_osszevetes_50m"] = self._osszevet(lt, bt, st.get("trackLen") or 1)
             o["mech"] = me.get("mech")
             o["setup"] = setup_kivonat(st.get("garageRest"))
-            o["korabbi_alkalmak_ezen_a_palyan"] = self.naplo.elozmenyek(st["session"].get("track"), me.get("carName")) or "még nincs korábbi mentett alkalom"
             o["coach"] = self._coach_adat(st)
-        return o
+        trainer=getattr(self,"trainer",None)
+        if trainer:
+            o.update({key:trainer.summary.get(key) for key in ("brief","projection","weather","outlook")})
+        if (me.get("identity") or {}).get("fixed"):
+            o.pop("setup",None)
+        if not reszletes:
+            info=o["edzoi_meresek"] or {}
+            o["edzoi_meresek"]={k:info[k] for k in ("trial","form","focus","patterns","drills","observations","historical","result","profile","lap","refLap","training","diagnosis") if k in info}
+        o["elozo_jelzesek"]=[m.get("code") or m.get("kind") for m in self.uzenetek[-6:]]
+        return boxfal.anonymise(o)
 
     @staticmethod
     def _osszevet(cur, best, L):
@@ -2303,9 +2438,13 @@ class Mernok:
             return szoveg
         return szoveg[:m + 1].strip() if m > len(szoveg) * 0.3 else szoveg + "…"
 
-    def _rendszer(self):
+    def _rendszer(self, query=""):
         nyelv = SZOVEG[self.nyelv]
         kb = self.kb or "(A tudásbázis-fájl hiányzik: RaceDesk_adatok/tudasbazis.md)"
+        if query:
+            kb=boxfal.select_knowledge(kb,query)
+        elif getattr(self,"_mode",None)=="race":
+            kb=boxfal.select_knowledge(kb,"futam taktika energia fogyasztás verseny stratégia gumik kiállás forgalom")
         szabaly = (nyelv["radio_sys"] + f" Mindig {nyelv['lang_name']} nyelven válaszolj (language: {nyelv['lang_name']}). "
                    "Az E rész szerint adj legfeljebb egy gyakorlási feladatot. Versenyben azonnali taktikai információt adj. "
                    "Az edzoi_meresek historical jelzése korábbi menetet jelent. Ne kezeld aktuálisnak. "
@@ -2321,6 +2460,8 @@ class Mernok:
                    "Soha ne írj ki JSON-mezőneveket, kódot vagy aláhúzásos kulcsokat (pl. korok_mind); helyettük köznyelvi kifejezést használj. "
                    "Ha valamihez nincs adat, azt egyszer, röviden mondd ki, és ne találgass.")
         identity=((getattr(self,"utolso_allapot",None) or {}).get("me") or {}).get("identity") or {}
+        szabaly+=" Ha van aktív training.block, tartsd meg ugyanazt a gyakorlatot és célt. A diagnosis csak hipotézis. Fix setup esetén ne javasolj állítást. A futam újratervezéséhez az outlook.pick az irányadó, csak ha reason=plan. Köridő-előnyt sose ígérj."
+        szabaly+=" A helyi mérnöki terv (brief) és az összehasonlítható körök az irányadók. Ha a trial.choice wait vagy repeat, ne minősítsd jobbnak egyik setupot sem. Adj egy ellenőrizhető vezetési feladatot."
         if identity.get("fixed"):
             szabaly+=" Fix beállítás. Ne javasolj setupváltoztatást. A beállítási feladatokat helyettesítsd vezetési gyakorlatokkal."
         return ("TUDÁSBÁZIS (versenymérnöki kivonat):\n" + kb, szabaly)
@@ -2346,7 +2487,7 @@ class Mernok:
                         continue
                     uz = ("Aktuális adatok JSON-ban:\n" + json.dumps(adat, ensure_ascii=False) +
                           "\n\nAdj EGY rövid rádióüzenetet (legfeljebb 20 szó) a pilótának, ami ÚJ és hasznos "
-                          "(stratégia, gumi, tempó, ellenfél, technika). Az 'eddigi_radio' tartalmát ne ismételd. "
+                          "(stratégia, gumi, tempó, ellenfél, technika). Az 'elozo_jelzesek' tartalmát ne ismételd. "
                           "Ha nincs érdemi új mondanivaló, válaszolj pontosan ezzel: -")
                     v = self._api(self.beall.get("mernok_modell_radio", "claude-haiku-5-5"), self._rendszer(), uz, 2000, folytatas=1)
                     v = v.strip().strip('"')
@@ -2394,14 +2535,14 @@ class Mernok:
                                     "'szabalytar_iranyok' irányaiból és a 'vezetoi_visszajelzesek' korábbi bejegyzéseiből (ha egy irány "
                                     "korábban nem segített, ne azt ismételd). Egyszerre egy változtatást javasolj, hogy mérhető legyen. ")
                     uz = ("A pilóta most ezt mondta / írta neked a rádión: «" + str(adat) + "»\n\n"
-                          "Aktuális adatok JSON-ban:\n" + json.dumps(adatok, ensure_ascii=False) +
+                          "Aktuális adatok JSON-ban:\n" + json.dumps(boxfal.anonymise(adatok), ensure_ascii=False) +
                           "\n\n" + erzes_uz + "Válaszolj neki versenymérnökként, rádióstílusban, legfeljebb 3 rövid mondatban, "
                           "konkrétan és a fenti adatok alapján. Ha kérdés, arra felelj; ha kérés (pl. figyeld X-et), nyugtázd röviden. "
                           "Ne köszönj, ne ismételd meg a kérdést, ne használj felsorolást. "
                           "Ha korábbi alkalmakra, akkori időjárásra vagy beállításra kérdez, az 'archivum_ezen_a_palyan' "
                           "(és ha van, a 'masik_palyak_archivumbol') adataiból felelj, dátummal.")
                     # a gondolkodás is a keretből fogy: bőven hagyunk helyet, és ha mégis elfogy, egyszer folytatja
-                    v = self._api(self.beall.get("mernok_modell_radio", "claude-haiku-5-5"), self._rendszer(), uz, 2000, folytatas=1)
+                    v = self._api(self.beall.get("mernok_modell_radio", "claude-haiku-5-5"), self._rendszer(str(adat)), uz, 2000, folytatas=1)
                     v = v.strip().strip('"')
                     if not v or (len(v) < 15 and v.endswith("…")):
                         raise RuntimeError("csonka válasz")      # „A…” helyett inkább szóljon, hogy próbáld újra
@@ -2427,22 +2568,19 @@ class Mernok:
                     if visit:
                         summary["lezart_etap_masodpercben"]=visit
                     uz = ("Részletes kiértékelést kérek (" + str(adat) + "). Adatok JSON-ban:\n" +
-                          json.dumps(summary, ensure_ascii=False) +
+                          json.dumps(boxfal.anonymise(summary), ensure_ascii=False) +
                           "\n\nFelépítés: 1) Összegzés 2) A 3 legnagyobb időveszteség helye (méter a körben) okkal és konkrét "
                           "technikai tanáccsal, a 'kor_osszevetes_50m' alapján [d, seb_most, seb_legjobb, gaz_most, gaz_legjobb, fek_most, fek_legjobb] "
-                          "2b) Vezetési stílus (coach): a 'coach' adatai alapján kanyaronként (kanyarszám vagy név), méterre és km/h-ra pontosan: "
-                          "hol fékezel túl korán vagy túlfékezel, hol viszel kevés sebességet az apexbe, hol adsz későn gázt, hol gurulsz, "
-                          "és hol nem egyenletes a fékpontod körről körre; a minden idők legjobb körödhöz képest is "
-                          "3) Gumik, fékek, hőmérsékletek értékelése 4) A mért íveltérés, fék, gáz, kormány, ABS és TC alapján adj egy kanyarra és fázisra célzott vezetési próbát. Hiányzó adatot ne találj ki. Csak indokolt esetben adj egy setup-javaslatot; ha a "
-                          "'vezetoi_visszajelzesek' tartalmaz bejegyzést, a pilóta érzéséből indulj ki és vesd össze az adatokkal; nézd meg a "
-                          "'beallitasok_osszevetese_ezen_a_palyan' adatait is: melyik változtatás után lett jobb vagy rosszabb a medián köridő "
-                          "(vedd figyelembe az eltérő pálya-hőmérsékletet és üzemanyagot), és erre építs "
-                          "5) Összevetés a korábbi alkalmakkal ugyanezen a pályán (ha a 'korabbi_alkalmak_ezen_a_palyan' tartalmaz adatot): "
-                          "javult vagy romlott a tempó, mi változott a setupban és az időjárásban, mi vált be "
+                          "2b) A legfeljebb három mért kanyarszakasz (observations) és az ismétlődő eltérések (drills). "
+                          "A fázisokat bejárat, közép, kijárat sorrendben kapod. A changes értékei sebesség km/h-ban, fék és gáz százalékpontban. "
+                          "Az AI-ív támpont. Az egyes kanyarok eltérő referenciakörének veszteségeit ne add össze. "
+                          "3) Gumik, fékek, hőmérsékletek. 4) A pilóta visszajelzése és a mért ív, kormány, pedálok, ABS, TC alapján egy vezetési próba. "
+                          "A beállításokat kizárólag az edzoi_meresek.trial alapján hasonlítsd össze. Várakozás vagy bizonytalan eredmény esetén "
+                          "ne javasolj állítást. Ha hiányzik a trial, ne állítsd, hogy korábbi változtatás segített vagy rontott. "
+                          "5) A baseline adataiból értékeld a hasonló edzések tempóját és következetességét, ha van elég adat. "
                           "6) Terv a következő futásra. Tömören, pontokba szedve, legfeljebb kb. 350 szóban, a végén egy rövid lezáró mondattal. "
                           "A setup-javaslatoknál a 'setup' részben kapott jelenlegi értékekből indulj ki. "
-                          "Ha van pulzusadat ('pilota_pulzus_bpm', a körökben 'pulzus'), egy-két mondatban értékeld a pilóta terhelését: "
-                          "hol emelkedett meg (pl. forgalom, hibák után), és ha kell, adj tanácsot a nyugodt légzésre és a ritmusra.")
+                          "A vezetési feladatot és a bizonytalanságot mindig a tiszta körök alapján fogalmazd meg.")
                     if (summary["auto_tipus"] or {}).get("fixed"):
                         uz=uz.split("\n\nFelépítés:")[0]+"\nFix setup. Csak mért adatokból foglald össze a tempót, a gumikat, fékeket és a következő vezetési gyakorlatot. A sérült és zavart köröket különítsd el. A TC önmagában nem bizonyít túlkormányzottságot. Legfeljebb 180 szó."
                     v = self._api(self.beall.get("mernok_modell_elemzes", "claude-sonnet-5-5"), self._rendszer(), uz, 3000)

@@ -19,7 +19,7 @@ _JELLEG = [
     # a szűkebb jelentésűek elöl („wheelspin” ne túlkormányzottság legyen)
     (r"blokkol|beall a kerek|beallnak a kerek|lockup|lock(s|ing)? up|lapos(ra)? fek", "blokkolas"),
     (r"kiporog|porog|kerekcsusz|wheelspin|wheel spin|spin(s|ning)? the (rear|wheels)", "kiporges"),
-    (r"alulkormanyz|alul kormanyz|tolja az eleje|tol az eleje|kitol az eleje|nem fordul|nem akar fordulni|nem kanyarodik|"
+    (r"alulkormanyz|alul kormanyz|orrat tol(ja|ta)|tol(ja|ta) az orrat|tolja az eleje|tol az eleje|kitol az eleje|nem fordul|nem akar fordulni|nem kanyarodik|"
      r"egyenesen megy|elmegy az eleje|csuszik az eleje|elejet tolja|understeer|push(es|ing)? (wide|on)|front (washes|slides|pushes)|"
      r"won.?t turn|doesn.?t turn|no front", "alulkormanyzott"),
     (r"tulkormanyz|tul kormanyz|kijon a hatulja|kijon a fara|kicsuszik a hat|kicsuszik a far|kifarol|farol|forog|megpordul|"

@@ -45,15 +45,10 @@ def med(xs, digits=2):
     return round(median(vs), digits) if vs else None
 
 
-def compatible(r, base):
-    if r.get("compound") and base.get("compound") and r["compound"]!=base["compound"]:
-        return False
-    if r.get("wear") is not None and base.get("wear") is not None and abs(r["wear"]-base["wear"])>.12:
-        return False
-    for k, tol in (("nedves", .08), ("eso", .12), ("palya_hom", 5), ("uzemanyag", 12)):
-        if r.get(k) is not None and base.get(k) is not None and abs(r[k]-base[k]) > tol:
-            return False
-    return True
+import boxfal
+import muhely
+import futam
+compatible = boxfal.compatible
 
 
 def valid(m, L, lap):
@@ -182,7 +177,7 @@ def focus_for(comparisons, history, require=2):
 def profile(rows):
     clean=[r for r in rows if not r["trace"][0].get("excluded")]
     times=[r["ido"] for r in clean]
-    values=[style(r["trace"]) for r in rows[-5:]]
+    values=[style(r["trace"]) for r in clean[-5:]]
     p={k:med([v.get(k) for v in values],1) for k in ("trail","peak","full","overlap","coast","steering")}
     p.update(clean=len(clean),n=len(rows),times=[round(x,3) for x in times],best=min(times,default=None))
     if len(times)>=3:
@@ -273,21 +268,24 @@ def analyse(rows,L,memory):
     pool=[r for r in rows if compatible(r,current)]
     comparable = [r for r in pool if r.get("setup_id")==current.get("setup_id")]
     clean=[r for r in comparable if not r["trace"][0].get("excluded")]
-    ref=min([r for r in clean if r is not current] or [r for r in comparable if r is not current] or [current],key=lambda r:r["ido"])
+    ref=min([r for r in clean if r is not current] or [current],key=lambda r:r["ido"])
     m=ref["trace"]
     apex=coach.kanyarok(m,L)
     groups,theory=segments(comparable,apex,L)
-    data=dict(n=len(pool),profile=profile(pool),setup=setup_test(pool),theory=theory,
+    trial=boxfal.setup_trial(rows)
+    data=dict(n=len(pool),profile=profile(pool),sameSetupBest=min((r["ido"] for r in clean),default=None),setup=trial if trial and trial["choice"]!="wait" else None,trial=trial,theory=theory,
               ref=ref["ido"],lap=current["kor"],time=current["ido"],refLap=ref["kor"],
               sid=current["szakasz_id"],refSid=ref["szakasz_id"],date=current["datum"],
               excluded=sorted({v for vs in current["trace"][0].get("excluded",{}).values() for v in vs}))
-    if theory is not None and (not clean or theory>data["profile"]["best"]+.002):
+    if theory is not None and (not clean or theory>data["sameSetupBest"]+.002):
         data["theory"]=None
     comparisons=[coach.kor_elemzes(r["trace"],m,L) if r is not ref else [] for r in comparable[-5:]]
     last=comparisons[-1]
     data["comparable"] = len(comparable)
     data["selfReference"] = current is ref
     data["focus"]=focus_for(comparisons,memory,1 if current["szakasz"]=="IDŐMÉRŐ" else 2)
+    data["drills"]=boxfal.exercises(comparisons,memory,reason,TIPS) if current is not ref else []
+    data["form"]=boxfal.progress(rows)
     corners=[]
     for i,ap in enumerate(apex,1):
         e=next((x for x in last if x["kanyar"]==i),None)
@@ -302,7 +300,11 @@ def analyse(rows,L,memory):
                         brake=e["fekpont_kul_m"],gas=e["gaz_kul_m"],speed=e["min_seb_kul"],
                         start=e["ref"]["fekpont"],power=e["ref"]["gaz_teljes"])
         corners.append(item)
-    data["patterns"]=phase_analysis(comparable,ref,corners,memory)
+    data["patterns"]=phase_analysis(comparable,ref,corners,memory) if current is not ref else []
+    if current is ref:
+        data["focus"]=None
+        for c in corners:
+            c["phases"]=[]
     braking=[x for x in corners if x.get("brakeRange",0)>=10]
     if braking and not data["focus"]:
         spread=max(braking,key=lambda c:c["brakeRange"])
@@ -324,6 +326,9 @@ def analyse(rows,L,memory):
                 if len(section)>1:
                     ideal.append(section)
     personal=rc9.line_and_loss(comparable,corners,L)
+    # line_and_loss checks both traces over each segment. It can supply clean
+    # local evidence even if there is no completely clean full-lap reference.
+    data["observations"]=boxfal.loss_review(corners)
     bends=atlasz.bends(m,L)
     for bend in bends:
         a,b=bend["start"],bend["end"]
@@ -526,8 +531,12 @@ class Trainer:
         self.mode="monitor"
         self.last=0
         self.weather=[]
-        self.opponent_laps={}
+        self.grid=futam.Grid()
+        self.training={}
+        self.feedback=None
+        self.fixed=bool((st["me"].get("identity") or {}).get("fixed"))
         self.memory={}
+        self.record={}
         self.pending=None
         self.position=None
         self.notified=None
@@ -565,7 +574,7 @@ class Trainer:
             if tyres.get("length") and abs(tyres["length"]-self.L)>1:
                 continue
             history.append(r)
-            if len(rows)>=16:
+            if len(rows)>=24:
                 continue
             r["compound"]=tuple(x for x in tyres.get("compound") or [] if x)
             r["wear"]=med([x for x in tyres.get("kopas") or [] if isinstance(x,(int,float))])
@@ -584,7 +593,9 @@ class Trainer:
                 return None
             self.pending=None
         last=next((x for x in rows if x["kor"]==task["lap"] and x["szakasz_id"]==self.sid),None)
-        if cur["kor"]!=task["lap"]+1 or not last or not compatible(last,cur) or last.get("setup_id")!=cur.get("setup_id"):
+        if (cur["kor"]!=task["lap"]+1 or not last or not compatible(last,cur)
+                or last.get("setup_id")!=cur.get("setup_id")
+                or any(r["trace"][0].get("excluded") for r in (last,cur))):
             return None
         check=coach.kor_elemzes(cur["trace"],last["trace"],self.L)
         corner=min(check,key=lambda x:abs(x["apex_m"]-task["apex"]),default=None)
@@ -599,7 +610,7 @@ class Trainer:
 
     def remember_patterns(self,data):
         identity=[self.sid,data["lap"]]
-        for x in data.get("patterns",[]):
+        for x in data.get("patterns",[])+data.get("drills",[]):
             rec=self.memory.setdefault(x["key"],dict(trials=0,better=0))
             if rec.get("last")!=identity:
                 rec["last"]=identity
@@ -628,7 +639,9 @@ class Trainer:
                         self.turns=atlasz.local_pack(os.path.dirname(self.archive.mappa),self.track,self.L)
                     if row:
                         saved=json.loads(row[0])
+                        self.training=saved.get("training",{})
                         self.memory=saved.get("scores",{})
+                        self.record=saved.get("record",{})
                         self.previous=saved.get("report",{})
                 rows=self.rows()
                 result=self.outcome(rows) if lap and rows else None
@@ -639,8 +652,18 @@ class Trainer:
                     if persisted.get("observed"):
                         track["edges"]=persisted
                     self.label(track,rows,data)
+                if rows and data.get("sid")==self.sid:
+                    self.training=muhely.advance(rows,track.get("corners",[]),self.L,self.training)
+                    data["training"]=muhely.training_view(self.training)
+                    if self.feedback and self.feedback.get("setup")!=rows[-1].get("setup_id"):
+                        self.feedback=None
+                    muhely.controlled_test(data,self.archive,self.fixed)
+                    muhely.crosscheck(data.get("trial"),rows)
+                    data["diagnosis"]=muhely.diagnosis(data,self.fixed,self.feedback)
                 if lap and data.get("sid")==self.sid:
                     self.remember_patterns(data)
+                self.record=boxfal.driving_record(rows,self.sid,self.record)
+                data["baseline"]=boxfal.baseline(self.record,self.sid)
                 data["progress"]=getattr(self,"progress",[])
                 data["result"]=result
                 data["trials"]=sum(x["trials"] for x in self.memory.values())
@@ -649,6 +672,14 @@ class Trainer:
                 if self.stopped:
                     return
                 self.cache=rows
+                if not track and self.game=="lmu":
+                    track=lmu_line.preview(self.venue,self.L)
+                    if track:
+                        bends=atlasz.bends([dict(d=p[0],x=p[1],z=p[2]) for p in track["aiLine"]],self.L)
+                        track["guideTurns"]=[dict(marker=b["marker"]) for b in bends]
+                        if track["aiLayout"]=="WatkinsGlen":
+                            track["guideTurns"]=[dict(marker=round(c["poz"]*self.L),name=c["nev"])
+                                                 for c in palyak.PALYAK["watkins"]["kanyarok"] if "poz" in c]
                 self.details,self.map=data,track
                 self.status="ready"
                 self.error=""
@@ -697,7 +728,7 @@ class Trainer:
         r=next((x for x in rows if str(x["szakasz_id"])+"-"+str(x["kor"])==key),None)
         if not r:
             return self.map
-        data,track=analyse([x for x in rows if x is not r]+[r],self.L,{})
+        data,track=analyse(rows[:rows.index(r)+1],self.L,{})
         lmu_line.attach(track,self.venue)
         self.label(track,rows,data)
         track["edges"]=self.map.get("edges",track.get("edges",{}))
@@ -709,12 +740,12 @@ class Trainer:
         report=dict(track=self.track,car=self.car,session=self.sid,date=time.strftime("%Y-%m-%d %H:%M"),
                     diagnostics=self.diag.report(),mode=self.mode)
         if d.get("sid")==self.sid:
-            report.update({k:d.get(k) for k in ("time","profile","losses","gains","focus","exercise","theory","result")})
+            report.update({k:d.get(k) for k in ("time","profile","losses","gains","focus","exercise","theory","result","drills","form","trial")})
         with self.archive.lock:
             if self.stopped or self.status!="ready":
                 return
             self.archive.db.execute("INSERT OR REPLACE INTO meta(kulcs,ertek) VALUES (?,?)",
-                (self.key,json.dumps(dict(scores=self.memory,report=report),allow_nan=False)))
+                (self.key,json.dumps(dict(scores=self.memory,record=self.record,report=report,training=self.training),allow_nan=False)))
             self.archive.db.execute("INSERT OR REPLACE INTO meta(kulcs,ertek) VALUES (?,?)",
                 ("marks3:"+self.layout,json.dumps(dict(pit=self.pit_marks,sectors=self.sectors))))
             self.archive.db.commit()
@@ -766,34 +797,57 @@ class Trainer:
             self.status="loading"
             self.request()
         wet=st["session"].get("wetAvg")
-        if wet is not None:
+        if st.get("paused"):
+            self.weather=[]
+            wet=None
+        if wet is not None and 0<=wet<=1:
             self.weather=[p for p in self.weather if now-p[0]<60]+[(now,wet)]
-        trend=None
-        if len(self.weather)>=2 and now-self.weather[0][0]>30 and wet is not None:
-            trend=round(100*(wet-self.weather[0][1]),1)
+        conditions=boxfal.weather(self.weather) if wet is not None and 0<=wet<=1 else {}
+        trend=conditions.get("rate")
         pace=(plan.get("pace") or {}).get("pace") or me.get("lastLap") or me.get("best")
         # A lap is counted once, even when scoring repeats it for a minute.
-        field=[]
-        for opponent in st.get("cars", []):
-            ident=opponent.get("id")
-            if opponent.get("me") or ident is None:
-                field.append(opponent)
-                continue
-            history=self.opponent_laps.setdefault(ident, [])
-            lap, value=opponent.get("laps"), opponent.get("last")
-            if opponent.get("inPit") or (history and lap is not None and lap<history[-1][0]):
-                history.clear()
-            elif lap and value and value>0 and (not history or lap!=history[-1][0]):
-                history.append((lap,value))
-                del history[:-5]
-            field.append(dict(opponent,last=median(v for _,v in history) if history else value,
-                              paceSamples=len(history)))
+        green=phase==5 and not st.get("paused") and st["session"].get("flag")=="GREEN"
+        field=self.grid.update(st.get("cars",[]),green)
         tactical=traffic(dict(st,cars=field),car,pace,plan.get("box") if self.mode=="race" else None) if phase==5 else {}
         temps=[x.get("carcass") for x in me.get("tyres",[]) if (x.get("carcass") or 0)>0]
         alternatives=taktika.scenarios(st,plan,tactical,trend) if self.mode=="race" else {}
         me=st.get("me") or {}
         service=lmu_live.service(st.get("pitRaw"),me,plan.get("box"))
-        self.summary=dict(identity=me.get("identity"),setupNames=st.get("setupNames"),systems=me.get("systems"),health=st.get("diagnostics"),service=service,length=self.L,alternatives=alternatives,requiredStops=st.get("requiredStops"),plan={k:plan.get(k) for k in ("setup","box","tyres","issues")},mode=self.mode,state=self.status,error=self.error,track=self.track,car=self.car,
+        race=boxfal.strategy(st,car,pace,plan.get("box"),field,tactical,alternatives,conditions) if self.mode=="race" and phase==5 and (plan.get("pace") or {}).get("n",0)>=3 else {}
+        if (st.get("paused") or self.mode!="race" or phase!=5
+                or (st.get("session") or {}).get("flag") in ("FCY","SC","RED")):
+            race={}
+            alternatives.pop("preferred",None)
+        if not green:
+            race={}
+            tactical={}
+        if race and not alternatives.get("limits") and conditions.get("direction")=="steady":
+            race["duel"]=boxfal.pit_duel(tactical.get("ahead"),plan.get("drift"),plan.get("age",0),
+                                          plan.get("box") or {},me.get("lap") or 0)
+        identity=me.get("identity") or {}
+        self.fixed=bool(identity.get("fixed"))
+        outlook=futam.forecast(st,car,field,plan,conditions,green) if self.mode=="race" else {}
+        if outlook and outlook["reason"]!="plan":
+            alternatives.pop("preferred",None)
+        elif outlook.get("pick"):
+            alternatives["preferred"]=outlook["pick"][0]
+        decision=boxfal.instructions(self.mode,self.details,identity,race,conditions,tactical,plan.get("box") or {})
+        brief=boxfal.brief(decision,self.details,self.turn_title)
+        if self.mode=="race":
+            brief=futam.radio(outlook,brief)
+            if outlook.get("reason")=="plan" and brief["code"]=="race":
+                lap=outlook["pick"][0]
+                brief=dict(code="race",hu=f"A becsült kiállás a {lap}. kör végén.",en=f"Projected pit stop at the end of lap {lap}.")
+            if not green:
+                brief=dict(code="hold",hu="A taktikai becslés szünetel.",en="Race projection paused.")
+        if self.mode in ("practice","review") and not self.details.get("historical"):
+            block=(self.details.get("training") or {}).get("block")
+            closest=min(self.map.get("corners",[]),key=lambda c:abs(c["apex"]-block["apex"]),default=None) if block else None
+            if closest and abs(closest["apex"]-block["apex"])<=60:
+                brief=muhely.objective(self.details,brief,lambda n:self.turn_title(closest["n"]))
+        if st.get("paused") and self.mode!="review":
+            brief=dict(code="paused",hu="Nincs friss minta.",en="Waiting for live data.")
+        self.summary=dict(brief=brief,outlook=outlook,projection=race,weather=conditions,identity=me.get("identity"),setupNames=st.get("setupNames"),systems=me.get("systems"),health=st.get("diagnostics"),service=service,length=self.L,alternatives=alternatives,requiredStops=st.get("requiredStops"),plan={k:plan.get(k) for k in ("setup","box","tyres","issues")},mode=self.mode,state=self.status,error=self.error,track=self.track,car=self.car,
             venue=self.venue,sectors=self.sectors,turns=self.turns,pitMarks=self.pit_marks,session=self.sid,trail=self.trail,diagnostics=self.diag.report(),tactical=tactical,wetTrend=trend,
             cold=min(temps) if temps else None,fuel=me.get("fuel"),data=self.details,
             previous=self.previous,revision=self.map.get("revision"))
@@ -814,7 +868,34 @@ class Trainer:
             return None
         if self.notified==lap or time.monotonic()<self.battle:
             return None
+        if self.mode=="practice":
+            b=(getattr(self,"summary",{}) or {}).get("brief") or {}
+            if b.get("code") in ("reset","repeat"):
+                return None
+            if b.get("code") in ("gain","loss","retry"):
+                return b["hu"],b["en"],None
+            exercise=(d.get("training") or {}).get("block")
+            if exercise and b.get("code")=="training":
+                c=min(self.map.get("corners",[]),key=lambda x:abs(x["apex"]-exercise["apex"]),default=None)
+                if not c or abs(c["apex"]-exercise["apex"])>60:
+                    return None
+                if self.position and (self.position[1] or 0)+250>=exercise["apex"]:
+                    return None
+                return b["hu"],b["en"],dict(key="block-"+exercise["key"],lap=d["lap"],sid=self.sid,
+                        apex=exercise["apex"],corner=c["n"],code=exercise["phase"])
+        if self.mode=="practice" and not d.get("focus") and not d.get("patterns") and d.get("observations"):
+            b=(getattr(self,"summary",{}) or {}).get("brief") or {}
+            obs=d["observations"][0]
+            if b.get("code")=="check" and self.position and (self.position[1] or 0)+200<obs["apex"]:
+                return b["hu"],b["en"],dict(key=str(round(obs["apex"]/50))+"-check",lap=d["lap"],
+                    apex=obs["apex"],sid=self.sid,corner=obs["corner"],code="check")
+        if d.get("selfReference"):
+            return None
         f=d.get("focus")
+        if self.mode=="practice" and d.get("drills"):
+            primary=d["drills"][0]
+            if not f or f["key"]!=primary["key"]:
+                f=primary
         result=d.get("result")
         if result and result["gain"]>.05:
             n=result["corner"]
@@ -934,9 +1015,13 @@ def review(archive,sid,selected=""):
     if not rows:
         return {}
     rows.reverse()
+    options = [dict(id=str(sid)+"-"+str(x["kor"]),date=date,lap=x["kor"],time=x["ido"]) for x in reversed(rows)]
     if selected:
-        rows.sort(key=lambda r:str(sid)+"-"+str(r["kor"])==selected)
+        end=next((i+1 for i,r in enumerate(rows) if str(sid)+"-"+str(r["kor"])==selected),None)
+        if end:
+            rows=rows[:end]
     data,road=analyse(rows,length,{})
+    road["options"]=options
     data["historical"]=True
     if game in (None,"lmu") and not data.get("effects"):
         data["effects"]=replay_systems(archive,sid,rows,length,road)
@@ -968,5 +1053,14 @@ def review(archive,sid,selected=""):
         obj=data.get(key)
         if obj:
             obj["name"]=next((c.get("name") for c in road["corners"] if c["n"]==obj["corner"]),None)
-    return dict(session=sid,turns=turns,mode="review",track=track,car=car,venue=venue,revision=road["revision"],
+    training=muhely.archive_plan(rows,road["corners"],length)
+    data["training"]=muhely.training_view(training)
+    muhely.controlled_test(data,archive)
+    muhely.crosscheck(data.get("trial"),rows)
+    data["diagnosis"]=muhely.diagnosis(data)
+    decision=boxfal.instructions("review",dict(data,historical=False),{}, {}, {}, {}, {})
+    def title(n):
+        name=next((x.get("name") for x in road["corners"] if x["n"]==n),None)
+        return name or f"{n}. szakasz",name or f"Segment {n}"
+    return dict(session=sid,turns=turns,mode="review",brief=muhely.objective(dict(data,historical=False),boxfal.brief(decision,data,title),title),track=track,car=car,venue=venue,revision=road["revision"],
                 data=data,road=road,archived=True,state="ready")
