@@ -46,6 +46,7 @@ from kormany_radio import KormanyRadio
 import edzo
 import atlasz
 import lmu_live
+import race_signal
 from rf2_structs import rF2Extended, rF2MappedBufferVersionBlock, rF2Scoring, rF2Telemetry
 from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
 from hang import Hang
@@ -55,7 +56,7 @@ from frissites import Frissito
 import lmu_telemetria
 
 import boxfal
-VERZIO = "4.0.6"
+VERZIO = "4.0.7"
 ALAP_PORT = 8765
 REST_ALAP = "http://127.0.0.1:6397"
 
@@ -863,7 +864,7 @@ class Feldolgozo:
         displayed=szoveg(getattr(ext,"mDisplayedMessageUpdateCapture",b"")).strip()
         old=self.ext_ticks.get("display")
         self.ext_ticks["display"]=displayed
-        if old is not None and displayed!=old and displayed not in uj and "headlight" in displayed.lower():
+        if old is not None and displayed!=old and displayed not in uj and ("headlight" in displayed.lower() or race_signal.parse(displayed)):
             uj.append(displayed)
         return uj
 
@@ -1159,6 +1160,8 @@ class Feldolgozo:
             "sectors": [s for s in self.szektorhatar if s],
             "me": en or None,
             "_extra": {"phase": si.mGamePhase,
+                       "startLight": int(si.mStartLight), "redLights": int(si.mNumRedLights),
+                       "finishStatus": int(jv.mFinishStatus), "demo": getattr(self,"demo",False),
                        "garageSignals": None if getattr(self,"demo",False) or (self.beall.get("jatek") or "lmu")!="lmu" else
                            (bool(si.mInRealtime),bool(jv.mInGarageStall)), "sectorFlags": [int(si.mSectorFlag[i]) for i in range(3)],
                        "blue": bool(jv.mFlag == 6), "session": si.mSession, "spot": self.spotter_adat(tel, t, sc, n, jv),

@@ -2415,6 +2415,12 @@ function drawEngineer(st){
     : d.err==='nokey' ? `<p>${en?'The detailed debrief needs an Anthropic API key.':'A részletes kiértékeléshez Anthropic API-kulcs kell.'}</p>`
     : d.err ? `<p style="color:var(--red)">${d.err}</p>` : d.text ? mdLite(d.text) : `<p class="small">${window.HELYI ? (en?'Press OK (or the button) for a debrief. It is also made automatically on returning to the LMU garage after a timed lap and at the chequered flag.':'Nyomd meg az OK-t (vagy a gombot) a kiértékeléshez. Az LMU-ban mért kör után a garázsba visszatérve és leintéskor magától is elkészül.')
       : (en?'The debrief can be requested on the PC. It is also made automatically on returning to the LMU garage after a timed lap and at the chequered flag.':'A kiértékelést a gépen lehet kérni. Az LMU-ban mért kör után a garázsba visszatérve és leintéskor magától is elkészül.')}</p>`;
+  if(eng.lmuResult){
+    const result=document.createElement('p'), f=eng.lmuResult;
+    result.textContent=(en?'LMU result · P':'LMU végeredmény · P')+f.position+(en?' · class P':' · kategória P')+f.category+' · '+f.laps+(en?' laps':' kör');
+    result.style.color='var(--green)';
+    $('debrief').prepend(result);
+  }
   if(d.busy&&elapsed)$('debrief').append(' '+elapsed+' s');
   if(local){
     const summary=document.createElement('p');

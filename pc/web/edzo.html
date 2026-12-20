@@ -58,7 +58,11 @@ html.embed #close{font-size:15px}
 .layoutGrid{display:grid;grid-template-columns:2fr 1fr;gap:26px}
 .layoutGrid svg{width:100%;background:radial-gradient(ellipse,#172b43,#091526);border-radius:6px}
 .layoutGrid>div:last-child{max-height:53vh;overflow:auto;padding-right:12px}
-#manualTurns summary{cursor:pointer;color:#79e7ed;margin-bottom:12px}
+.docLink{display:inline-block;padding:10px 15px;border-radius:7px;background:#123447;border:1px solid #34717e;color:#7af3e3;text-decoration:none;font-weight:600}
+.docLink:hover,.docLink:focus-visible{background:#195166;color:white;border-color:#59e2ce}
+.docGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:9px}
+#docList{margin-top:15px}#cornerTiming:empty{display:none}
+#docList summary,#manualTurns summary{cursor:pointer;color:#79e7ed;margin-bottom:12px}
 @media(max-width:850px){.layoutGrid{grid-template-columns:1fr}}
 </style><script>if(new URLSearchParams(location.search).has('embedded'))document.documentElement.classList.add('embed')</script></head>
 <body><header><b>RACEDESK <span class="good">4.0</span></b><span id="mode"></span><span id="track"></span><select id="history" style="max-width:100%;min-width:0" aria-label="Session"><option value="">Élő</option></select><button id="close">× Esc</button></header>
@@ -477,7 +481,7 @@ function circuitCard(){
 function mapView(d){
  if(!road.ref?.length||!road.current?.length)return circuitCard();
  const c=road.corners.find(x=>x.n===corner);
- return card(t('Körök összevetése','Lap comparison'),'<div class="row"><select id="laps">'+(road.options||[]).map(o=>'<option value="'+o.id+'" '+(o.id===road.revision?'selected':'')+'>'+esc(o.date)+' · '+o.lap+t('. kör',' · lap')+' · '+clock(o.time)+'</option>').join('')+'</select><button id="whole">'+t('Teljes pálya','Full track')+'</button><button id="zoom">'+(zoom?t('Távolítás','Zoom out'):t('Nagyítás','Zoom in'))+'</button>'+(road.ideal?.length?'<button id="ideal" aria-pressed="'+composite+'">'+t('Narancs · legjobb szakaszok','Orange · best segments')+'</button>':'')+'</div><svg id="map" viewBox="0 0 920 420"></svg><div id="legend" class="row">'+(road.personal && road.personal.sid+'-'+road.personal.lap!==road.revision?'<b style="color:#ffda50">'+t('Saját legjobb tiszta kör','Personal clean best')+' · '+clock(road.personal.time)+'</b>':'')+(road.aiLine?'<b style="color:#fff">┄ LMU FASTEST · '+esc(road.aiLayout)+'</b><b style="color:#99adbf">'+t('Pályaszélek','Track edges')+'</b>':'')+'<b style="color:#ff81ce">'+t('● Saját autó · mintavétel','● Own car · sampled')+'</b><b class="good">● '+t('Referencia','Reference')+' '+clock(road.refTime)+'</b><b class="blue">● '+t('Vizsgált kör','Selected lap')+'</b><b class="bad">● '+t('Veszteség','Loss')+'</b><b class="gold">◆ '+t('Fék','Brake')+'</b><b class="purple">◆ '+t('Teljes gáz','Full throttle')+'</b><b class="purple">'+t('┄ Padlógázas ív','┄ Flat-out bend')+'</b></div><svg id="plot" viewBox="0 0 920 115" preserveAspectRatio="none"></svg><input aria-label="'+t('Távolság','Distance')+'" id="scrub" type="range" min="0" max="'+Math.floor(road.length)+'" value="'+dist+'"><div id="sample"></div>','wide')+
+ return card(t('Körök összevetése','Lap comparison'),'<div class="row"><select id="laps">'+(road.options||[]).map(o=>'<option value="'+o.id+'" '+(o.id===road.revision?'selected':'')+'>'+esc(o.date)+' · '+o.lap+t('. kör',' · lap')+' · '+clock(o.time)+'</option>').join('')+'</select><button id="whole">'+t('Teljes pálya','Full track')+'</button><button id="zoom">'+(zoom?t('Távolítás','Zoom out'):t('Nagyítás','Zoom in'))+'</button>'+(road.ideal?.length?'<button id="ideal" aria-pressed="'+composite+'">'+t('Narancs · legjobb szakaszok','Orange · best segments')+'</button>':'')+'</div><p id="cornerTiming" aria-live="polite"></p><svg id="map" viewBox="0 0 920 420"></svg><div id="legend" class="row">'+(road.personal && road.personal.sid+'-'+road.personal.lap!==road.revision?'<b style="color:#ffda50">'+t('Saját legjobb tiszta kör','Personal clean best')+' · '+clock(road.personal.time)+'</b>':'')+(road.aiLine?'<b style="color:#fff">┄ LMU FASTEST · '+esc(road.aiLayout)+'</b><b style="color:#99adbf">'+t('Pályaszélek','Track edges')+'</b>':'')+'<b style="color:#ff81ce">'+t('● Saját autó · mintavétel','● Own car · sampled')+'</b><b class="good">● '+t('Referencia','Reference')+' '+clock(road.refTime)+'</b><b class="blue">● '+t('Vizsgált kör','Selected lap')+'</b><b class="bad">● '+t('Veszteség','Loss')+'</b><b class="gold">◆ '+t('Fék','Brake')+'</b><b class="purple">◆ '+t('Teljes gáz','Full throttle')+'</b><b class="purple">'+t('┄ Padlógázas ív','┄ Flat-out bend')+'</b></div><svg id="plot" viewBox="0 0 920 115" preserveAspectRatio="none"></svg><input aria-label="'+t('Távolság','Distance')+'" id="scrub" type="range" min="0" max="'+Math.floor(road.length)+'" value="'+dist+'"><div id="sample"></div>','wide')+
  card(t('Kanyar kiválasztása','Choose turn'),'<div class="row">'+road.corners.map(x=>'<button data-c="'+x.n+'" aria-pressed="'+(x.n===corner)+'">'+esc(x.name||('S'+x.n))+'</button>').join('')+'</div><br>'+(c?'<strong>'+esc(c.name||('S'+c.n))+' · '+c.apex+' m</strong>'+(c.valid?row(t('Időeltérés','Time delta'),signed(c.delta,3),change(c.delta))+row(t('Következővel együtt','With next turn'),signed(c.linkedDelta,3),change(c.linkedDelta))+row(t('Ív a csúcspontnál','Line at apex'),signed(c.line,2,' m'))+row(t('Fékpont','Brake point'),signed(c.brake,0,' m'))+row(t('Fékpontok tartománya','Braking range'),num(c.brakeRange,1,' m'))+row(t('Teljes gáz','Full throttle'),signed(c.gas,0,' m'))+row(t('Fék → gáz · saját / referencia','Brake → throttle · lap / reference'),signed(c.pedal,2)+' / '+signed(c.refPedal,2))+para(t('Pozitív idő = szünet, negatív = a pedálok együttes használata.','Positive time means a pause, negative means overlapping inputs.'))+row(t('Kijárat','Exit speed'),signed(c.exit,1,' km/h'))+para(t('Pozitív íveltérés = beljebb. Pozitív pedáltáv = később.','Positive line offset means tighter. Positive pedal distance means later.')):para(t('Kizárt vagy nem összehasonlítható szakasz.','Excluded or incomparable section.'))):para(t('Válassz kanyart vagy kattints a pályára. A csúszkával visszanézheted a sebességet és a pedálokat.','Select a corner or click the track. Scrub for speed and pedal data.')))+(c?.roadWidth?row(t('Pályaszélesség a mérési pontnál','Road width at sample'),num(c.roadWidth,1,' m'))+para(t('AI-eltérés • saját / referencia, a távolságok mediánja. A kisebb eltérés önmagában nem jelent jobb időt.','AI distance • lap / reference, median absolute distance. Closer does not guarantee a faster lap.')):'')+loss9(c)+phases(c)+para(t('A sárga és lila pontok a referencia mért értékei. S = mért szakasz, T = azonosított kanyar.','Yellow and purple markers come from the reference. S = measured segment, T = identified turn.')))+
  card(t('Elméleti kör · legjobb mért szakaszok','Theoretical lap · fastest measured segments'),(road.groups||[]).map(g=>row(Math.round(g.start)+'–'+Math.round(g.end%road.length)+' m · #'+g.sid+' / '+g.lap,num(g.time,3,' s'))).join('')||para(wait),'full')
 }
@@ -511,6 +515,10 @@ function drawMap(){
    if(k.delta>.05)s+=line(B.filter(p=>Math.abs(p[0]-k.apex)<60),'#ff766b',4);
    const [x,y]=xy(near(A,k.apex));
    s+='<g data-c="'+k.n+'" transform="translate('+x+' '+y+')"><circle r="15" fill="'+(k.n===corner?'#1f736b':'#182537')+'" stroke="#bce6ed"/><text y="5" text-anchor="middle" fill="white" font-size="15">'+(/^T[0-9]+$/.test(k.name)?k.name:'S'+k.n)+'</text></g>';
+   if(corner===k.n&&Number.isFinite(k.delta)){
+     const label=$('cornerTiming');
+     if(label)label.textContent=(k.name||'T'+k.n)+' · '+t('Csúcspont ','Apex ')+num(k.apex,0,' m')+' · '+t('Kanyaridő eltérése ','Corner delta ')+signed(k.delta);
+   }
    if(!zoom&&corner!==k.n)continue;
    for(const [d,color] of [[k.start,'#ffd34c'],[k.power,'#ce97ff']]){
      if(d==null||zoom&&c&&Math.abs(d-c.apex)>135)continue;
@@ -551,13 +559,129 @@ function drawMap(){
 }
 main.onclick=e=>{const el=e.target.closest('[data-c]');if(!el)return;corner=+el.dataset.c;dist=road.corners.find(x=>x.n===corner).apex;zoom=true;render()};
 let archiveRequest=0;
+// External references only. Never fetch, embed or send telemetry to publishers.
+const venueDocs={
+ "Bahrain": [
+  "FIA",
+  2025,
+  "https://www.fia.com/system/files/decision-document/2025_sakhir_event_-_circuit_map_-_bahrain_2025_0.pdf#page=2"
+ ],
+ "Barcelona": [
+  "FIA",
+  2025,
+  "https://www.fia.com/system/files/decision-document/2025_barcelona_event_-_circuit_map_-_barcelona_2025_0.pdf#page=2"
+ ],
+ "COTA": [
+  "FIA",
+  2025,
+  "https://www.fia.com/system/files/decision-document/2025_united_states_grand_prix_-_event_notes_-_circuit_map_pit_lane_drawing_emergency_exits_map_quarantine_zone_map_red_zones_map.pdf#page=2"
+ ],
+ "Daytona": [
+  "IMSA",
+  2025,
+  "https://www.imsa.com/wp-content/uploads/sites/32/2025/01/18/Daytona-Rolex-2025-v3-Track-Map.pdf"
+ ],
+ "Fuji": [
+  "FIA WEC",
+  2024,
+  "https://press.fiawec.com/assets/fileuploads/66/dd/66dd1c4ac302b.pdf#page=10"
+ ],
+ "Imola": [
+  "FIA",
+  2025,
+  "https://www.fia.com/system/files/decision-document/2025_imola_event_-_circuit_map_-_imola_2025_0.pdf#page=2"
+ ],
+ "Indianapolis": [
+  "IMSA",
+  2025,
+  "https://www.imsa.com/wp-content/uploads/sites/32/2025/09/10/Indianapolis-2025-Track-Map.pdf"
+ ],
+ "Interlagos": [
+  "FIA",
+  2026,
+  "https://www.fia.com/system/files/decision-document/2026_sao_paulo_grand_prix_-_competition_notes_-_circuit_map_pit_lane_drawing_emergency_exits_map_and_red_zone.pdf#page=2"
+ ],
+ "Laguna Seca": [
+  "IMSA",
+  2025,
+  "https://www.imsa.com/wp-content/uploads/sites/32/2025/04/30/WRLS-2025-v2-Track-Map.pdf"
+ ],
+ "Le Mans": [
+  "FIA WEC",
+  2026,
+  "https://www.fiawec.com/umbrella_media/05-classificationbycategory-free-practice-2-test-day-6a25a43de403f677764492.pdf#page=1"
+ ],
+ "Long Beach": [
+  "IMSA",
+  2025,
+  "https://www.imsa.com/wp-content/uploads/sites/32/2025/04/02/Long-Beach-2025-Track-Map.pdf"
+ ],
+ "Lusail": [
+  "FIA",
+  2025,
+  "https://www.fia.com/system/files/decision-document/2025_qatar_grand_prix_-_event_notes_-_circuit_map._pit_lane_drawing_emergency_exits_map_ers_battery_containment_area_red_zones_map.pdf#page=2"
+ ],
+ "Monza": [
+  "FIA",
+  2025,
+  "https://www.fia.com/system/files/decision-document/2025_monza_event_-_circuit_map_-_monza_2025.pdf#page=2"
+ ],
+ "Paul Ricard": [
+  "FIA",
+  2021,
+  "https://www.fia.com/sites/default/files/doc_1_-_2021_french_grand_prix_-_circuit_map.pdf#page=2"
+ ],
+ "Portimão": [
+  "FIA",
+  2021,
+  "https://www.fia.com/sites/default/files/doc_7_-_2021_portuguese_grand_prix_-_race_directors_event_notes_version_2.pdf#page=7"
+ ],
+ "Road Atlanta": [
+  "IMSA",
+  2025,
+  "https://www.imsa.com/wp-content/uploads/sites/32/2025/09/10/Atlanta-2025-Track-Map.pdf"
+ ],
+ "Sebring": [
+  "IMSA",
+  2025,
+  "https://www.imsa.com/wp-content/uploads/sites/32/2025/01/08/Sebring-2025-Track-Map.pdf"
+ ],
+ "Silverstone": [
+  "FIA",
+  2025,
+  "https://www.fia.com/system/files/decision-document/2025_silverstone_event_-_circuit_map_-_silverstone_2025_0.pdf#page=2"
+ ],
+ "Spa": [
+  "FIA",
+  2025,
+  "https://www.fia.com/system/files/decision-document/2025_spa_francorchamps_event_-_circuit_map_-_spa_francorchamps_2025.pdf#page=2"
+ ],
+ "Watkins Glen": [
+  "IMSA",
+  2025,
+  "https://www.imsa.com/wp-content/uploads/sites/32/2025/06/16/25-WATKINS-GLEN-Event-Maps.pdf#page=2"
+ ]
+};
+function documentLink(name){
+ if(!Object.hasOwn(venueDocs,name))return '';
+ const [source,year,url]=venueDocs[name];
+ return '<a class="docLink" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">'+esc(name)+' · '+source+' '+year+' · PDF ↗</a>';
+}
+function venuePanel(){
+ const name=state.venue?.name, current=documentLink(name);
+ return card(t('Hivatalos pályadokumentumok','Official circuit documents'),
+ (current?'<div class="row">'+current+'<button id="toMeasured">'+t('Saját ívek és fékpontok','My lines and braking')+'</button></div>':'')+
+ para(t('A PDF külön nyílik meg. Az esemény nyomvonala és kanyarszámozása eltérhet a játékétól.','The PDF opens separately. Event layouts and corner numbering can differ from the game.'))+
+ '<details id="docList"><summary>'+t('Összes helyszín','All venues')+' · '+Object.keys(venueDocs).length+'</summary><div class="docGrid">'+Object.keys(venueDocs).map(documentLink).join('')+'</div></details>','full');
+}
+// End external references
 function atlasPage(d){
  const a=state.venue||{}, e=road.edges||{}, bends=road.bends||[];
  const cells=e.widths||[], pct=n=>e.bins?num(100*n/e.bins,1,'%'):'—';
  const chart=e.observed?'<svg viewBox="0 0 1000 135" width="100%" role="img" aria-label="'+t('Becsült szélesség','Estimated width')+'">'+
    '<path d="M0 125H1000 M0 75H1000 M0 25H1000" stroke="#354757" fill="none"/>'+
    cells.map(([m,w,n])=>'<rect x="'+(m/road.length*1000)+'" y="'+(125-Math.min(120,w*5))+'" width="'+Math.max(1,1000/e.bins)+'" height="'+Math.min(120,w*5)+'" fill="'+(n>=2?'#54e0c3':'#f8c46c')+'"><title>'+m+' m · '+num(w,2,' m')+'</title></rect>').join('')+'</svg>':'';
- return (road.aiLine?.length?circuitCard():'')+card(t('Pályaazonosítás','Circuit identity'),'<h1>'+esc(a.name||state.track||'—')+'</h1>'+
+ return venuePanel()+(road.aiLine?.length?circuitCard():'')+card(t('Pályaazonosítás','Circuit identity'),'<h1>'+esc(a.name||state.track||'—')+'</h1>'+
  row(t('Változat','Layout'),esc(road.aiLayout||a.layout||t('Nincs igazolva','Unconfirmed')))+row(t('Hossz','Length'),num(road.length||state.length,0,' m'))+
  para(esc((a.variants||[]).join(' · '))))+
  card(t('Mért pályaszélek','Measured edges'),(e.replayLaps?row(t('LMU-export · körök','LMU export · laps'),e.replayLaps):'')+row(t('Legalább egy oldal','At least one side'),pct(e.observed))+
@@ -665,6 +789,7 @@ function radioStart(){
  load();
 }
 function render(){
+ const keepList=!!$('docList')?.open;
  const d=state.data||{},p=d.profile||{};
  document.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===tab)));
  $('mode').textContent=modes[state.mode]||modes.monitor;
@@ -694,6 +819,8 @@ function render(){
    };
    main.append(b)
  }
+ if(keepList&&$('docList'))$('docList').open=true;
+ if($('toMeasured'))$('toMeasured').onclick=()=>document.querySelectorAll('nav button')[1].click();
  if(tab===1)drawMap();
  if($('required')){
    $('required').onfocus=()=>editing=true;
@@ -758,6 +885,7 @@ async function tick(){
   if(token!==generation)return;
   state=fresh;
   if(tab===5||editing)return;
+  if(tab===6&&$('docList')?.open&&!changed)return;
   if(changed||!$('manualTurns')?.open&&(tab!==1||!$('map')))render();else if(tab===1)drawMap();
  }catch(e){$('note').textContent=t('Nincs kapcsolat. Újrapróbálkozás…','No connection. Retrying…')}
  finally{fetching=false}

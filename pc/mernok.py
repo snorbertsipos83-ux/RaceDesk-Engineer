@@ -31,7 +31,8 @@ import strategia
 import tervezo
 from statistics import median
 import erzes as erzes_mod
-from versenyiranyitas import esemeny_kulcs, esemeny_mondat, mernok_mondat, radio_kulcs
+import race_signal
+from versenyiranyitas import esemeny_bontas, esemeny_kulcs, esemeny_mondat, mernok_mondat, radio_kulcs
 
 API_URL = "https://api.anthropic.com/v1/messages"
 OSZTALY_RANG = {"HY": 0, "P2": 1, "P3": 2, "GTE": 3, "GT3": 4}
@@ -623,6 +624,7 @@ class Mernok:
     def allapot(self):
         return {"radio": self.uzenetek[-25:], "lang": self.nyelv, "hasKey": bool(self.api_kulcs()), "hangGazda": getattr(self, "hang_gazda", ""),
                 "kb": len(self.kb), "llm": self.llm_allapot, "debrief": self.kiertekeles,
+                "lmuResult": getattr(getattr(self,"_signals",None),"official",None),
                 "safety": getattr(self, "_veszely", {}),
                 "context": getattr(self, "_tanacs_id", 0),
                 "position": getattr(self, "_pozicio", None),
@@ -791,6 +793,7 @@ class Mernok:
             self.light_log=LightLog(self.mappa,sid,st["session"].get("track"))
             self.utoljara.pop("lights_required",None)
             self.utoljara.pop("fenyszoro",None)
+            self._signals=race_signal.Signals()
             self._palya_szakasz = sid                  # új szakasz: a pálya kanyarjai a korábbi legjobb körödből
             if not self.palya_info or self.palya_info.get("palya") != st["session"].get("track"):
                 self.palya_info = None
@@ -824,6 +827,27 @@ class Mernok:
         self._sajat_szektor = extra.get("mySector")
         self._korulmeny(st, me_car, extra, szektor_nev)
         self._boxkeres(sid, me_car)
+        if st.get("game")=="lmu" and not extra.get("demo"):
+            signals=self._signals
+            race=st["session"].get("name")=="VERSENY"
+            before_signal=signals.prev
+            for code in signals.step(extra,race):
+                self._announce_signal(code)
+            if before_signal!=signals.prev and fazis in (0,1,2,3,4,5,6,8):
+                self._nyers_naplo("phase",str(signals.prev))
+            if race and (signals.flag or signals.done) and not signals.watch:
+                signals.watch=True
+                threading.Thread(target=race_signal.follow,args=(signals,self.beall,st["session"].get("track"),
+                    st.get("trackLen"),me_car.get("name"),self.naplo,self.naplo.cel()),daemon=True).start()
+            if (signals.done or signals.official or (signals.flag and not race)) and not signals.review:
+                signals.review=True
+                self._tartott=[v for v in self._tartott if v["kind"]!="pos"]
+                self.kiertekeles_kerese("leintes")
+            if signals.official and not getattr(signals,"announced",False):
+                signals.announced=True
+                pos=signals.official["position"]
+                hu,en=f"LMU végeredmény. {pos}. hely.",f"LMU result. P{pos}."
+                self.mond(Ketnyelvu(hu if self.nyelv=="hu" else en,hu,en),"rc","lmu_result",60)
         if getattr(self,"light_log",None):
             self.light_log.update(st["lights"],me_car.get("inPit"),st["me"].get("speed"))
             self._screen_lights(st,sid)
@@ -840,7 +864,7 @@ class Mernok:
                     self.mond(self.T("green"), "flag", "green", 5)
                 elif fazis == 7:
                     self.mond(self.T("red"), "flag", "red", 5)
-                elif fazis == 8:
+                elif fazis == 8 and (st.get("game")!="lmu" or extra.get("demo")):
                     self.mond(self.T("chk", pos=me_car["pos"]), "flag", "chk", 60)
                     self.kiertekeles_kerese("leintes")
             # --- az első helyen álló autó (és a saját kategóriád első helyen álló autója) utolsó köre ---
@@ -870,6 +894,12 @@ class Mernok:
                 if len(lattam) > 50000:
                     lattam.clear()                  # (egy versenyhétvége sorai bőven elférnek benne)
                 self._nyers_naplo("stream", esem["nyers"])
+                parsed=esemeny_bontas(esem["nyers"])
+                if parsed and not any(k in parsed[1] for k in ("Driver","ID")):
+                    command=race_signal.parse(parsed[2])
+                    if command:
+                        self._announce_signal(command)
+                        continue
                 r = esemeny_mondat(esem["nyers"], me_car.get("name") or "", me_car.get("id"))
                 if r:
                     hu, hivatalos = r
@@ -924,7 +954,7 @@ class Mernok:
                     self._kor_vege(st, me_car, me, ervenyes=friss, kor=self.fuggo_kor["kor"])
                     self.fuggo_kor = None
             # --- helyezés ---
-            if st["session"]["name"] == "VERSENY" and me_car["pos"] != e["pos"]:
+            if fazis!=8 and not extra.get("finishStatus") and st["session"]["name"] == "VERSENY" and me_car["pos"] != e["pos"]:
                 self.mond(self.T("pos", pos=me_car["pos"]), "pos", "pos", 8)
         try:
             self._tervezo(st, me_car, sid, fazis)
@@ -1460,6 +1490,15 @@ class Mernok:
         msg.code="rejoin_rc" if original else "rejoin_local"
         self.mond(msg,"rc","rejoin",15,rc=original)
 
+    def _announce_signal(self,code):
+        state=getattr(self,"_signals",None)
+        if state and not state.accept(code,time.monotonic()):
+            return
+        hu,en=race_signal.words(code)
+        msg=Ketnyelvu(hu if self.nyelv=="hu" else en,hu,en)
+        msg.code="lmu_"+code
+        self.mond(msg,"rc",msg.code,0)
+
     def _jatek_uzenet(self, eredeti, forras="uzenet"):
         """A versenyirányítás (Race Control) üzenete: a képernyőn az eredeti, hivatalos szöveg látszik,
         a rádión a mérnök mondja el magyarul – ahogy a valóságban is."""
@@ -1469,6 +1508,11 @@ class Mernok:
         self._nyers_naplo(forras, t)
         target = re.match(r"car\s+#?(\d+)\s*[:, -]*\s*(.*)",t,re.I)
         command = target[2] if target else t
+        code=race_signal.parse(command)
+        if code:
+            if not target or target[1].lstrip("0")==getattr(self,"_my_number",""):
+                self._announce_signal(code)
+            return
         if command.casefold().rstrip("!. ")=="be careful when rejoining the circuit":
             if not target or target[1].lstrip("0")==getattr(self,"_my_number",""):
                 self._rejoin(t)
@@ -2583,6 +2627,8 @@ class Mernok:
                           "A vezetési feladatot és a bizonytalanságot mindig a tiszta körök alapján fogalmazd meg.")
                     if (summary["auto_tipus"] or {}).get("fixed"):
                         uz=uz.split("\n\nFelépítés:")[0]+"\nFix setup. Csak mért adatokból foglald össze a tempót, a gumikat, fékeket és a következő vezetési gyakorlatot. A sérült és zavart köröket különítsd el. A TC önmagában nem bizonyít túlkormányzottságot. Legfeljebb 180 szó."
+                    if st.get("game")=="lmu" and st["session"].get("name")=="VERSENY":
+                        uz+="\nAz élő sorrend ideiglenes. A végeredményt és helyezést hagyd ki a szövegből, külön az LMU eredményfájljából jelenik meg."
                     v = self._api(self.beall.get("mernok_modell_elemzes", "claude-sonnet-5-5"), self._rendszer(), uz, 3000)
                     if not v.strip():
                         raise RuntimeError("Üres kiértékelés")

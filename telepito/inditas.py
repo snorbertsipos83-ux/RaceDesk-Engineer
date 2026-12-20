@@ -17,7 +17,7 @@ import sys
 import time
 import traceback
 
-INDITO_VERZIO = 2      # növelni kell, ha a futtatókörnyezet / külső csomagok változnak (akkor teljes telepítő kell)
+INDITO_VERZIO = 3      # növelni kell, ha a futtatókörnyezet / külső csomagok változnak (akkor teljes telepítő kell)
 
 import _fuggosegek  # noqa: F401,E402  – a PyInstaller ebből tudja, mely csomagokat kell becsomagolni
 
