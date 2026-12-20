@@ -55,7 +55,7 @@ from frissites import Frissito
 import lmu_telemetria
 
 import boxfal
-VERZIO = "4.0.1"
+VERZIO = "4.0.2"
 ALAP_PORT = 8765
 REST_ALAP = "http://127.0.0.1:6397"
 
@@ -863,6 +863,16 @@ class Feldolgozo:
             if MUHOLD is not None:
                 MUHOLD.palya(szoveg(si.mTrackName))   # pályaváltás: a régi műholdas illesztés ne maradjon meg
             self._betolt()
+            if not self.palya:
+                # ehhez az autóhoz még nincs rajz: a pálya vonalvezetése autótól független, ezért bármelyik
+                # korábban mentett rajzát betöltjük (ha a pályahossz egyezik), így a térkép azonnal teljes
+                try:
+                    rajz = archiv_palyarajz(szoveg(si.mTrackName))
+                    if rajz["track"] and abs(rajz["trackLen"] - hossz) <= max(60.0, 0.02 * hossz):
+                        self.palya = [list(p) for p in rajz["track"]]
+                        self.racs_minta = {int(p[2] // PALYA_RACS): [list(p)] for p in self.palya}
+                except Exception:
+                    pass
             self.kor_minta, self.palya_gyujt, self.akt_kor = [], [], None
             self.invalid_lap=False
             self.previous_invalid=False
@@ -1767,6 +1777,11 @@ class Kezelo(BaseHTTPRequestHandler):
         if ut == "/tts/hangok" and HANG is not None:
             if not self._helyi():
                 return self._kuld(403, "text/plain", b"csak a gepen")
+            # újraindítás után a lista üres (csak kulcsmentéskor töltődött): ha van kulcs, most lekérjük
+            if not HANG.hangok and HANG.kulcs() and not HANG.beall.get("radio_offline") \
+                    and time.monotonic() - getattr(HANG, "_lista_kert", -99) > 20:
+                HANG._lista_kert = time.monotonic()
+                HANG.hangok_frissit()
             return self._kuld(200, "application/json", json.dumps({"voices": HANG.hangok, "voice": HANG.hang_id("mernok"),
                                                                    "spotter": HANG.hang_id("spotter"), "err": HANG.hiba}, ensure_ascii=False).encode())
         if ut == "/lmutele/lista":
