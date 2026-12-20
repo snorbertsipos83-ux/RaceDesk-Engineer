@@ -55,7 +55,7 @@ from frissites import Frissito
 import lmu_telemetria
 
 import boxfal
-VERZIO = "4.0.0"
+VERZIO = "4.0.1"
 ALAP_PORT = 8765
 REST_ALAP = "http://127.0.0.1:6397"
 
@@ -2370,6 +2370,18 @@ def fo_ciklus(mem, fd, hz, minta_hz=30):
         if "waiting" in uzenet:
             uzenet["jatek"] = getattr(mem, "jatek", None) or "lmu"     # a várakozó képernyő ebből tudja, melyik játékra vár
             uzenet["ver"] = VERZIO
+            # játék nélkül is menjen a mérnök/kormány állapota, különben a Beállítások (gombtanítás, kulcsok) nem frissül
+            try:
+                if MERNOK is not None:
+                    eng = MERNOK.allapot()
+                    if HANG is not None:
+                        eng.update(HANG.allapot())
+                    if RADIO is not None:
+                        eng["kormany"] = RADIO.allapot()
+                    eng["radio"] = []                         # várakozás közben ne jöjjön rádióüzenet
+                    uzenet["engineer"] = eng
+            except Exception:
+                pass
         szoveg_ = json.dumps(uzenet, separators=(",", ":"))
         with ALLAPOT.lock:
             ALLAPOT.uzenet = szoveg_
