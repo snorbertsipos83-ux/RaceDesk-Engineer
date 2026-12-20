@@ -66,7 +66,7 @@ class Radio120(unittest.TestCase):
                 if len(calls) == 2:
                     ketto.set()
                 tovabb.wait(3)
-                return b"x"*800
+                return b"ID3"+b"x"*800
             url.return_value.__enter__.return_value.read.side_effect = adat
             h = Hang(dict(elevenlabs_api_kulcs="test", elevenlabs_hang="test"), d)
             h.elore([("A", "en"), ("B", "en"), ("A", "en"), ("C", "en")])

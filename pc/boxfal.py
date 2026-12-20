@@ -57,6 +57,7 @@ def setup_trial(rows):
     current = base["setup_id"]
     previous = None
     a,b = [],[]
+    groups=[[],[]]
     rejected = {}
     for r in reversed(rows):
         if r.get("szakasz_id") != base.get("szakasz_id"):
@@ -76,6 +77,7 @@ def setup_trial(rows):
         elif not compatible(r,base):
             reason = "conditions"
         else:
+            groups[int(key == current)].append(r["trace"])
             (b if key == current else a).append(r["ido"])
             continue
         rejected[reason] = rejected.get(reason,0)+1
@@ -89,7 +91,19 @@ def setup_trial(rows):
         return median(abs(t-centre) for t in times)
     delta = median(b)-median(a)
     noise = max(.1,mad(a)+mad(b))
-    return dict(audit,steadier=mad(a)-mad(b)>.05,delta=round(delta,3),
+    controls={}
+    for field in ("absOn","tcOn"):
+        values=[[],[]]
+        for i,traces in enumerate(groups):
+            for trace in traces:
+                if len(trace)<30 or any(p.get(field) is None or p.get("t") is None for p in trace):
+                    continue
+                spans=[y["t"]-x["t"] for x,y in zip(trace,trace[1:])]
+                if all(0<dt<=.3 for dt in spans):
+                    values[i].append(sum(dt for dt,p in zip(spans,trace) if p[field]))
+        if all(len(values[i])==len(groups[i]) for i in (0,1)):
+            controls[field]=[round(median(v),2) for v in values]
+    return dict(audit,controls=controls,medians=[round(median(x),3) for x in (a,b)],dispersion=[round(mad(x),3) for x in (a,b)],steadier=mad(a)-mad(b)>.05,delta=round(delta,3),
                 noise=round(noise,3),choice=("repeat" if abs(delta)<=noise else "current" if delta<0 else "previous"))
 
 

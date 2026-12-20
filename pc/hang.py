@@ -71,7 +71,10 @@ class Hang:
         v = ""   # mint a valóságban (F1, WEC): minden a versenymérnök hangján szól, külön spotter-hang nincs
         v = v or (self.beall.get("elevenlabs_hang") or "").strip()
         if not v and self.hangok:
-            v = self.hangok[0]["id"]
+            factory=next((k[2] for k in self.gyari if k[0]=="hu"),"")
+            v = next((h["id"] for h in self.hangok if h["id"]==factory),self.hangok[0]["id"])
+        if not v:
+            v=next((k[2] for k in self.gyari if k[0]=="hu"),"")
         return v
 
     def modell(self):
@@ -79,7 +82,7 @@ class Hang:
 
     def allapot(self):
         # ttsKulcs: van ElevenLabs-kulcs – ilyenkor a gépen csak az ElevenLabs beszél (gépi hang soha, tartaléknak sem)
-        return {"tts": self.aktiv() and bool(self.hang_id()), "ttsKulcs": self.aktiv(), "ttsErr": self.hiba,
+        return {"tts": self.aktiv() and bool(self.hang_id()), "ttsKulcs": bool(self.kulcs()), "ttsErr": self.hiba,
                 "localRadio": bool(self.beall.get("radio_offline"))}
 
     # ---------------- hanglista ----------------
@@ -108,7 +111,7 @@ class Hang:
             g = self.gyari.get((nyelv, (szoveg or "").strip(), hang))
             if g:
                 try:
-                    tmp = ut + ".tmp"
+                    tmp = ut + str(threading.get_ident()) + ".tmp"
                     with open(g, "rb") as be, open(tmp, "wb") as ki:
                         ki.write(be.read())
                     os.replace(tmp, ut)
@@ -124,18 +127,18 @@ class Hang:
         with self.lock:
             if os.path.isfile(ut):
                 return ut
-            if self.beall.get("radio_offline") or time.monotonic() < self.szünet:
+            if not self.kulcs() or self.beall.get("radio_offline") or time.monotonic() < self.szünet:
                 return None
             munka = self.folyamatban.get(ut)
             if not munka:
-                if len(self.folyamatban) >= 96:
+                if len(self.folyamatban) >= (192 if prioritas>=9 else 224):
                     return None
                 munka = {"ev": threading.Event(), "p": 100}
                 self.folyamatban[ut] = munka
             if prioritas < munka["p"]:
                 self.seq += 1
                 munka["p"] = prioritas
-                munka["hatar"] = deadline or time.monotonic() + (varj or 180)
+                munka["hatar"] = deadline or time.monotonic() + (varj or 900)
                 self.q.put((prioritas, self.seq, szoveg, nyelv, ut, munka, hang))
         if varj:
             munka["ev"].wait(varj)
@@ -199,7 +202,7 @@ class Hang:
                     continue
                 munka["p"] = -1
             try:
-                if self.beall.get("radio_offline") or not self.aktiv() or not self.szünet <= time.monotonic() < munka["hatar"]:
+                if not self.kulcs() or self.beall.get("radio_offline") or not self.aktiv() or not self.szünet <= time.monotonic() < munka["hatar"]:
                     continue
                 test = {"text": kiejtes(szoveg, nyelv), "model_id": self.modell(), "language_code": nyelv,
                         "voice_settings": {"stability": 0.55, "similarity_boost": 0.75, "speed": 1.08}}
@@ -212,20 +215,23 @@ class Hang:
                     self.library.count("characters",len(test["text"]))
                 with urllib.request.urlopen(req, timeout=20) as r:
                     adat = r.read()
-                if len(adat) > 500:
-                    with open(ut + ".tmp", "wb") as f:
-                        f.write(adat)
-                    os.replace(ut + ".tmp", ut)
-                    self.hiba = ""
+                if len(adat) <= 500 or not (adat.startswith(b"ID3") or (adat[0]==255 and adat[1]&224==224)):
+                    self.hiba="Hibás MP3-válasz"
+                    self.szünet=time.monotonic()+10
+                    continue
+                with open(ut + ".tmp", "wb") as f:
+                    f.write(adat)
+                os.replace(ut + ".tmp", ut)
+                self.hiba = ""
             except urllib.error.HTTPError as e:
                 try:
                     uz = json.loads(e.read().decode("utf-8")).get("detail", {})
                     uz = uz.get("message", "") if isinstance(uz, dict) else str(uz)
                 except Exception:
                     uz = ""
-                if e.code == 429:
+                if e.code in (401,403,429):
                     self.szünet = time.monotonic() + 10
-                self.hiba = f"ElevenLabs hiba ({e.code}) {uz}"[:160]
+                self.hiba = f"ElevenLabs hiba ({e.code})"
             except Exception as e:
                 self.hiba = f"ElevenLabs nem érhető el: {e.__class__.__name__}"
             finally:

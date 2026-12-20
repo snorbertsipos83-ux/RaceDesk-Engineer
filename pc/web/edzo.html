@@ -249,6 +249,8 @@ function pitBrief(d){
      (trial.verification?row(t('Ellenpróba · A / B / A','Cross-check · A / B / A'),trial.verification.map(clock).join(' / '),trial.confirmed?'good':'gold'):'')+
      (trial.recommended?row(t('Gyorsabb érték','Faster value'),esc(trial.recommended),'good'):'')+
      row(t('Korábbi · új','Previous · new'),trial.n+' / '+trial.m+t(' tiszta kör',' clean laps'))+
+     (trial.medians?row(t('Medián · régi / új','Median · old / new'),trial.medians.map(clock).join(' / '))+row(t('Jellemző eltérés a mediántól','Median absolute deviation'),trial.dispersion.map(x=>x.toFixed(3)+' s').join(' / ')):'')+
+     Object.entries(trial.controls||{}).map(([field,v])=>row((field==='absOn'?'ABS':'TC')+t(' · aktív idő mediánja',' · median active time'),v.map(x=>x.toFixed(2)+' s').join(' / '))).join('')+
      row(t('Kihagyva','Excluded'),rejected)+Object.entries(trial.rejected||{}).map(([k,v])=>row(({invalid:t('Hiányos','Incomplete'),disturbed:t('Zavart kör','Disturbed'),conditions:t('Eltérő körülmények','Different conditions')})[k],v)).join('')+
      (trial.choice==='wait'?para(t('Beállításonként három összevethető kör szükséges.','Need three comparable laps per setup.')):
      row(t('Medián eltérés','Median delta'),signed(trial.delta,3),trial.choice==='repeat'?'gold':change(trial.delta))+setup9(trial)));
@@ -566,7 +568,7 @@ function atlasPage(d){
  para(e.observed?t('Sárga · egyszeri becslés. Türkiz · mindkét oldalon több kör. A hézagokban nincs kétoldali mérés.','Amber · single estimate. Teal · multiple laps on both sides. Gaps lack paired measurements.'):t('Új, érvényes LMU-kör szükséges pályaszéladatokkal.','Record a new valid LMU lap with edge data.')),'full')+
  card(t('Szektorok és boxutca','Sectors and pit lane'),row(t('Játékbeli határok','Game boundaries'),(state.sectors||[]).map(v=>num(v,0,' m')).join(' / ')||'—')+
  row(t('Mért belépés','Observed entry'),num(state.pitMarks?.in,0,' m'))+row(t('Mért kilépés','Observed exit'),num(state.pitMarks?.out,0,' m')),'half')+
- card(t('Helyi kanyaradatok','Local corners'),'<details id="manualTurns" '+(manualOpen?'open':'')+'><summary>'+t('Kézi betöltés (opcionális)','Manual import (optional)')+'</summary><input type="file" id="turnFile" accept=".json" aria-label="Track JSON"><span id="feedback">'+esc(notice)+'</span>'+
+ card(t('Helyi kanyaradatok','Local corners'),para(t('A saját körökből mért kanyarokhoz nem kell külön fájl. Külső adatot csak a felhasználási feltételeinek megfelelően tölts be.','No file is required for measured corners. Check licensing before importing external data.'))+'<details id="manualTurns" '+(manualOpen?'open':'')+'><summary>'+t('Kézi betöltés (opcionális)','Manual import (optional)')+'</summary><input type="file" id="turnFile" accept=".json" aria-label="Track JSON"><span id="feedback">'+esc(notice)+'</span>'+
  para(t('LMU JSON a megfelelő változathoz. A jelölők közelítő értékek.','LMU JSON for the matching layout. Markers are approximate.'))+
  '<a href="https://github.com/Lovely-Sim-Racing/lovely-track-data/tree/main/data/lmu" target="_blank" rel="noopener noreferrer">Lovely Sim Racing · CC BY-NC-SA 4.0</a></details>','half')+
  (state.turns?.length?card(t('Importált jelölők','Imported markers'),state.turns.map(x=>row('S'+esc(x.number)+' · '+esc(x.name),num(x.marker,0,' m'))).join(''),'full'):'')+
@@ -575,7 +577,7 @@ function atlasPage(d){
 }
 function radioPage(){
  return card(t('Rádiómemória','Radio memory'),
- '<div id="counts" class="row"></div><p id="cacheNote"></p><p id="safetyPack"></p><button id="preparePack" hidden></button> <button id="offline"></button>'+
+ '<div id="counts" class="row"></div><p id="cacheNote"></p><p id="lapStatus" role="status"></p><button id="lapPrepare" hidden></button><p id="safetyPack"></p><button id="preparePack" hidden></button> <button id="offline"></button>'+
  para(t('Csak helyi módban a meglévő hangok szólnak. Hiányzó hangnál az üzenet a képernyőn marad. A sürgős jelzésekhez rövid hangjelzés is tartozhat. Új AI-kérés, hanggenerálás és beszédfelismerés szünetel.','Local only uses saved clips and displays missing audio as text. New AI calls, voice synthesis and speech recognition are disabled.')),'full')+
  card(t('Rádióarchívum · ezen a gépen','Radio history · this PC'),
  para(t('A kérdések szövegét is ezen a PC-n tároljuk. Próbáld ki például a „Mennyi üzemanyag maradt?” vagy a „Hányadik vagyok?” kérdést.','Questions are also saved on this PC. Try “How much fuel do I have?” or “What position am I in?”'))+
@@ -592,10 +594,27 @@ function radioStart(){
    const a=await response.json(),s=a.stats;
    if(id!==archiveRequest||tab!==5)return;
    $('counts').innerHTML=[[t('Üzenet','Calls'),a.total],[t('Helyi válasz','Local replies'),s.local],[t('Mentett AI-mondatok','Saved AI phrases'),a.saved],[t('Elkerült AI-kérés','AI calls avoided'),s.avoided],[t('AI-kérés','AI requests'),s.ai],[t('Hang gyorsítótárból','Cached audio'),s.hit],[t('Összeállított hang','Joined clips'),s.joined],[t('Hanggenerálási kérés','Synthesis calls'),s.tts],[t('Újrahasznált részlet','Reused fragments'),s.reused],[t('Elküldött karakter','Characters sent'),s.characters],[t('Hiányzó helyi hang','Missing offline'),s.miss]].map(([k,v])=>'<div class="counter"><strong>'+Number(v||0)+'</strong><br>'+k+'</div>').join('');
-   $('cacheNote').textContent=a.error?t('Mentési hiba · ','Storage issue · ')+a.error:t('A 2.1-es verziótól összesítve. A köridők ezredrészeit számjegyenként hallod. Az elkerült kérések becsült darabszámok, nem számlázott kreditek. Egy összeállított hang lehet teljesen helyi is.','Totals since 2.1. Milliseconds are spoken digit by digit. Avoided calls are estimates, not billed credits. Joined audio can also be fully cached.');
+   $('cacheNote').textContent=a.error?t('Mentési hiba · ','Storage issue · ')+a.error:t('A 2.1-es verziótól összesítve. A magyar köridőket mentett számokból is összeállítjuk. Az elkerült kérések becsült darabszámok, nem számlázott kreditek. Egy összeállított hang lehet teljesen helyi is.','Totals since 2.1. Milliseconds are spoken digit by digit. Avoided calls are estimates, not billed credits. Joined audio can also be fully cached.');
    const pack=a.safetyPack,prepare=$('preparePack');
    prepare.hidden=true;
-   if(pack?.missing.length && !a.offline && a.voiceReady){
+   const lap=a.lapPack,btn=$('lapPrepare');
+   btn.hidden=true;
+   $('lapStatus').textContent=lap?t('Magyar köridőhangok · ','Hungarian lap clips · ')+(lap.total-lap.missing.length)+' / '+lap.total+(lap.busy?t(' · készül',' · working'):'')+(lap.error?' · '+lap.error:''):'';
+   if(lap?.busy)setTimeout(()=>{if(tab===5&&btn.isConnected&&id===archiveRequest)load()},5000);
+   if(lap?.missing.length&&!lap.busy&&!a.offline&&a.voiceReady&&!a.demo&&!a.locked){
+     btn.hidden=false;btn.disabled=false;
+     btn.textContent=t('Köridőhangok pótlása','Prepare lap clips')+' · '+lap.missing.length;
+     btn.onclick=async()=>{
+       if(!confirm(t('ElevenLabs-kreditet használ. Elkészíted a hiányzó hangokat?','Uses ElevenLabs credits. Prepare missing clips?')+'\n'+lap.missing.join(', ')))return;
+       btn.disabled=true;
+       try{
+         const r=await fetch('/radio/prepare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'laps',voice:lap.voice,approved:lap.missing})});
+         if(!r.ok)throw Error();
+         if(tab===5&&btn.isConnected)load();
+       }catch{btn.disabled=false;btn.textContent=t('Frissítsd a listát','Refresh list')}
+     }
+   }
+   if(pack?.missing.length && !a.offline && a.voiceReady&&!a.demo&&!a.locked){
      prepare.hidden=false;
      prepare.textContent=t('Hiányzó hangok elkészítése · ElevenLabs','Prepare missing clips · ElevenLabs');
      prepare.onclick=async()=>{
@@ -620,7 +639,7 @@ function radioStart(){
    }
    const offline=$('offline');
    if(a.locked)offline.disabled=true;
-   if(a.locked)$('counts').insertAdjacentHTML('beforeend',[
+   $('counts').insertAdjacentHTML('beforeend',[
      [t('Szakirodalom · karakter','Reference · characters'),a.knowledge],
      ['Claude API',a.claudeReady?t('Beállítva','Configured'):'Offline'],
      ['ElevenLabs API',a.voiceReady?t('Beállítva','Configured'):'Offline']

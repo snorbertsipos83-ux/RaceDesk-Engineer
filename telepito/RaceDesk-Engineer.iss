@@ -15,6 +15,7 @@
 AppId={{7B6F2C2E-4A0E-4D7B-9C61-2E5A3F0D9A41}
 AppName=RaceDesk Engineer
 AppVersion={#Verzio}
+VersionInfoVersion={#Verzio}.0
 AppVerName=RaceDesk Engineer {#Verzio}
 AppPublisher=RaceDesk Engineer
 AppSupportURL=https://github.com/snorbertsipos83-ux/RaceDesk-Engineer

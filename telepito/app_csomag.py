@@ -27,6 +27,12 @@ def app_fajlok(pc):
             rel = os.path.relpath(os.path.join(gyoker, f), pc).replace(os.sep, "/")
             if "/" not in rel and not rel.endswith(".py"):
                 continue          # a gyökérben csak a .py fájlok (a web/ alatt minden)
+            if "/" in rel and rel.split("/")[0] not in ("gyari","web"):
+                continue
+            if f.lower() in ("lovely-lmu.json","beallitasok.json","config.json","secrets.json","settings.json") or f.lower().endswith((".sqlite",".sqlite3",".db",".zip",".pem",".key",".env",".jsonl")):
+                raise ValueError("Személyes adat gyanúja: "+rel)
+            if os.path.islink(os.path.join(gyoker,f)):
+                raise ValueError("Hivatkozás a csomagban: "+rel)
             ki.append(rel)
     return ki
 

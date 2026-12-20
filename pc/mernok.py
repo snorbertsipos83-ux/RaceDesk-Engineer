@@ -1420,9 +1420,9 @@ class Mernok:
             self.light_log.event("game")
         now=time.time()
         previous=getattr(self,"_feny_jatek",0)
-        self._feny_jatek=now
         if getattr(self,"_lights",{}).get("en") is True or (previous and now-previous<10):
             return
+        self._feny_jatek=now
         hu="Kapcsold fel a fényszórót!"
         msg=Ketnyelvu(hu if self.nyelv=="hu" else t,hu,t)
         msg.code="lights_required"
@@ -1473,7 +1473,7 @@ class Mernok:
             if not target or target[1].lstrip("0")==getattr(self,"_my_number",""):
                 self._rejoin(t)
             return
-        if re.match(r"(turn on (?:your |the )?headlights?\b|driving in dark without headlights?\b|headlights are now required\b|switch on (?:your |the )?headlights?\b)",command,re.I):
+        if re.match(r"(turn on (?:your |the )?headlights?\b|driving in dark without headlights?\b|headlights (?:are (?:now )?required|are to be switched on|must be switched on)\b|switch on (?:your |the )?headlights?\b)",command,re.I):
             if target and target[1].lstrip("0")!=getattr(self,"_my_number",""):
                 return
             self._lights_required(t)

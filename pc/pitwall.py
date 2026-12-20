@@ -55,7 +55,7 @@ from frissites import Frissito
 import lmu_telemetria
 
 import boxfal
-VERZIO = "4.0.5"
+VERZIO = "4.0.6"
 ALAP_PORT = 8765
 REST_ALAP = "http://127.0.0.1:6397"
 
@@ -84,8 +84,7 @@ def adatmappa():
 
 def gyari_adatok(cel=None):
     """A telepítővel érkező gyári adatok (gyari/) bemásolása az adatmappába – soha nem írja felül a sajátodat.
-    Pályarajzok és műholdas illesztések: ha nincs meg; tudásbázis: ha nincs; Lovely-kanyaradat: ha nincs, vagy a
-    gyári több pályát tartalmaz; kanyarnevek: a hiányzó pályák hozzáadása."""
+    Pályarajzok és műholdas illesztések: ha nincs meg; tudásbázis: ha nincs; kanyarnevek: a hiányzó pályák hozzáadása."""
     cel = cel or adatmappa()
     forras = eroforras("gyari")
     if not os.path.isdir(forras):
@@ -106,17 +105,6 @@ def gyari_adatok(cel=None):
         a, b = os.path.join(forras, "tudasbazis.md"), os.path.join(cel, "tudasbazis.md")
         if os.path.isfile(a) and not (os.path.isfile(b) and os.path.getsize(b) > 0):
             masol(a, b)
-        a, b = os.path.join(forras, "lovely-lmu.json"), os.path.join(cel, "lovely-lmu.json")
-        if os.path.isfile(a):
-            try:
-                with open(b, encoding="utf-8-sig") as fh:
-                    regi = len(json.load(fh).get("data") or [])
-            except (OSError, ValueError, AttributeError):
-                regi = -1
-            with open(a, encoding="utf-8") as fh:
-                uj = len(json.load(fh).get("data") or [])
-            if uj > regi:
-                masol(a, b)
         a, b = os.path.join(forras, "kanyarnevek.json"), os.path.join(cel, "kanyarnevek.json")
         if os.path.isfile(a):
             with open(a, encoding="utf-8") as fh:
@@ -176,12 +164,22 @@ def preview_ai(beall,demo):
         return "",""
 
 
+_save_lock=threading.RLock()
+
 def beallitas_ment(beall):
-    try:
-        with open(os.path.join(adatmappa(), "beallitasok.json"), "w", encoding="utf-8") as f:
-            json.dump(beall, f, indent=2, ensure_ascii=False)
-    except OSError:
-        pass
+    with _save_lock:
+        path=os.path.join(adatmappa(),"beallitasok.json")
+        try:
+            with open(path+".tmp","w",encoding="utf-8") as f:
+                json.dump(dict(beall),f,indent=2,ensure_ascii=False)
+            os.replace(path+".tmp",path)
+            return True
+        except OSError:
+            try:
+                os.unlink(path+".tmp")
+            except OSError:
+                pass
+            return False
 
 
 # ---------------------------------------------------------------------------
@@ -1674,6 +1672,8 @@ class Kezelo(BaseHTTPRequestHandler):
             result["claudeReady"]=bool(MERNOK.api_kulcs())
             result["voiceReady"]=bool(HANG and HANG.kulcs() and HANG.aktiv())
             result["offline"] = bool(MERNOK.beall.get("radio_offline"))
+            result["lapPack"]=lap_pack(HANG,MERNOK.nyelv) if HANG else None
+            result["demo"]=bool(getattr(FD,"demo",True))
             result["safetyPack"] = safety_pack(HANG,MERNOK.nyelv) if HANG else None
             return self._kuld(200,"application/json",json.dumps(result).encode())
         if ut == "/edzo/history" and self._helyi() and MERNOK:
@@ -1869,6 +1869,8 @@ class Kezelo(BaseHTTPRequestHandler):
                 ki["kulcs_eleven"] = bool(HANG and HANG.kulcs())
                 ki["udvozles_kesz"] = bool(MERNOK.beall.get("udvozles_kesz"))
                 ki["verzio"] = VERZIO
+                ki["demo"]=bool(getattr(FD,"demo",True))
+                ki["preview"]=bool(os.environ.get("RACEDESK_PREVIEW"))
             return self._kuld(200, "application/json", json.dumps(ki).encode())
         if ut == "/favicon.ico":
             return self._kuld(204, "image/x-icon", b"")
@@ -1905,7 +1907,10 @@ class Kezelo(BaseHTTPRequestHandler):
                 return self._kuld(403,"application/json",b'{"ok":false}')
             lang=MERNOK.nyelv
             voice=HANG.hang_id()
-            pack=safety_pack(HANG,lang)
+            laps=adat.get("kind")=="laps"
+            if laps and (adat.get("voice")!=voice or os.environ.get("RACEDESK_PREVIEW")):
+                return self._kuld(409,"application/json",b'{"ok":false}')
+            pack=lap_pack(HANG,lang) if laps else safety_pack(HANG,lang)
             if not pack or not pack["missing"] or adat.get("approved")!=pack["missing"]:
                 return self._kuld(409,"application/json",b'{"ok":false}')
             HANG.elore([(line,lang) for line in pack["missing"]],voice)
@@ -2067,7 +2072,9 @@ class Kezelo(BaseHTTPRequestHandler):
             ok = MERNOK.kiertekeles_kerese("kérés")
             return self._kuld(200, "application/json", json.dumps({"ok": ok, "err": MERNOK.kiertekeles.get("err")}).encode())
         if ut == "/beallitas" and MERNOK is not None:
-            b = MERNOK.beall
+            if not isinstance(adat,dict) or self.headers.get("Sec-Fetch-Site","same-origin") not in ("same-origin","none"):
+                return self._kuld(403,"application/json",b'{"ok":false}')
+            b = dict(MERNOK.beall)
             if os.environ.get("RACEDESK_PREVIEW"):
                 for key in ("radio_offline", "elevenlabs_api_kulcs", "anthropic_api_kulcs"):
                     adat.pop(key,None)
@@ -2082,14 +2089,12 @@ class Kezelo(BaseHTTPRequestHandler):
             # API-kulcsot csak erről a gépről lehet beállítani
             if self._helyi() and "elevenlabs_hang_spotter" in adat:
                 b["elevenlabs_hang_spotter"] = str(adat["elevenlabs_hang_spotter"]).strip()
-                threading.Thread(target=hang_elokeszit, daemon=True).start()
 
             if self._helyi() and ("elevenlabs_api_kulcs" in adat or "elevenlabs_hang" in adat):
                 if "elevenlabs_api_kulcs" in adat:
                     b["elevenlabs_api_kulcs"] = str(adat["elevenlabs_api_kulcs"]).strip()
                 if "elevenlabs_hang" in adat:
                     b["elevenlabs_hang"] = str(adat["elevenlabs_hang"]).strip()
-                threading.Thread(target=hang_elokeszit, daemon=True).start()
             if "sajat_rajtszam" in adat and self._helyi():
                 b["sajat_rajtszam"] = re.sub(r"\D", "", str(adat["sajat_rajtszam"]))[:4]
             if "udvozles_kesz" in adat and self._helyi():
@@ -2102,7 +2107,14 @@ class Kezelo(BaseHTTPRequestHandler):
                     b["gt7_ip"] = ip
             if "anthropic_api_kulcs" in adat and self._helyi():
                 b["anthropic_api_kulcs"] = str(adat["anthropic_api_kulcs"]).strip()
-            beallitas_ment(b)
+            if not beallitas_ment(b):
+                return self._kuld(500,"application/json",b'{"ok":false}')
+            MERNOK.beall.update(b)
+            if not getattr(FD,"demo",True) and self._helyi() and self.headers.get("Sec-Fetch-Site")=="same-origin":
+                if adat.get("prepare_laps") is True and b.get("elevenlabs_api_kulcs") and not b.get("radio_offline"):
+                    threading.Thread(target=hang_elokeszit,args=(True,),daemon=True).start()
+                elif b.get("hang_elotoltes") and ("elevenlabs_api_kulcs" in adat or "elevenlabs_hang" in adat):
+                    threading.Thread(target=hang_elokeszit,daemon=True).start()
             return self._kuld(200, "application/json", json.dumps({"ok": True}).encode())
         self._kuld(404, "text/plain", b"nincs ilyen")
 
@@ -2283,6 +2295,15 @@ def cached_alert(engine,message,lang,voice,spoken):
     return []
 
 
+def lap_pack(engine,lang):
+    import korhang
+    voice=engine.hang_id()
+    if lang!="hu" or not voice:
+        return None
+    words=korhang.inventory()
+    missing=[w for w in words if not os.path.isfile(engine._kulcs_fajl(w,lang,voice))]
+    return dict(total=len(words),missing=missing,voice=voice,busy=bool(engine.folyamatban),error=engine.hiba)
+
 def safety_pack(engine,lang):
     """Check the selected voice locally without triggering synthesis."""
     if lang not in ("hu","en"):
@@ -2306,7 +2327,7 @@ def safety_pack(engine,lang):
     return dict(total=len(alerts),missing=missing)
 
 
-def hang_elokeszit():
+def hang_elokeszit(laps=False):
     if os.environ.get("RACEDESK_PREVIEW"):
         return
     """Csak az aktív nyelv és mérnökhang hiányzó felvételeit készítjük el."""
@@ -2327,6 +2348,9 @@ def hang_elokeszit():
     lista.append((MERNOK_SZOVEG[ny]["fenyszoro"],ny))
     if ny=="hu":
         lista.extend((line,ny) for line in ("Érvénytelen kör.","Kapcsold fel a fényszórót!","Megpördültél. Óvatosan!","Ütközés!"))
+    if laps and ny=="hu":
+        import korhang
+        lista.extend((w,ny) for w in korhang.inventory())
     HANG.elore(lista, HANG.hang_id())
 
 

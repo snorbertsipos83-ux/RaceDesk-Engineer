@@ -112,7 +112,7 @@ class RadioMemory(unittest.TestCase):
 
     @patch("hang.urllib.request.urlopen")
     def test_cached_audio_and_missing_parts(self,url):
-        url.return_value.__enter__.return_value.read.return_value=b"x"*800
+        url.return_value.__enter__.return_value.read.return_value=(Path(__file__).resolve().parents[1]/"pc/gyari/hang/hu_001.mp3").read_bytes()
         h=Hang(dict(elevenlabs_api_kulcs="test",elevenlabs_hang="voice"),self.m.mappa)
         h.library=self.m.library
         def call(value):

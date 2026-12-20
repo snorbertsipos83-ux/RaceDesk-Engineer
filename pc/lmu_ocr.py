@@ -85,7 +85,7 @@ function Read-Frame($mode){
   $text=(($res.Text.ToUpperInvariant().Normalize([Text.NormalizationForm]::FormD) -replace '\p{M}','') -replace '[^A-Z0-9]+',' ').Trim()
   $text=$text -replace 'HEAD\s*L[I1]GHTS?','HEADLIGHTS'
   if($text -match '\bCAR [0-9]+ (?:TURN|SWITCH|DRIVING|HEADLIGHTS)'){return 'scanning'}
-  if($text -match '\b(?:(?:TURN|SWITCH) ON (?:YOUR |THE )?HEADLIGHTS|(?:TURN|SWITCH) (?:YOUR |THE )?HEADLIGHTS ON|HEADLIGHTS (?:ARE )?(?:NOW )?REQUIRED|DRIVING IN (?:THE )?DARK WITHOUT HEADLIGHTS)\b'){return "lights $stamp"}
+  if($text -match '\b(?:(?:TURN|SWITCH) ON (?:YOUR |THE )?HEADLIGHTS|(?:TURN|SWITCH) (?:YOUR |THE )?HEADLIGHTS ON|HEADLIGHTS (?:ARE )?(?:NOW )?(?:REQUIRED|TO BE SWITCHED ON|MUST BE SWITCHED ON)|DRIVING IN (?:THE )?DARK WITHOUT HEADLIGHTS)\b'){return "lights $stamp"}
   if(!$text){return 'no_text'}
   return 'scanning'
  }finally{

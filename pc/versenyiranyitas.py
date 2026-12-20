@@ -109,6 +109,8 @@ PONTOS = {
     "driving too slow: moved to end of line": "Túl lassú voltál, a sor végére kerültél.",
     "driving in dark without headlights": "Sötétben mész fényszóró nélkül, kapcsold fel!",
     "headlights are now required": "Mostantól kötelező a fényszóró.",
+    "headlights are to be switched on": "Kapcsold fel a fényszórót!",
+    "headlights must be switched on": "Kapcsold fel a fényszórót!",
     "turn on headlights": "Kapcsold fel a fényszórót.",
     "crew is ready for pitstop": "A szerelők készen állnak a kiállásra.",
     "pitstop requested": "Kiállás kérve.",

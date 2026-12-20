@@ -506,6 +506,9 @@ body.desk{--panel:#102338;--panel2:#162b43;--line:#26435e;--txt:#edf4ff;--dim:#a
   <label>ElevenLabs API-kulcs <span class="small">(a mérnök természetes hangja)</span></label><input id="udvEl" type="password" autocomplete="off" placeholder="ElevenLabs API-kulcs">
   <label>Anthropic API-kulcs <span class="small">(az AI-mérnök: kérdések, elemzések)</span></label><input id="udvAn" type="password" autocomplete="off" placeholder="Anthropic API-kulcs">
   <p class="small">A kulcsok csak ezen a gépen tárolódnak, a telefon és a tévé nem látja őket.</p>
+  <label id="packChoice"><input type="checkbox" id="udvPack" style="width:auto"> Magyar köridők és kiemelt rádióhangok előkészítése</label>
+  <p class="small" id="packInfo">Az előkészítés a hiányzó részekre ElevenLabs-kreditet használ. A 120 köridőrészlet állapota a Rádiómemória fülön követhető. A későbbi új szövegek és AI-elemzések is használhatnak kreditet.</p>
+  <p id="udvError" role="alert" style="color:var(--red)"></p>
   <div class="udvGomb"><button id="udvMent">Mentés és indulás</button><button id="udvKesobb">Később</button></div>
 </div></div>
 <div id="lmuExp" style="display:none"><div class="udvDoboz" style="width:min(860px,94vw);max-height:90vh">
@@ -2436,11 +2439,28 @@ function hangLista(){ fetch('/tts/hangok').then(r=>r.json()).then(j=>{ const v=j
 function udvozles(j){
   if(j.udvozles_kesz || j.kulcs_anthropic || j.kulcs_eleven) return;
   $('udv').style.display='flex';
-  const kesz=()=>{ $('udv').style.display='none'; post('/beallitas',{udvozles_kesz:true}); };
-  $('udvKesobb').onclick=kesz;
-  $('udvMent').onclick=()=>{ const b={}, el=$('udvEl').value.trim(), an=$('udvAn').value.trim();
-    if(el) b.elevenlabs_api_kulcs=el; if(an) b.anthropic_api_kulcs=an;
-    (Object.keys(b).length?post('/beallitas',b):Promise.resolve()).then(()=>{ kesz(); if(el) setTimeout(()=>{ try{ hangLista(); }catch(_){} },3000); }); };
+  if(j.preview){$('udv').style.display='none';return}
+  $('packChoice').hidden=!!j.demo;
+  const save=async skip=>{
+    const el=skip?'':$('udvEl').value.trim(), an=skip?'':$('udvAn').value.trim();
+    const b={udvozles_kesz:true};
+    if(el){b.elevenlabs_api_kulcs=el;b.radio_offline=false;b.prepare_laps=!j.demo&&$('udvPack').checked}
+    if(an)b.anthropic_api_kulcs=an;
+    if(!skip&&!j.demo&&$('udvPack').checked&&!el){$('udvError').textContent='Az előkészítéshez add meg az ElevenLabs-kulcsot.';return}
+    $('udvMent').disabled=$('udvKesobb').disabled=true;
+    try{
+      const result=await post('/beallitas',b);
+      if(!result.ok)throw Error();
+      const saved=await fetch('/helyi',{cache:'no-store'}).then(r=>r.json());
+      if(!saved.udvozles_kesz||(el&&!saved.kulcs_eleven)||(an&&!saved.kulcs_anthropic))throw Error();
+      $('udvEl').value=$('udvAn').value='';
+      $('udv').style.display='none';kulcsJelzo(saved);
+      if(el)setTimeout(hangLista,3000);
+    }catch{ $('udvError').textContent='A mentést nem sikerült ellenőrizni. Ellenőrizd a kapcsolatot és a mappa írhatóságát.' }
+    finally{ $('udvMent').disabled=$('udvKesobb').disabled=false }
+  };
+  $('udvKesobb').onclick=()=>save(true);
+  $('udvMent').onclick=()=>save(false);
 }
 // ---------- frissítés foltokkal (csak a telepített változat, csak a gépen) ----------
 function frissitesFigyel(){
@@ -2448,7 +2468,11 @@ function frissitesFigyel(){
   const mutat=a=>{
     if(!a||!a.telepitett) return;
     if(a.folyamat){ $('frissBar').style.display='flex'; $('frissSzoveg').textContent=(curLang==='en'?'Updating… ':'Frissítés… ')+a.folyamat; $('frissGomb').style.display='none'; return; }
-    if(!a.uj||elrejtve){ if(!a.hiba) $('frissBar').style.display='none'; return; }
+    if(!a.uj||elrejtve){
+      $('frissBar').style.display=a.hiba&&!elrejtve?'flex':'none';
+      if(a.hiba){$('frissGomb').style.display='none';$('frissSzoveg').textContent=(curLang==='en'?'Update error · ':'Frissítési hiba · ')+a.hiba}
+      return;
+    }
     $('frissBar').style.display='flex'; $('frissGomb').style.display='';
     if(a.preview){
       $('frissSzoveg').textContent=(curLang==='en'?'Test release available · ':'Új tesztverzió · ')+a.uj;
