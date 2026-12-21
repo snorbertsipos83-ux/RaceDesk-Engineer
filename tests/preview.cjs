@@ -99,7 +99,7 @@ const url='http://127.0.0.1:'+(process.env.RACEDESK_TEST_PORT||18769);
   const overlayPromise=b.contexts()[0].waitForEvent('page',{timeout:3500}).catch(()=>null);
   await page.click('#floatPilot');
   const pip=await overlayPromise;
-  if(pip){await pip.locator('section b').first().waitFor();console.log('Overlay OK');await pip.close()}
+  if(pip){await pip.locator('#content b').first().waitFor();console.log('Overlay OK');await pip.close()}
   else console.log('Overlay opened',await page.evaluate(()=>!!floatPanel&&!floatPanel.closed));
   const fs=require('node:fs'),path=require('node:path');
   const root=process.env.APPDATA,manifest=path.resolve(root,'../clip-check.json');

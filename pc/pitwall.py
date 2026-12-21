@@ -56,7 +56,7 @@ from frissites import Frissito
 import lmu_telemetria
 
 import boxfal
-VERZIO = "4.0.7"
+VERZIO = "4.0.8-rc.1"
 ALAP_PORT = 8765
 REST_ALAP = "http://127.0.0.1:6397"
 
@@ -1657,6 +1657,10 @@ class Kezelo(BaseHTTPRequestHandler):
         ut = self.path.split("?", 1)[0]
         if ut == "/ws" and self.headers.get("Upgrade", "").lower() == "websocket":
             return self._websocket()
+        if ut in ("/favicon.ico", "/rd.ico", "/rd.png"):
+            png = ut.endswith(".png")
+            with open(eroforras(os.path.join("web", "rd.png" if png else "rd.ico")), "rb") as f:
+                return self._kuld(200, "image/png" if png else "image/x-icon", f.read())
         if ut == "/autokep":
             f = autokep_fajl()
             if not f:
@@ -1882,6 +1886,29 @@ class Kezelo(BaseHTTPRequestHandler):
     def do_POST(self):
         ut = self.path.split("?", 1)[0]
         n = int(self.headers.get("Content-Length") or 0)
+        if ut=="/hud" and self.client_address[0] in ("127.0.0.1","::1","::ffff:127.0.0.1"):
+            if self.headers.get("Sec-Fetch-Site")!="same-origin" or not 0<n<=512 or self.headers.get_content_type()!="application/json":
+                return self._kuld(400,"application/json",b'{"ok":false}')
+            try:
+                data=json.loads(self.rfile.read(n))
+                action=data.get("action")
+                ok=True
+                if action=="anchor":
+                    ok=hud_anchor(str(data.get("token")),int(data.get("chrome",0)))
+                elif action in ("hud_left","hud_right") and RADIO and RADIO.joy and not RADIO.felvesz:
+                    RADIO.hud_info=""
+                    RADIO.tanit(cel=action)
+                elif action=="reset" and RADIO:
+                    RADIO.tanit_eddig=0
+                    RADIO.beall.pop("hud_left",None)
+                    RADIO.beall.pop("hud_right",None)
+                    ok=beallitas_ment(RADIO.beall)
+                    RADIO.hud_info=""
+                else:
+                    ok=False
+            except (ValueError,TypeError,AttributeError,OSError):
+                ok=False
+            return self._kuld(200,"application/json",json.dumps(dict(ok=ok)).encode())
         if ut in ("/radio/prepare","/lights/mark","/edzo/stops","/edzo/turns","/edzo/service","/edzo/setups") and (self.headers.get("Sec-Fetch-Site","same-origin")!="same-origin" or not 0<n<=131072 or self.headers.get_content_type()!="application/json"):
             return self._kuld(400,"application/json",b'{"ok":false}')
         if ut == "/mernok/hang" and self._helyi():
@@ -2420,6 +2447,9 @@ def fo_ciklus(mem, fd, hz, minta_hz=30):
                     time.sleep(max(0.0, lepes - (time.time() - t0)))
                     continue
                 extra = uzenet.pop("_extra", None)
+                if extra and extra.get("spot") is not None:
+                    uzenet["radar"] = [{"x":c["x"],"z":c["z"]} for c in extra["spot"]["cars"]
+                                       if abs(c["x"])<=18 and abs(c["z"])<=18]
                 if MERNOK is not None and extra is not None and "waiting" not in uzenet:
                     uzenet["hr"] = pulzus_allapot()
                     diag=fd.poll.stats()
@@ -2581,6 +2611,74 @@ def adat_beall():
         return {}
 
 
+def hud_anchor(token, chrome):
+    """Csak az egyszeri címmel megjelölt saját HUD-ablak kerüljön előtérbe."""
+    if os.name!="nt" or not re.fullmatch("[a-f0-9]{24}",token):
+        return False
+    u=ctypes.windll.user32
+    ptr=ctypes.c_void_p
+    title="RaceDesk HUD "+token
+    found=[]
+    @ctypes.WINFUNCTYPE(ctypes.c_int,ptr,ptr)
+    def visit(handle,_):
+        h=ptr(handle)
+        buf=ctypes.create_unicode_buffer(256)
+        if u.IsWindowVisible(h) and u.GetClassNameW(h,buf,256) and buf.value.startswith("Chrome_WidgetWin"):
+            u.GetWindowTextW(h,buf,256)
+            if buf.value.startswith(title):
+                found.append(h)
+                return 0
+        return 1
+    u.EnumWindows(visit,0)
+    if not found:
+        return False
+    h=found[0]
+    rect=(ctypes.c_long*4)()
+    work=(ctypes.c_long*10)()
+    work[0]=ctypes.sizeof(work)
+    u.MonitorFromWindow.restype=ptr
+    if not u.GetWindowRect(h,rect) or not u.GetMonitorInfoW(ptr(u.MonitorFromWindow(h,2)),work):
+        return False
+    w,height=rect[2]-rect[0],rect[3]-rect[1]
+    if not u.SetWindowPos(h,ptr(-1),work[5]+20,work[8]-height-20,0,0,0x11):
+        return False
+    if 0 < chrome < min(200,height//2):
+        g=ctypes.windll.gdi32
+        g.CreateRectRgn.restype=ptr
+        region=ptr(g.CreateRectRgn(0,chrome,w,height))
+        if region and not u.SetWindowRgn(h,region,1):
+            g.DeleteObject(region)
+    return True
+
+
+def ablak_ikon(process):
+    """Use our icon on the dedicated browser app window, never on normal tabs."""
+    u = ctypes.windll.user32
+    ptr = ctypes.c_void_p
+    u.LoadImageW.restype = ptr
+    path = eroforras(os.path.join("web", "rd.ico"))
+    icons = [ptr(u.LoadImageW(None, path, 1, size, size, 0x10)) for size in (16, 32)]
+    if not all(icons):
+        return
+    @ctypes.WINFUNCTYPE(ctypes.c_int, ptr, ptr)
+    def visit(handle, _):
+        h = ptr(handle)
+        pid = ctypes.c_ulong()
+        u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        if pid.value == process.pid and u.IsWindowVisible(h):
+            title = ctypes.create_unicode_buffer(256)
+            u.GetWindowTextW(h, title, 256)
+            if title.value.startswith(("RACEDESK ENGINEER", "RaceDesk HUD")):
+                for kind, icon in enumerate(icons):
+                    u.SendMessageTimeoutW(h, 0x80, kind, icon, 2, 300, None)
+        return 1
+    for delay in (1, 2, 4):
+        time.sleep(delay)
+        if process.poll() is not None:
+            return
+        u.EnumWindows(visit, 0)
+
+
 def webapp_ablak(port):
     """Indításkor a boxfal saját ablakban nyílik meg (webapp: címsor és fülek nélkül) – Edge vagy Chrome
     „--app” módjával; ha egyik sincs, az alapértelmezett böngészőben. Kikapcsolható: beallitasok.json → webapp_ablak: false."""
@@ -2597,13 +2695,14 @@ def webapp_ablak(port):
                 try:
                     profil = os.path.join(adatmappa(), "webapp_profil")   # külön profil: saját ablak, megjegyzi a méretet
                     teljes = ["--start-fullscreen"] if adat_beall().get("teljes_kepernyo", True) else []
-                    subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={profil}", "--start-maximized", *teljes,
+                    browser = subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={profil}", "--start-maximized", *teljes,
                                       "--autoplay-policy=no-user-gesture-required", "--no-first-run",
                                       # játék közben az ablak a háttérben / a teljes képernyős játék mögött van: a böngésző
                                       # ilyenkor percenként egyszer engedné futni az oldalt, és a mérnök hangja „lemaradna”
                                       "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
                                       "--disable-backgrounding-occluded-windows",
                                       "--disable-features=IntensiveWakeUpThrottling,CalculateNativeWinOcclusion"])
+                    threading.Thread(target=ablak_ikon, args=(browser,), daemon=True).start()
                     return
                 except OSError:
                     continue

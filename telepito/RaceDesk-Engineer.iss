@@ -13,9 +13,14 @@
 
 [Setup]
 AppId={{7B6F2C2E-4A0E-4D7B-9C61-2E5A3F0D9A41}
+SetupIconFile=..\pc\web\rd.ico
+UninstallDisplayIcon={app}\RaceDesk-Engineer.exe
 AppName=RaceDesk Engineer
 AppVersion={#Verzio}
-VersionInfoVersion={#Verzio}.0
+#ifndef FileVerzio
+  #define FileVerzio Verzio
+#endif
+VersionInfoVersion={#FileVerzio}.0
 AppVerName=RaceDesk Engineer {#Verzio}
 AppPublisher=RaceDesk Engineer
 AppSupportURL=https://github.com/snorbertsipos83-ux/RaceDesk-Engineer
@@ -46,9 +51,9 @@ Name: "asztal"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:Ad
 Source: "{#Forras}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\RaceDesk Engineer"; Filename: "{app}\RaceDesk-Engineer.exe"; WorkingDir: "{app}"
+Name: "{group}\RaceDesk Engineer"; Filename: "{app}\RaceDesk-Engineer.exe"; WorkingDir: "{app}"; IconFilename: "{app}\app\web\rd.ico"
 Name: "{group}\RaceDesk Engineer eltávolítása"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\RaceDesk Engineer"; Filename: "{app}\RaceDesk-Engineer.exe"; WorkingDir: "{app}"; Tasks: asztal
+Name: "{autodesktop}\RaceDesk Engineer"; Filename: "{app}\RaceDesk-Engineer.exe"; WorkingDir: "{app}"; IconFilename: "{app}\app\web\rd.ico"; Tasks: asztal
 
 [Run]
 Filename: "{app}\RaceDesk-Engineer.exe"; Description: "{cm:LaunchProgram,RaceDesk Engineer}"; Flags: nowait postinstall skipifsilent

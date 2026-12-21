@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>RACEDESK ENGINEER</title>
+<link rel="icon" href="/rd.ico" type="image/x-icon">
 <style>
 :root{
   --bg:#06080b; --panel:#0d1116; --panel2:#121820; --line:#1d2630; --txt:#d9e1ea; --dim:#7b8794; --faint:#4a5562;
@@ -286,6 +287,7 @@ body.portrait #help{display:none}
 #pilotOpen small{font-size:13px;color:#c1d9e3}
 #pilot{margin:auto;width:96vw;max-width:1450px;padding:3vw;background:#09121d;color:#edf6ff;border:1px solid #335064;border-radius:20px;font-variant-numeric:tabular-nums}
 #pilot::backdrop{background:#02070df5}
+#hudCfg{margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font:600 16px Segoe UI;color:#a7cbe4}#hudCfg button{font:inherit;background:#183754;border:1px solid #296a91;color:white;border-radius:5px;padding:8px;cursor:pointer}
 #pilot header,#pilot footer{display:flex;align-items:center;justify-content:space-between;font-size:clamp(16px,2vw,30px);color:#aac0d1}
 #floatPilot,#pilotClose{background:#182939;color:white;border:0;padding:12px 22px;cursor:pointer;font:inherit;border-radius:9px}
 #pilotFlag{text-align:center;font-size:clamp(24px,4vw,70px);font-weight:900;color:#061118;border-radius:12px;margin:2vh 0;padding:2vh}
@@ -299,8 +301,8 @@ body.desk{--panel:#102338;--panel2:#162b43;--line:#26435e;--txt:#edf4ff;--dim:#a
 .desk #hdr{position:relative;margin:0 -16px;background:linear-gradient(105deg,#0b3153,#0d1930 58%,#122540);border-top:4px solid #45d6ec;padding:4px 20px 51px;gap:12px}
 .desk #hdr .blk{background:transparent;border:none;border-right:1px solid #28435f;border-radius:0;padding:3px 18px}
 .desk #hdr .val{font-size:20px}
-.desk #hdr .brand{flex-direction:row;align-items:center;gap:9px;color:white;font:italic 800 23px "Segoe UI";letter-spacing:1.6px;min-width:255px}
-.desk #hdr .brand:before{content:"";width:28px;height:17px;transform:skew(-22deg);background:repeating-linear-gradient(90deg,#61e2fb 0 6px,transparent 6px 10px)}
+.desk #hdr .brand{flex-direction:row;align-items:center;gap:9px;color:white;font:italic 800 23px "Segoe UI";letter-spacing:1.6px;min-width:265px}
+.desk #hdr .brand:before{content:"";width:42px;height:42px;vertical-align:middle;flex-shrink:0;background:url("/rd.png") center/contain no-repeat}
 .desk #pilotOpen small{font-size:21px;color:#59e2ce}
 .desk #tabs{position:absolute;bottom:0;left:0;right:0;height:47px;background:#0d1930;padding:0 20px;gap:4px;border-bottom:1px solid var(--line)}
 .desk #tabs div{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;font:600 17px "Segoe UI";letter-spacing:.15px;padding:0 19px;color:#b9ccdc}
@@ -367,11 +369,21 @@ body.desk{--panel:#102338;--panel2:#162b43;--line:#26435e;--txt:#edf4ff;--dim:#a
 </style>
 </head>
 <body>
+<template id="hudStyle"><style>
+*{box-sizing:border-box}body{margin:0;background:#080e1a;color:white;font:600 3.5vw 'Segoe UI',sans-serif;font-variant-numeric:tabular-nums;display:grid;grid-template-rows:15% 1fr 14%;height:100vh;overflow:hidden;user-select:none;border:1px solid #405069}
+header,footer{display:flex;align-items:center;gap:2vw;padding:0 2vw;background:#142339}header{cursor:move;background:linear-gradient(112deg,#014b8d,#11263f 72%);border-top:3px solid #39c9f2}header strong{flex:1;font-size:4vw;text-transform:uppercase;font-style:italic;white-space:nowrap}#flag{padding:1vw;color:#09111c;font:bold 2.8vw Segoe UI;border-radius:3px}button{background:#213a57;color:white;font:bold 4vw Segoe UI;cursor:pointer;border:none;padding:.2vw 2.2vw;border-radius:4px}button:hover{background:#1573bb}#exit{background:none;padding:0 1vw}
+main{min-height:0;overflow:hidden;background:linear-gradient(115deg,#112339,#090f1d);padding:1.6vw}main.tiles{display:grid;gap:1vw;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:1fr 1fr}.tiles div{padding:2vw 1.5vw;display:flex;flex-direction:column;justify-content:center;gap:1vw;background:#172b42;color:#aec6dd;font-size:3vw;border-left:2px solid #315571}.tiles b{font-size:4.6vw;color:#fff;white-space:nowrap;letter-spacing:-.12vw}.tiles div:first-child{border-color:#45edcc}.tiles div:first-child b,aside,#status{color:#59eed6}
+.row{height:14.25%;display:grid;grid-template-columns:7% 13% 1fr 20% 21%;align-items:center;border-bottom:1px solid #293849;font-size:3.4vw;padding:0 1vw}.row span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row span:nth-child(n+4){text-align:right}.row span:nth-child(2){color:#5ce5fc;font-size:3vw}.mine{background:#08579b;box-shadow:inset 3px 0 #46ffdc}.tyre{height:20%;grid-template-columns:10% 18% 25% 24% 23%}.legend,.legend span:nth-child(2){font-size:2.6vw;color:#a6bad2;letter-spacing:.1vw}
+article{padding:1.5vw 2vw;border-left:3px solid #536781;margin:.7vw 0;color:#c5d3e6;line-height:1.28;overflow-wrap:anywhere}article:first-child{background:#174473;color:white;border-color:#44eccd;font-size:4.2vw}aside{text-align:center;font-size:3vw}canvas{display:block;width:100%;height:calc(100% - 22px)}
+footer{color:#c7d4e5;font-size:3vw;border-top:1px solid #2b4668}#dots{display:flex;gap:.65vw;flex:1;justify-content:center}i{width:1.4vw;height:1.4vw;background:#536e88;transform:skew(-20deg)}i.on{background:#41dffc;width:3vw}#status{white-space:nowrap}main{overflow-y:auto;scrollbar-width:thin}article{font-size:3.3vw}
+</style></template>
+<template id="hudBody"><header id="top"><strong id="label"></strong><span id="flag"></span><span id="clock"></span><button id="exit" title="Bezárás">×</button></header><main id="content"></main><footer><button id="back" aria-label="Előző lap">‹</button><span id="count"></span><span id="dots"></span><span id="status"></span><button id="next" aria-label="Következő lap">›</button></footer></template>
 <dialog id="pilot">
   <header><span id="pilotName"></span><button id="floatPilot">↗ Overlay</button><button id="pilotClose">× Esc</button></header>
   <div id="pilotFlag"></div>
   <div id="pilotValues"></div>
   <footer id="pilotStatus"></footer>
+<div id="hudCfg">FunkySwitch <button id="hudLeft">◀ Bal</button><button id="hudRight">Jobb ▶</button><button id="hudReset">Alaphelyzet</button><span id="hudInfo"></span></div>
 </dialog>
 <div id="app">
   <div id="hdr">
@@ -682,25 +694,139 @@ function segments(st){
 // =====================================================================
 // RAJZOLÓK
 // =====================================================================
-let floatPanel=null, lastPanel='';
+let floatPanel=null;
+const hudPages=['Áttekintés','Állás','Közelben','Pályatérkép','Rádió','Köridők','Gumik és fékek','Boxstratégia','Autó','Sérülések','Időjárás','Edző','Radar'];
+let hudPage=0,hudSteps=null,hudState=null,hudAnchor=true;
+function hudMove(n){
+  hudPage=((hudPage+n)%hudPages.length+hudPages.length)%hudPages.length;
+  if(floatPanel&&!floatPanel.closed) paintHud();
+}
+function hudWheel(k){
+  if(!k)return;
+  if(Number.isInteger(k.hudSteps)){
+    const old=hudSteps;hudSteps=k.hudSteps;
+    if(old!==null&&old!==hudSteps&&floatPanel&&!floatPanel.closed)hudMove(hudSteps-old);
+  }
+  if(!$('pilot').open)return;
+  $('hudLeft').textContent='◀ '+(k.hudLabels?.[0]||'Bal');
+  $('hudRight').textContent=(k.hudLabels?.[1]||'Jobb')+' ▶';
+  $('hudInfo').textContent=k.hudWait?'Mozdítsd a kapcsolót '+(k.hudWait==='hud_left'?'balra':'jobbra')+'…':k.hudInfo||(k.hudConnected?'Fanatec csatlakoztatva':'Fanatec nincs csatlakoztatva');
+}
+for(const [id,action] of [['hudLeft','hud_left'],['hudRight','hud_right'],['hudReset','reset']]){
+  $(id).onclick=async()=>{if(!(await post('/hud',{action})).ok)$('hudInfo').textContent='Tanítás csak helyben, élő módban elérhető.'};
+}
 $('floatPilot').onclick=async()=>{
-  if(floatPanel&&!floatPanel.closed){floatPanel.close();return}
-  try{
-    const topmost=!!window.documentPictureInPicture;
-    floatPanel=topmost?await window.documentPictureInPicture.requestWindow({width:540,height:230}):window.open('','rdStats','popup,width=540,height=230');
-    if(!floatPanel)throw Error();
-    const doc=floatPanel.document;
-    doc.title='RaceDesk · '+(topmost?'Overlay':'Pilot');
-    doc.body.style.cssText='background:#09121d;color:#eef8ff;margin:8px;font:600 3vw Segoe UI,sans-serif;font-variant-numeric:tabular-nums';
-    const style=doc.createElement('style');
-    style.textContent='section{display:grid;grid-template-columns:repeat(3,1fr);gap:1vw}section div{padding:1vw;background:#142534;font-size:2.4vw;color:#a6bdd0}b{display:block;color:white;font-size:4.7vw}header{font-weight:900;color:#061118;text-align:center;padding:1vw;font-size:4vw}footer{font-size:2.4vw;color:#7ce6ce}';
-    doc.head.append(style);
-    doc.body.replaceChildren(doc.createElement('header'),doc.createElement('section'),doc.createElement('footer'));
-    lastPanel='';
-    drawHdr(lastSt);
-    $('pilot').close();
-  }catch{floatPanel=null;$('floatPilot').textContent=curLang==='en'?'Window unavailable':'Ablak nem érhető el'}
+  if(floatPanel&&!floatPanel.closed){floatPanel.close();$('pilot').close();return}
+  const token=Array.from(crypto.getRandomValues(new Uint8Array(12)),v=>v.toString(16).padStart(2,'0')).join('');
+  const w=window.open('','_blank','popup,width=448,height=326,left=20,top='+Math.max(0,screen.availHeight-440));
+  if(!w){$('floatPilot').textContent='Engedélyezd a felugró ablakot';return}
+  floatPanel=w;
+  const d=w.document;
+  d.title='RaceDesk HUD '+token;
+  const icon=d.createElement('link');icon.rel='icon';icon.href=location.origin+'/rd.ico';d.head.append(icon);
+  d.head.append($('hudStyle').content.cloneNode(true));
+  d.body.replaceChildren($('hudBody').content.cloneNode(true));
+  const el=id=>d.getElementById(id);
+  el('back').onclick=()=>hudMove(-1);
+  el('next').onclick=()=>hudMove(1);
+  el('exit').onclick=()=>w.close();
+  w.onkeydown=e=>{
+    if(e.key==='Escape')w.close();
+    if(e.key==='ArrowRight'||e.key==='ArrowLeft')hudMove(e.key==='ArrowRight'?1:-1);
+  };
+  const drag=el('top');
+  drag.onpointerdown=e=>{
+    if(e.target.closest('button'))return;
+    drag.setPointerCapture(e.pointerId);
+    const x=e.screenX-w.screenX,y=e.screenY-w.screenY;
+    drag.onpointermove=a=>{if(a.buttons)w.moveTo(a.screenX-x,a.screenY-y)};
+    drag.onlostpointercapture=()=>drag.onpointermove=null;
+  };
+  hudAnchor=true;
+  $('pilot').close();
+  if(lastSt&&!document.body.classList.contains('idle'))drawHdr(lastSt);else {hudState=null;paintHud()}
+  for(let i=0;i<5&&!w.closed;i++){
+    await new Promise(resolve=>setTimeout(resolve,150));
+    if(w.closed)return;
+    const chrome=Math.round((w.outerHeight-w.innerHeight-(w.outerWidth-w.innerWidth)/2)*w.devicePixelRatio);
+    if((await post('/hud',{action:'anchor',token,chrome})).ok){w.document.title='RaceDesk HUD';return}
+  }
+  if(!w.closed){w.document.title='RaceDesk HUD';hudAnchor=false;paintHud()}
 };
+function paintHud(){
+ const w=floatPanel;if(!w||w.closed)return;
+ const d=w.document,el=id=>d.getElementById(id),body=el('content');
+ if(!body)return;
+ const st=hudState,s=st?.session||{},m=st?.me||{},eng=st?.engineer||{},cars=st?.cars||[],me=cars.find(c=>c.me)||{};
+ const put=(tag,text,cls='')=>{const x=d.createElement(tag);x.className=cls;x.textContent=text;return x};
+ const num=(v,n=0,u='')=>Number.isFinite(v)?v.toFixed(n).replace('.',',')+u:'—';
+ const pct=v=>num(v*100,0,' %');
+ const grid=(pairs)=>{body.className='tiles';for(const [label,value] of pairs){const a=put('div',label);a.append(put('b',value??'—'));body.append(a)}};
+ const note=t=>body.append(put('article',t));
+ const row=(items,cls='')=>{const r=put('div','','row '+cls);for(const t of items)r.append(put('span',t??'—'));body.append(r)};
+ el('label').textContent=hudPages[hudPage];
+ el('clock').textContent=fmtClock(s.timeLeft);
+ el('flag').textContent=!st?'VÁRAKOZÁS':st.paused?'SZÜNET':$('pilotFlag').textContent;
+ el('flag').style.background=st&&!st.paused?$('pilotFlag').style.background:'#95abbe';
+ el('count').textContent=(hudPage+1)+' / '+hudPages.length;
+ el('dots').replaceChildren(...hudPages.map((_,i)=>put('i','',i===hudPage?'on':'')));
+ el('status').textContent=!hudAnchor?'Nincs rögzítve':(forceDemo||st?.diagnostics?.demo?'DEMÓ · ':'')+(me.classPos?'P'+me.classPos+'   /   ':'')+(m.lap!=null?m.lap+'. kör':'RaceDesk');
+ body.className='';body.replaceChildren();
+ if(!st){note('Várakozás a játék adataira…');return}
+ const plan=eng.plan?.box;
+ switch(hudPage){
+ case 0:grid([...$('pilotValues').children].map(a=>[a.firstChild.textContent,a.querySelector('b').textContent]));break;
+ case 1:{
+   const list=[...cars].sort((a,b)=>a.pos-b.pos),i=Math.max(0,Math.min(list.indexOf(me)-2,list.length-6));
+   row(['P','KAT.','PILÓTA','HÁTRÁNY','LEGJOBB'],'legend');
+   for(const c of list.slice(i,i+6))row([c.pos,c.cls,c.name,c.inPit?'BOX':c.pos===1?'—':fmtGap(c)||'—',fmtLap(c.best)],c.me?'mine':'');
+   break}
+ case 2:{
+   const L=st.trackLen,ref=me.lapDist??me.total;
+   if(!(L>0)||!Number.isFinite(ref)){note('Nincs távolságadat.');break}
+   const rel=c=>(((c.lapDist??c.total)-ref)%L+1.5*L)%L-L/2;
+   const list=cars.filter(c=>(c.me||!c.inPit)&&Number.isFinite(rel(c))).sort((a,b)=>rel(b)-rel(a));
+   const i=Math.max(0,Math.min(list.indexOf(me)-3,list.length-7));
+   for(const c of list.slice(i,i+7))row([c.pos,c.cls,c.name,c.me?'TE':rel(c)>0?'Előtted':'Mögötted',num(Math.abs(rel(c)),0,' m')],c.me?'mine':'');
+   break}
+ case 3:{
+   if((st.track||[]).filter(Boolean).length<6&&!st.trackGuide?.length){note('Pályarajz készül…');break}
+   const cv=put('canvas','');body.append(cv);
+   cv.width=Math.max(body.clientWidth,1);cv.height=Math.max(body.clientHeight-24,1);
+   drawTrack(cv.getContext('2d'),cv.width,cv.height,st,{small:true,hud:true});
+   body.append(put('aside','● TE    /    '+s.track));break}
+ case 4:{
+   const msgs=(eng.radio||[]).filter(r=>r.kind!=='log'&&radioSzoveg(r)).slice(-5).reverse();
+   if(!msgs.length)note('Még nincs rádióüzenet.');
+   msgs.forEach(r=>note(radioSzoveg(r)));break}
+ case 5:grid([['Utolsó',fmtLap(me.last??m.lastLap)],['Legjobb',fmtLap(me.best??m.best)],['Eltérés',num(m.delta,3,' s')],...['1','2','3'].map(i=>['S'+i,fmtLap(me['ls'+i])])]);break;
+ case 6:
+   row(['','KÖZÉP','NYOMÁS','ÁLLAPOT','FÉK'],'tyre legend');
+   (m.tyres||[]).forEach((t,i)=>row([['BE','JE','BH','JH'][i],num(t.temps?.[1],0,'°'),num(t.press,0,' kPa'),pct(t.wear),num(t.brake,0,'°')],'tyre'));break;
+ case 7:grid([['Üzemanyag',num(m.fuel,1,' L')],['Fogyasztás',num(m.fuelPerLap,2,' L/kör')],['Energia',m.ve>=0?pct(m.ve):'—'],['Hatótáv',$('pilotValues').children[4]?.querySelector('b').textContent],['Boxablak',$('pilotValues').children[5]?.querySelector('b').textContent],['Kiállás',!eng.strategyError&&plan?.now===me.laps+1&&!me.inPit?plan.stops:'—']]);break;
+ case 8:grid([['Sebesség',num(m.speed,0,' km/h')],['Fokozat',m.gear<0?'R':m.gear===0?'N':m.gear],['Fordulat',num(m.rpm)],['Víz',num(m.water,1,'°C')],['Olaj',num(m.oil,1,'°C')],['Kör',m.lap]]);break;
+ case 9:{
+   const a=m.damage;if(!a){note('Nincs sérülésadat.');break}
+   const zones=(a.dent||[]).map((v,i)=>v>0?DMG_ZONA[i]+(v>=2?' • erős':' • enyhe'):null).filter(Boolean);
+   note(zones.join('   /   ')||'Nincs jelzett horpadás.');
+   if(a.detached)note('Levált alkatrész');
+   (a.wheels||[]).forEach((v,i)=>{if(v.flat||v.detached)note(['Bal első','Jobb első','Bal hátsó','Jobb hátsó'][i]+(v.detached?' • levált kerék':' • defekt'))});break}
+ case 10:grid([['Levegő',num(s.air,1,'°C')],['Pálya',num(s.trackTemp,1,'°C')],['Eső',pct(s.rain)],['Felhőzet',pct(s.cloud)],['Nedvesség',pct(s.wetAvg)],['Szél',num(s.windSpeed,1,' m/s')]]);break;
+ case 12:{
+   if(!Array.isArray(st.radar)||st.paused){note('Nincs friss radaradat.');break}
+   const cv=put('canvas','');body.append(cv);
+   cv.width=body.clientWidth;cv.height=Math.max(1,body.clientHeight-24);
+   const g=cv.getContext('2d'),scale=Math.min(cv.width,cv.height)/34;
+   g.translate(cv.width/2,cv.height/2);g.scale(scale,scale);
+   g.lineWidth=.2;g.strokeStyle='#426181';
+   for(const r of [5,10,15]){g.beginPath();g.arc(0,0,r,0,Math.PI*2);g.stroke()}
+   const car=(x,z,color)=>{g.fillStyle=color;g.fillRect(-x-1,z-2.3,2,4.6);g.fillStyle='#061320';g.fillRect(-x-.8,z-1.3,1.6,.6)};
+   for(const c of st.radar)car(c.x,c.z,Math.abs(c.x)<6&&Math.abs(c.z)<5?'#ff814b':'#eef7ff');
+   car(0,0,'#44e9ce');
+   body.append(put('aside','● TE    /    5 · 10 · 15 m'));break}
+ case 11:note(eng.brief?.[curLang]||'Még nincs vezetési tanács.');if($('pilotStatus').textContent!==eng.brief?.[curLang])note($('pilotStatus').textContent);break;
+ }
+}
 window.addEventListener('pagehide',()=>{if(floatPanel&&!floatPanel.closed)floatPanel.close()});
 function drawPilot(st,flag,color){
   if(!$('pilot').open&&(!floatPanel||floatPanel.closed))return;
@@ -730,20 +856,11 @@ function drawPilot(st,flag,color){
     plan?.ve?(en?'Limited by virtual energy':'A virtuális energia fogy el előbb'):
     (!st.engineer?.busy && !st.engineer?.localYellow && st.engineer?.brief?.[curLang] || (en?'RaceDesk · Driver':'RaceDesk · Pilóta'));
   if(floatPanel&&!floatPanel.closed){
-    try{
-      const doc=floatPanel.document;
-      const next=JSON.stringify([key,flag,color,$('pilotStatus').textContent]);
-      if(next!==lastPanel){
-        const header=doc.querySelector('header');
-        header.textContent=$('pilotFlag').textContent;header.style.background=color;
-        doc.querySelector('section').replaceChildren(...Array.from($('pilotValues').children,n=>n.cloneNode(true)));
-        doc.querySelector('footer').textContent=$('pilotStatus').textContent;
-        lastPanel=next;
-      }
-    }catch{floatPanel=null}
+    hudState=st;
+    try{paintHud()}catch(err){console.error('HUD',err)}
   }
 }
-$('pilotOpen').onclick=()=>{ $('pilot').showModal(); if(lastSt)drawHdr(lastSt) };
+$('pilotOpen').onclick=()=>{ $('floatPilot').textContent=floatPanel&&!floatPanel.closed?'Overlay bezárása':'↗ Overlay'; $('pilot').showModal(); if(lastSt&&!document.body.classList.contains('idle'))drawHdr(lastSt);else{$('pilotValues').replaceChildren();delete $('pilotValues').dataset.key;$('pilotName').textContent='RaceDesk';$('pilotFlag').textContent='';$('pilotStatus').textContent='Várakozás a játékra'} };
 $('pilotClose').onclick=()=>$('pilot').close();
 document.addEventListener('keydown',e=>{
   if(e.code!=='KeyP'||e.repeat||e.ctrlKey||e.altKey||e.metaKey||e.target.closest('input,textarea,select,[contenteditable]')||$('coachFrame'))return;
@@ -948,7 +1065,7 @@ function drawTrack(g,W,Hh,st,opt={}){
   g.strokeStyle='#222b35'; g.lineWidth=opt.small?8:(opt.pedal?20:14); g.stroke();
   // nyereség / veszteség: széles, áttetsző keret a szegmenseken
   if(opt.gainLoss && opt.segs){ for(const s of opt.segs){ if(s.diff==null) continue; g.strokeStyle=s.diff<-0.02?'rgba(37,211,102,.45)':(s.diff>0.02?'rgba(255,77,77,.45)':'rgba(138,150,163,.25)'); g.lineWidth=20; path(s.a,s.b); g.stroke(); } }
-  if(!opt.pedal){ g.strokeStyle='#3b4652'; g.lineWidth=2.5; g.beginPath(); pen=false; for(const p of raw){ if(!p){ pen=false; continue; } const q=P(p[0],p[1]); pen?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]); pen=true; } if(!partial) g.closePath(); g.stroke(); }
+  if(!opt.pedal){ g.strokeStyle=opt.hud?'#b3d5ec':'#3b4652'; g.lineWidth=opt.hud?4:2.5; g.beginPath(); pen=false; for(const p of raw){ if(!p){ pen=false; continue; } const q=P(p[0],p[1]); pen?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]); pen=true; } if(!partial) g.closePath(); g.stroke(); }
   // pedálvonal (Pi Toolbox elv): piros = fék, zöld = teljes gáz, sárgászöld = részgáz, fehér = gurulás
   const pedCol=p=>p.brk>=5&&p.thr>=10?'#cc88ff':p.brk>8?'#ff4d4d':(p.thr>=90?'#25d366':(p.thr>=25?'#b5e61d':'#e6edf3'));
   const drawPedal=(tr,alpha,w)=>{ g.globalAlpha=alpha; g.lineWidth=w; for(let i=1;i<tr.length;i++){ const a=tr[i-1], b=tr[i]; if(b.d-a.d>80||b.d<a.d) continue; const qa=Q(a.d), qb=Q(b.d); g.strokeStyle=pedCol(b); g.beginPath(); g.moveTo(qa[0],qa[1]); g.lineTo(qb[0],qb[1]); g.stroke(); } g.globalAlpha=1; };
@@ -2240,7 +2357,7 @@ function deskLabelsUpdate(){
 function installDesk(profile){
   NP=10;
   document.body.classList.add('desk');
-  $('pilotOpen').innerHTML='RACEDESK <small>4.0</small>';
+  $('pilotOpen').innerHTML='RACEDESK <small>HUD</small>';
   $('hdr').insertBefore($('pttFab'),$('hdr').lastElementChild);
   const bar=$('tabs');
   bar.replaceChildren();
@@ -2745,6 +2862,7 @@ window.pitwallKey = d => stepDesk(d); // az Android alkalmazás is hívhatja
 
 function render(st){
   lastSt=st;
+  hudWheel(st.engineer?.kormany);
   process(st);
   radioCheck(st);
   drawHdr(st);
@@ -2875,7 +2993,7 @@ function tick(){
   let st, mode;
   if(live && Date.now()-lastLive<3000 && live.cars && live.cars.length){ st=live; mode='ÉLŐ'; $('wait').style.display='none'; }
   else { st=Demo.state(); mode = forceDemo?'DEMÓ':(ws?'NINCS JÁTÉK':'NINCS KAPCSOLAT');
-    if(!forceDemo){ if(floatPanel&&!floatPanel.closed)floatPanel.close(); if($('pilot').open)$('pilot').close(); $('wait').style.display='flex'; $('waitSub').textContent = (live&&live.waiting) || (ws?'A gépen fut a program, de még nincs autó a pályán.':'Kapcsolódás a géphez…');
+    if(!forceDemo){ if(floatPanel&&!floatPanel.closed&&hudState){hudState=null;paintHud()} if($('pilot').open||floatPanel&&!floatPanel.closed)hudWheel(live?.engineer?.kormany); $('wait').style.display='flex'; $('waitSub').textContent = (live&&live.waiting) || (ws?'A gépen fut a program, de még nincs autó a pályán.':'Kapcsolódás a géphez…');
       const jn={lmu:'Le Mans Ultimate',iracing:'iRacing',gt7:'Gran Turismo 7'}[(live&&live.jatek)||'lmu']||'Le Mans Ultimate';
       $('waitCim').textContent=curLang==='en'?`Waiting for ${jn} data…`:`Várakozás ${jn==='iRacing'?'az':'a'} ${jn} adataira…`;
       // a gépen innen is át lehet váltani a játékot (a várakozó képernyő mindent eltakar)

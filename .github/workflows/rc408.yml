@@ -1,0 +1,50 @@
+name: RaceDesk 4.0.8 RC1 Windows
+on:
+  push:
+    branches: ['preview/4.0.8-rc.1']
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: node tests/radio.cjs
+      - run: node tests/documents.cjs
+      - run: python -m unittest discover -s tests -q
+      - run: python -m pip install pyinstaller sounddevice pyirsdk pyyaml
+      - run: python telepito/fuggosegek_gen.py pc telepito/_fuggosegek.py
+      - run: pyinstaller --noconfirm --onedir --icon pc/web/rd.ico --noconsole --name RaceDesk-Engineer --paths telepito --hidden-import _fuggosegek --collect-data _sounddevice_data --distpath pc/dist --workpath build_tel --specpath build_tel telepito/inditas.py
+      - run: python verify_release.py
+      - name: Build installer
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /Qp /DVerzio=4.0.8-rc.1 /DFileVerzio=4.0.8 "/O$PWD" /FRaceDesk-Engineer-4.0.8-rc.1-Setup telepito/RaceDesk-Engineer.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC hiba" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-rc1
+          path: RaceDesk-Engineer-4.0.8-rc.1-Setup.exe
+          if-no-files-found: error
+  prerelease:
+    needs: installer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-rc1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v4.0.8-rc.1 RaceDesk-Engineer-4.0.8-rc.1-Setup.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'RaceDesk Engineer 4.0.8 RC1 · Windows' --notes 'RD Racing ikon és 13 lapos HUD, állás, térkép, rádió, radar és FunkySwitch-vezérlés. A RaceDesk ablakában nyomd meg a P gombot, majd válaszd az Overlay gombot. A Fanatec bal és jobb iránya alapértelmezett, külön lapozógombok is taníthatók. A fizikai kapcsoló és a játék feletti megjelenítés élő próbája még hátravan. A teszttelepítő a meglévő PC-s verziót frissíti, ugyanazt a profilt használja. A stabil frissítési csatorna változatlan.'
