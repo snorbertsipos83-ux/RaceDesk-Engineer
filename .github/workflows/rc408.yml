@@ -22,7 +22,7 @@ jobs:
       - run: python -m unittest discover -s tests -q
       - run: python -m pip install pyinstaller sounddevice pyirsdk pyyaml
       - run: python telepito/fuggosegek_gen.py pc telepito/_fuggosegek.py
-      - run: pyinstaller --noconfirm --onedir --icon pc/web/rd.ico --noconsole --name RaceDesk-Engineer --paths telepito --hidden-import _fuggosegek --collect-data _sounddevice_data --distpath pc/dist --workpath build_tel --specpath build_tel telepito/inditas.py
+      - run: pyinstaller --noconfirm --onedir --icon "$PWD/pc/web/rd.ico" --noconsole --name RaceDesk-Engineer --paths telepito --hidden-import _fuggosegek --collect-data _sounddevice_data --distpath pc/dist --workpath build_tel --specpath build_tel telepito/inditas.py
       - run: python verify_release.py
       - name: Build installer
         run: |
