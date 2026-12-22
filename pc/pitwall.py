@@ -1869,7 +1869,13 @@ class Kezelo(BaseHTTPRequestHandler):
 
     def do_POST(self):
         ut = self.path.split("?", 1)[0]
-        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
+        if not 0 <= n <= 8_000_000:   # hibás vagy túl nagy kérés: ne olvassunk a kapcsolatból
+            self.close_connection = True
+            return self._kuld(400, "application/json", b'{"ok":false}')
         if ut=="/hud" and self.client_address[0] in ("127.0.0.1","::1","::ffff:127.0.0.1"):
             if self.headers.get("Sec-Fetch-Site")!="same-origin" or not 0<n<=512 or self.headers.get_content_type()!="application/json":
                 return self._kuld(400,"application/json",b'{"ok":false}')
@@ -1912,7 +1918,9 @@ class Kezelo(BaseHTTPRequestHandler):
             return self._kuld(200, "application/json", json.dumps({"ok": bool(szoveg_), "szoveg": szoveg_}, ensure_ascii=False).encode())
         try:
             adat = json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n else {}
-        except ValueError:
+        except (ValueError, RecursionError):
+            adat = {}
+        if not isinstance(adat, dict):   # minden végpont objektumot vár; a lista/null eddig megszakította a kapcsolatot
             adat = {}
         if ut=="/radio/prepare" and self._helyi() and MERNOK and HANG:
             if (self.headers.get("Sec-Fetch-Site")!="same-origin" or not isinstance(adat,dict)
