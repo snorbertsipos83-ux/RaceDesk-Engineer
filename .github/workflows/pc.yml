@@ -22,6 +22,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: node tests/radio.cjs
+      - run: node tests/documents.cjs
       - run: python -m unittest discover -s tests -v
 
   build:
@@ -49,7 +50,7 @@ jobs:
         working-directory: pc
         run: |
           pip install pyinstaller sounddevice pyirsdk pyyaml
-          pyinstaller --onefile --name RaceDesk-Engineer --add-data "web;web" --add-data "gyari;gyari" --hidden-import sounddevice --hidden-import irsdk --hidden-import yaml --hidden-import jatekok --collect-data _sounddevice_data --icon NONE pitwall.py
+          pyinstaller --onefile --name RaceDesk-Engineer --add-data "web;web" --add-data "gyari;gyari" --hidden-import sounddevice --hidden-import irsdk --hidden-import yaml --hidden-import jatekok --collect-data _sounddevice_data --icon web/rd.ico pitwall.py
           copy dist\RaceDesk-Engineer.exe ..\RaceDesk-Engineer.exe
       - name: EXE próba (mikrofon-modul benne van?)
         shell: pwsh
@@ -87,7 +88,7 @@ jobs:
         run: |
           pip install pyinstaller sounddevice pyirsdk pyyaml
           python telepito/fuggosegek_gen.py pc telepito/_fuggosegek.py
-          pyinstaller --noconfirm --onedir --noconsole --name RaceDesk-Engineer --paths telepito --hidden-import _fuggosegek `
+          pyinstaller --noconfirm --onedir --noconsole --icon "$PWD/pc/web/rd.ico" --name RaceDesk-Engineer --paths telepito --hidden-import _fuggosegek `
             --collect-data _sounddevice_data --distpath pc/dist --workpath build_tel --specpath build_tel telepito/inditas.py
       - name: A program fájljai (app mappa) és a frissítési jegyzék
         shell: pwsh

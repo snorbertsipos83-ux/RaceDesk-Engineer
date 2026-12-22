@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory() as d:
                 if proc.poll()!=None:break
                 time.sleep(.3)
         else:raise RuntimeError("timeout")
-        assert j["verzio"]=="4.0.8-rc.1" and not any(j[k] for k in ("kulcs_anthropic","kulcs_eleven","udvozles_kesz"))
+        assert j["verzio"]==re.search(r'^VERZIO = "([^"]+)"',Path("pc/pitwall.py").read_text("utf8"),re.M)[1] and not any(j[k] for k in ("kulcs_anthropic","kulcs_eleven","udvozles_kesz"))
         assert get("/allapot.json")
         a=get("/radio/library")
         assert a["lapPack"]["total"]==120 and a["demo"]
