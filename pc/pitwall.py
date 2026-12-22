@@ -203,14 +203,6 @@ def pulzus_allapot():
     return None
 
 
-def autokep_fajl():
-    """A feltöltött felülnézeti autókép útvonala (vagy None)."""
-    for k in ("autokep.png", "autokep.jpg"):
-        f = os.path.join(adatmappa(), k)
-        if os.path.exists(f):
-            return f
-    return None
-
 class MegosztottMemoria:
     FILE_MAP_READ = 0x0004
 
@@ -1227,8 +1219,6 @@ class Feldolgozo:
                      time.monotonic() - getattr(self, "serules_ido", 0) < 75)
             ki["damageRest"] = self.serules_friss(en, autok) if friss else None
             ki["damageStamp"] = getattr(self, "serules_ido", 0) if friss else 0
-            f = autokep_fajl()
-            ki["carImg"] = int(os.path.getmtime(f)) if f else None
             ki["sat"] = {"fit": MUHOLD.eredmeny, "state": MUHOLD.allapot} if MUHOLD is not None else None
             ki["weatherRest"] = self.idojaras_rest
             ki["trackPartial"] = False
@@ -1661,12 +1651,6 @@ class Kezelo(BaseHTTPRequestHandler):
             png = ut.endswith(".png")
             with open(eroforras(os.path.join("web", "rd.png" if png else "rd.ico")), "rb") as f:
                 return self._kuld(200, "image/png" if png else "image/x-icon", f.read())
-        if ut == "/autokep":
-            f = autokep_fajl()
-            if not f:
-                return self._kuld(404, "text/plain", b"nincs")
-            with open(f, "rb") as fh:
-                return self._kuld(200, "image/png" if f.endswith(".png") else "image/jpeg", fh.read())
         if ut == "/radio/library" and self._helyi() and MERNOK:
             if self.headers.get("Sec-Fetch-Site","same-origin") not in ("same-origin","none"):
                 return self._kuld(403,"text/plain",b"local")
@@ -2077,27 +2061,6 @@ class Kezelo(BaseHTTPRequestHandler):
             except Exception as e:
                 ki = {"ok": False, "err": "hiba", "reszlet": str(e)[:200]}
             return self._kuld(200, "application/json", json.dumps(ki, ensure_ascii=False).encode())
-        if ut == "/autokep" and self._helyi():
-            # a sérülés-ábra háttere: felülnézeti autókép (csak erről a gépről tölthető fel)
-            try:
-                fej, b64 = str(adat.get("kep", "")).split(",", 1)
-                nyers = base64.b64decode(b64)
-                if adat.get("torol"):
-                    nyers = b""
-            except Exception:
-                nyers = b"" if adat.get("torol") else None
-            if nyers is None or len(nyers) > 8_000_000:
-                return self._kuld(400, "application/json", b'{"ok":false}')
-            for k in ("autokep.png", "autokep.jpg"):
-                try:
-                    os.remove(os.path.join(adatmappa(), k))
-                except OSError:
-                    pass
-            if nyers:
-                kit = ".png" if nyers[:8] == b"\x89PNG\r\n\x1a\n" else ".jpg"
-                with open(os.path.join(adatmappa(), "autokep" + kit), "wb") as fh:
-                    fh.write(nyers)
-            return self._kuld(200, "application/json", b'{"ok":true}')
         if ut == "/mernok/elemzes" and MERNOK is not None:
             ok = MERNOK.kiertekeles_kerese("kérés")
             return self._kuld(200, "application/json", json.dumps({"ok": ok, "err": MERNOK.kiertekeles.get("err")}).encode())
