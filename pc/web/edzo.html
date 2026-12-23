@@ -59,11 +59,8 @@ html.embed #close{font-size:15px}
 .layoutGrid{display:grid;grid-template-columns:2fr 1fr;gap:26px}
 .layoutGrid svg{width:100%;background:radial-gradient(ellipse,#172b43,#091526);border-radius:6px}
 .layoutGrid>div:last-child{max-height:53vh;overflow:auto;padding-right:12px}
-.docLink{display:inline-block;padding:10px 15px;border-radius:7px;background:#123447;border:1px solid #34717e;color:#7af3e3;text-decoration:none;font-weight:600}
-.docLink:hover,.docLink:focus-visible{background:#195166;color:white;border-color:#59e2ce}
-.docGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:9px}
-#docList{margin-top:15px}#cornerTiming:empty{display:none}
-#docList summary,#manualTurns summary{cursor:pointer;color:#79e7ed;margin-bottom:12px}
+#cornerTiming:empty{display:none}
+#manualTurns summary{cursor:pointer;color:#79e7ed;margin-bottom:12px}
 @media(max-width:850px){.layoutGrid{grid-template-columns:1fr}}
 </style><script>if(new URLSearchParams(location.search).has('embedded'))document.documentElement.classList.add('embed')</script></head>
 <body><header><b>RACEDESK <span class="good">4.0</span></b><span id="mode"></span><span id="track"></span><select id="history" style="max-width:100%;min-width:0" aria-label="Session"><option value="">Élő</option></select><button id="close">× Esc</button></header>
@@ -560,129 +557,13 @@ function drawMap(){
 }
 main.onclick=e=>{const el=e.target.closest('[data-c]');if(!el)return;corner=+el.dataset.c;dist=road.corners.find(x=>x.n===corner).apex;zoom=true;render()};
 let archiveRequest=0;
-// External references only. Never fetch, embed or send telemetry to publishers.
-const venueDocs={
- "Bahrain": [
-  "FIA",
-  2025,
-  "https://www.fia.com/system/files/decision-document/2025_sakhir_event_-_circuit_map_-_bahrain_2025_0.pdf#page=2"
- ],
- "Barcelona": [
-  "FIA",
-  2025,
-  "https://www.fia.com/system/files/decision-document/2025_barcelona_event_-_circuit_map_-_barcelona_2025_0.pdf#page=2"
- ],
- "COTA": [
-  "FIA",
-  2025,
-  "https://www.fia.com/system/files/decision-document/2025_united_states_grand_prix_-_event_notes_-_circuit_map_pit_lane_drawing_emergency_exits_map_quarantine_zone_map_red_zones_map.pdf#page=2"
- ],
- "Daytona": [
-  "IMSA",
-  2025,
-  "https://www.imsa.com/wp-content/uploads/sites/32/2025/01/18/Daytona-Rolex-2025-v3-Track-Map.pdf"
- ],
- "Fuji": [
-  "FIA WEC",
-  2024,
-  "https://press.fiawec.com/assets/fileuploads/66/dd/66dd1c4ac302b.pdf#page=10"
- ],
- "Imola": [
-  "FIA",
-  2025,
-  "https://www.fia.com/system/files/decision-document/2025_imola_event_-_circuit_map_-_imola_2025_0.pdf#page=2"
- ],
- "Indianapolis": [
-  "IMSA",
-  2025,
-  "https://www.imsa.com/wp-content/uploads/sites/32/2025/09/10/Indianapolis-2025-Track-Map.pdf"
- ],
- "Interlagos": [
-  "FIA",
-  2026,
-  "https://www.fia.com/system/files/decision-document/2026_sao_paulo_grand_prix_-_competition_notes_-_circuit_map_pit_lane_drawing_emergency_exits_map_and_red_zone.pdf#page=2"
- ],
- "Laguna Seca": [
-  "IMSA",
-  2025,
-  "https://www.imsa.com/wp-content/uploads/sites/32/2025/04/30/WRLS-2025-v2-Track-Map.pdf"
- ],
- "Le Mans": [
-  "FIA WEC",
-  2026,
-  "https://www.fiawec.com/umbrella_media/05-classificationbycategory-free-practice-2-test-day-6a25a43de403f677764492.pdf#page=1"
- ],
- "Long Beach": [
-  "IMSA",
-  2025,
-  "https://www.imsa.com/wp-content/uploads/sites/32/2025/04/02/Long-Beach-2025-Track-Map.pdf"
- ],
- "Lusail": [
-  "FIA",
-  2025,
-  "https://www.fia.com/system/files/decision-document/2025_qatar_grand_prix_-_event_notes_-_circuit_map._pit_lane_drawing_emergency_exits_map_ers_battery_containment_area_red_zones_map.pdf#page=2"
- ],
- "Monza": [
-  "FIA",
-  2025,
-  "https://www.fia.com/system/files/decision-document/2025_monza_event_-_circuit_map_-_monza_2025.pdf#page=2"
- ],
- "Paul Ricard": [
-  "FIA",
-  2021,
-  "https://www.fia.com/sites/default/files/doc_1_-_2021_french_grand_prix_-_circuit_map.pdf#page=2"
- ],
- "Portimão": [
-  "FIA",
-  2021,
-  "https://www.fia.com/sites/default/files/doc_7_-_2021_portuguese_grand_prix_-_race_directors_event_notes_version_2.pdf#page=7"
- ],
- "Road Atlanta": [
-  "IMSA",
-  2025,
-  "https://www.imsa.com/wp-content/uploads/sites/32/2025/09/10/Atlanta-2025-Track-Map.pdf"
- ],
- "Sebring": [
-  "IMSA",
-  2025,
-  "https://www.imsa.com/wp-content/uploads/sites/32/2025/01/08/Sebring-2025-Track-Map.pdf"
- ],
- "Silverstone": [
-  "FIA",
-  2025,
-  "https://www.fia.com/system/files/decision-document/2025_silverstone_event_-_circuit_map_-_silverstone_2025_0.pdf#page=2"
- ],
- "Spa": [
-  "FIA",
-  2025,
-  "https://www.fia.com/system/files/decision-document/2025_spa_francorchamps_event_-_circuit_map_-_spa_francorchamps_2025.pdf#page=2"
- ],
- "Watkins Glen": [
-  "IMSA",
-  2025,
-  "https://www.imsa.com/wp-content/uploads/sites/32/2025/06/16/25-WATKINS-GLEN-Event-Maps.pdf#page=2"
- ]
-};
-function documentLink(name){
- if(!Object.hasOwn(venueDocs,name))return '';
- const [source,year,url]=venueDocs[name];
- return '<a class="docLink" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">'+esc(name)+' · '+source+' '+year+' · PDF ↗</a>';
-}
-function venuePanel(){
- const name=state.venue?.name, current=documentLink(name);
- return card(t('Hivatalos pályadokumentumok','Official circuit documents'),
- (current?'<div class="row">'+current+'<button id="toMeasured">'+t('Saját ívek és fékpontok','My lines and braking')+'</button></div>':'')+
- para(t('A PDF külön nyílik meg. Az esemény nyomvonala és kanyarszámozása eltérhet a játékétól.','The PDF opens separately. Event layouts and corner numbering can differ from the game.'))+
- '<details id="docList"><summary>'+t('Összes helyszín','All venues')+' · '+Object.keys(venueDocs).length+'</summary><div class="docGrid">'+Object.keys(venueDocs).map(documentLink).join('')+'</div></details>','full');
-}
-// End external references
 function atlasPage(d){
  const a=state.venue||{}, e=road.edges||{}, bends=road.bends||[];
  const cells=e.widths||[], pct=n=>e.bins?num(100*n/e.bins,1,'%'):'—';
  const chart=e.observed?'<svg viewBox="0 0 1000 135" width="100%" role="img" aria-label="'+t('Becsült szélesség','Estimated width')+'">'+
    '<path d="M0 125H1000 M0 75H1000 M0 25H1000" stroke="#354757" fill="none"/>'+
    cells.map(([m,w,n])=>'<rect x="'+(m/road.length*1000)+'" y="'+(125-Math.min(120,w*5))+'" width="'+Math.max(1,1000/e.bins)+'" height="'+Math.min(120,w*5)+'" fill="'+(n>=2?'#54e0c3':'#f8c46c')+'"><title>'+m+' m · '+num(w,2,' m')+'</title></rect>').join('')+'</svg>':'';
- return venuePanel()+(road.aiLine?.length?circuitCard():'')+card(t('Pályaazonosítás','Circuit identity'),'<h1>'+esc(a.name||state.track||'—')+'</h1>'+
+ return (road.aiLine?.length?circuitCard():'')+card(t('Pályaazonosítás','Circuit identity'),'<h1>'+esc(a.name||state.track||'—')+'</h1>'+
  row(t('Változat','Layout'),esc(road.aiLayout||a.layout||t('Nincs igazolva','Unconfirmed')))+row(t('Hossz','Length'),num(road.length||state.length,0,' m'))+
  para(esc((a.variants||[]).join(' · '))))+
  card(t('Mért pályaszélek','Measured edges'),(e.replayLaps?row(t('LMU-export · körök','LMU export · laps'),e.replayLaps):'')+row(t('Legalább egy oldal','At least one side'),pct(e.observed))+
@@ -790,7 +671,6 @@ function radioStart(){
  load();
 }
 function render(){
- const keepList=!!$('docList')?.open;
  const d=state.data||{},p=d.profile||{};
  document.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===tab)));
  $('mode').textContent=modes[state.mode]||modes.monitor;
@@ -820,8 +700,6 @@ function render(){
    };
    main.append(b)
  }
- if(keepList&&$('docList'))$('docList').open=true;
- if($('toMeasured'))$('toMeasured').onclick=()=>document.querySelectorAll('nav button')[1].click();
  if(tab===1)drawMap();
  if($('required')){
    $('required').onfocus=()=>editing=true;
@@ -886,7 +764,6 @@ async function tick(){
   if(token!==generation)return;
   state=fresh;
   if(tab===5||editing)return;
-  if(tab===6&&$('docList')?.open&&!changed)return;
   if(changed||!$('manualTurns')?.open&&(tab!==1||!$('map')))render();else if(tab===1)drawMap();
  }catch(e){$('note').textContent=t('Nincs kapcsolat. Újrapróbálkozás…','No connection. Retrying…')}
  finally{fetching=false}
