@@ -802,6 +802,14 @@ class Feldolgozo:
             mod = ertek > 1100                 # 1100 °C fölötti féktárcsa nincs: ez Kelvin
         return ertek - 273.15 if mod else ertek
 
+    def rajtig(self, si):
+        """Hány másodperc van a felvezető körig (vagy álló rajtnál a rajtig). A játék csak a helyi felületén adja meg."""
+        self.rajt_var = si.mSession >= 10 and si.mGamePhase == 0 and not getattr(self, "demo", False)
+        r = getattr(self, "rajt_ido", None)
+        if not self.rajt_var or not r or r[0] != getattr(self, "serules_menet", None) or time.monotonic() - r[1] > 12:
+            return None
+        return r[2] - time.monotonic()
+
     def fenyszoro_adat(self, t, sc, n, jv):
         """Fényszórók: a saját autóé (telemetria), a többi autóé (állás) és a játék fényereje (REST, 0–1).
         A versenyirányítás sötétedéskor szól, hogy kapcsold fel a lámpákat – ezt a mérnök is jelzi."""
@@ -1175,6 +1183,7 @@ class Feldolgozo:
                        "finishStatus": int(jv.mFinishStatus), "demo": getattr(self,"demo",False),
                        "garageSignals": None if getattr(self,"demo",False) or (self.beall.get("jatek") or "lmu")!="lmu" else
                            (bool(si.mInRealtime),bool(jv.mInGarageStall)), "sectorFlags": [int(si.mSectorFlag[i]) for i in range(3)],
+                       "startIn": self.rajtig(si), "limiter": bool(t is not None and t.mSpeedLimiter == 1),
                        "blue": bool(jv.mFlag == 6), "session": si.mSession, "spot": self.spotter_adat(tel, t, sc, n, jv),
                        "mySector": {1: 1, 2: 2, 0: 3}.get(int(jv.mSector), 0), "gameMsgs": self.jatek_uzenetek(self.ext),
                        # a játék saját döntése a te autódról: 10 = sárga zászló alatt vagy (ugyanúgy autónként, mint a kék)
@@ -1572,6 +1581,12 @@ def rest_tick(fd):
         if active():
             return result
     terkep_tick(fd,get)
+    if getattr(fd,"rajt_var",False):                     # csak a rajt előtti percben kérdezzük
+        info=get("start","watch/sessionInfo",3)
+        if isinstance(info,dict):
+            hatra=info.get("timeRemainingInGamePhase")
+            fd.rajt_ido=((session,time.monotonic(),time.monotonic()+hatra)
+                         if info.get("gamePhase")==0 and lmu_live.number(hatra,0,1800) else None)
     now=time.monotonic()
     if not fd.rest_has_ve:
         value=get("ve","strategy/usage",2)

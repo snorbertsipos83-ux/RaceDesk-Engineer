@@ -1991,6 +1991,11 @@ function ervenyes(h){
   if(c.startsWith('game_yellow')) return e.localYellow;
   if(c==='yellow_car') return e.localYellow || (e.incident && sectors.length>0);
   if(c==='yellow_passed') return !sectors.includes(e.mySector)&&!e.localYellow&&!e.incident&&e.phase===5;
+  if(c.startsWith('lmu_count_')) return e.phase===0 && performance.now()-h.added<4000;
+  if(c==='green_pit') return e.phase===5 && !!e.inPit;
+  if(c==='limiter_off') return !e.inPit && performance.now()-h.added<8000;
+  if(c==='fcy_vege') return e.phase===6;
+  if(['time_left','half_time','tyre_hot','tyre_wear','slippery','wrong_tyres'].includes(c) && e.phase!==5) return false;
   if(c==='red'||c==='green'||c==='fcy') return e.phase===({green:5,fcy:6,red:7})[c];
   return true;
 }

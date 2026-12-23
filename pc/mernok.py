@@ -32,6 +32,7 @@ import tervezo
 from statistics import median
 import erzes as erzes_mod
 import race_signal
+import bemondasok
 from versenyiranyitas import esemeny_bontas, esemeny_kulcs, esemeny_mondat, mernok_mondat, radio_kulcs
 
 API_URL = "https://api.anthropic.com/v1/messages"
@@ -57,6 +58,11 @@ SZOVEG = {
         "aero_damage": "Jelentős aerodinamikai sérülés. Óvatosan a boxig!",
         "susp_damage": "Sérült a futómű. Óvatosan a boxig!",
         "formacio2": "Kövesd az előtted haladó autót, ne cikázz túlzottan, és ne fékezz hirtelen.",
+        "formacio_box": "Zárva a boxutca. Hajts a boxkijárathoz, és ott várd meg a zöld lámpát.",
+        "green_pit": "Zöld zászló a pályán! A boxkijáratnál várd meg a zöld lámpát.",
+        "pos_elso": "Átvetted a vezetést! Első vagy.",
+        "pb_best": "Új legjobb kör: {lap}! Ez a futam leggyorsabb köre.",
+        "lap_deleted": "Ez a kör érvénytelen.",
         "utolso_kor_elso": "Az első helyen álló{kat}, {ki}, megkezdte az utolsó kört.",
         "utolso_kor_osztaly": "A {kat} kategória első helyen álló autója, {ki}, is megkezdte az utolsó kört.",
         "rossz_irany": "Rossz irányba mész! Fordulj meg!",
@@ -138,6 +144,11 @@ SZOVEG = {
         "aero_damage": "Significant aero damage. Take it easy back to the pits.",
         "susp_damage": "Suspension damage. Take it easy back to the pits.",
         "formacio2": "Follow the car in front, no excessive weaving or erratic braking.",
+        "formacio_box": "Pit lane is closed. Drive to the pit exit and wait for the green light.",
+        "green_pit": "Green flag on track! Wait for the green light at the pit exit.",
+        "pos_elso": "You've taken the lead! P1.",
+        "pb_best": "New personal best: {lap}! Fastest lap of the race.",
+        "lap_deleted": "That lap doesn't count.",
         "utolso_kor_elso": "The leading{kat}, {ki}, has started the last lap.",
         "utolso_kor_osztaly": "The {kat} class leader, {ki}, has also started the last lap.",
         "rossz_irany": "Wrong way! Turn around!",
@@ -492,10 +503,13 @@ class Mernok:
                           else 0 if kind in ("rc", "fuel", "pen", "dmg", "flag")
                           else 1 if kind == "traffic" else 4 if kind == "coach" else 3)
         if kod in ("lap","pb") and uz.get("hu"):
-            import radiotar
             parts=radiotar.fragments(uz,"hu")
             if parts:
                 uz["spoken"]={"hu":" ".join(parts)}
+        if kod=="pb_best" and uz.get("hu"):
+            parts=radiotar.fragments(dict(uz,code="pb",hu=uz["hu"].split("!")[0]+"!"),"hu")
+            if parts:
+                uz["spoken"]={"hu":" ".join(parts)+" Ez a futam leggyorsabb köre."}
         if kod=="sp_spin":
             uz["priority"]=-2.5
         if kind=="strat" or kod in ("pit_request","pit_cancel"):
@@ -794,6 +808,7 @@ class Mernok:
             self.utoljara.pop("lights_required",None)
             self.utoljara.pop("fenyszoro",None)
             self._signals=race_signal.Signals()
+            self._bemondo=bemondasok.Bemondo()
             self._palya_szakasz = sid                  # új szakasz: a pálya kanyarjai a korábbi legjobb körödből
             if not self.palya_info or self.palya_info.get("palya") != st["session"].get("track"):
                 self.palya_info = None
@@ -832,7 +847,13 @@ class Mernok:
             race=st["session"].get("name")=="VERSENY"
             before_signal=signals.prev
             for code in signals.step(extra,race):
-                self._announce_signal(code)
+                self._announce_signal(code, self._szakasz_vege(st,me_car) if code=="flag_end" and not race else None)
+            for b in self._bemondo.lep(st,extra,me_car,time.monotonic()):
+                if b.code.startswith("lmu_count_") and not signals.accept(b.code[4:],time.monotonic()):
+                    continue                    # a játék szövegként is kiadta
+                m=Ketnyelvu(b.hu if self.nyelv=="hu" else b.en,b.hu,b.en)
+                m.code=b.code
+                self.mond(m,b.kind)
             if before_signal!=signals.prev and fazis in (0,1,2,3,4,5,6,8):
                 self._nyers_naplo("phase",str(signals.prev))
             if race and (signals.flag or signals.done) and not signals.watch:
@@ -846,7 +867,13 @@ class Mernok:
             if signals.official and not getattr(signals,"announced",False):
                 signals.announced=True
                 pos=signals.official["position"]
-                hu,en=f"LMU végeredmény. {pos}. hely.",f"LMU result. P{pos}."
+                hely=signals.official.get("category") or pos       # többosztályos futamon a saját kategória számít
+                if hely==1:
+                    hu,en="Győzelem! Megnyerted a futamot, gratulálok!","You won the race! Congratulations!"
+                elif hely in (2,3):
+                    hu,en=f"Dobogó! {hely}. hely, gratulálok!",f"Podium! P{hely}, congratulations!"
+                else:
+                    hu,en=f"LMU végeredmény. {pos}. hely.",f"LMU result. P{pos}."
                 self.mond(Ketnyelvu(hu if self.nyelv=="hu" else en,hu,en),"rc","lmu_result",60)
         if getattr(self,"light_log",None):
             self.light_log.update(st["lights"],me_car.get("inPit"),st["me"].get("speed"))
@@ -857,11 +884,12 @@ class Mernok:
                 if fazis == 3 and st["session"].get("name") == "VERSENY":
                     # a játék versenyigazgatója is ezt mondja a felvezető kör elején
                     self.mond(self.T("formacio1"), "flag", "formacio", 60)
-                    self.mond(self.T("formacio2"), "flag", "formacio2", 60)
+                    # aki a garázsban maradt, annak nincs kit követnie: a boxkijáratnál kell megvárnia a mezőnyt
+                    self.mond(self.T("formacio_box" if me_car.get("inPit") else "formacio2"), "flag", "formacio2", 60)
                 elif fazis == 6:
                     self.mond(self.T("fcy"), "flag", "fcy", 5)
                 elif fazis == 5 and e["phase"] in (6, 4, 3):
-                    self.mond(self.T("green"), "flag", "green", 5)
+                    self.mond(self.T("green_pit" if e["phase"] in (3, 4) and me_car.get("inPit") else "green"), "flag", "green", 5)
                 elif fazis == 7:
                     self.mond(self.T("red"), "flag", "red", 5)
                 elif fazis == 8 and (st.get("game")!="lmu" or extra.get("demo")):
@@ -955,7 +983,11 @@ class Mernok:
                     self.fuggo_kor = None
             # --- helyezés ---
             if fazis!=8 and not extra.get("finishStatus") and st["session"]["name"] == "VERSENY" and me_car["pos"] != e["pos"]:
-                self.mond(self.T("pos", pos=me_car["pos"]), "pos", "pos", 8)
+                hely = self.T("pos", pos=me_car["pos"])
+                if me_car["pos"] == 1 and fazis == 5 and not me_car.get("inPit"):
+                    elso = self.T("pos_elso")
+                    elso.pos, elso.code, hely = 1, "pos", elso
+                self.mond(hely, "pos", "pos", 8)
         try:
             self._tervezo(st, me_car, sid, fazis)
         except Exception as exc:
@@ -1490,11 +1522,19 @@ class Mernok:
         msg.code="rejoin_rc" if original else "rejoin_local"
         self.mond(msg,"rc","rejoin",15,rc=original)
 
-    def _announce_signal(self,code):
+    @staticmethod
+    def _szakasz_vege(st,car):
+        """Edzés vagy időmérő vége: a pályán még be kell fejezni a kört."""
+        hu,en=("az időmérőnek","Qualifying") if st["session"].get("name")=="IDŐMÉRŐ" else ("az edzésnek","Practice")
+        if car.get("inPit"):
+            return f"Vége {hu}.",f"{en} is over."
+        return f"Kockás zászló, vége {hu}. Fejezd be a kört, és gyere a boxba.",f"Chequered flag, {en.lower()} is over. Finish the lap and come in."
+
+    def _announce_signal(self,code,szoveg=None):
         state=getattr(self,"_signals",None)
         if state and not state.accept(code,time.monotonic()):
             return
-        hu,en=race_signal.words(code)
+        hu,en=szoveg or race_signal.words(code)
         msg=Ketnyelvu(hu if self.nyelv=="hu" else en,hu,en)
         msg.code="lmu_"+code
         self.mond(msg,"rc",msg.code,0)
@@ -1826,7 +1866,11 @@ class Mernok:
             self.strategy_error = "lap/" + type(exc).__name__
         hu = self.nyelv == "hu"
         if legjobb and abs(utolso - legjobb) < 1e-3:
-            self.mond(self.T("pb", lap=fmt_kor(utolso)), "pb", "pb", 5)
+            tobbi = [c["best"] for c in st["cars"] if not c.get("me") and c.get("cls") == me_car.get("cls") and (c.get("best") or 0) > 0]
+            leggyorsabb = szakasz == "VERSENY" and len(self.korok) > 1 and tobbi and utolso < min(tobbi)
+            self.mond(self.T("pb_best" if leggyorsabb else "pb", lap=fmt_kor(utolso)), "pb", "pb", 5)
+        elif not ervenyes and not self.korok[-1].get("box") and len(self.korok) > 1 and getattr(self, "_radio_phase", 5) == 5:
+            self.mond(self.T("lap_deleted"), "rc", "lap_deleted", 30)
         elif szakasz != "VERSENY" and legjobb and utolso > 0:
             d = utolso - legjobb
             ds = (f"+{d:.1f}" if d >= 0 else f"{d:.1f}")
