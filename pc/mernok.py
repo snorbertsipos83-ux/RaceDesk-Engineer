@@ -2363,6 +2363,8 @@ class Mernok:
             "edzoi_mod": getattr(self, "_mode", "monitor"),
             "auto_rendszerek": me.get("systems") or {},
             "boxmuveletek": {k:v for k,v in ((getattr(getattr(self,"trainer",None),"summary",{}) or {}).get("service") or {}).items() if k in ("options","breakEven","litres","energy","warnings","game")},
+            "box_szerviz_ideje_a_boxmenu_szerint_mp": st.get("pitEstimate") or "nincs friss adat",
+            "gumikeszlet": st.get("tyreStock") or "nincs friss adat",
             "edzoi_meresek": self.trainer.details if getattr(self,"trainer",None) else {},
             "verseny_elorejelzes": self.trainer.summary.get("tactical") if getattr(self,"trainer",None) else {},
             "serules_ertekeles": getattr(self, "_veszely", {}),

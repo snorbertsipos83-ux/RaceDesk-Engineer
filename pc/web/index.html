@@ -153,6 +153,8 @@ td.knev.szerk{cursor:pointer;text-decoration:underline dotted} td.knev input{wid
 .wear{height:10px;background:#1a2129;border-radius:2px;overflow:hidden}
 .wear i{display:block;height:100%}
 #sysGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:4px 12px}
+.gk{display:flex;justify-content:space-between;gap:12px;padding:2px 12px;font-size:14px;color:var(--dim)} .gk b{color:var(--txt);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sSzervBox .l{display:flex;justify-content:space-between;align-items:baseline;text-transform:none;letter-spacing:0;font-size:12px} #sSzerv{color:var(--txt);font-size:17px} #sSzervT{font-size:12px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bars{padding:6px 12px;display:flex;flex-direction:column;gap:12px}
 .hb .top{display:flex;justify-content:space-between;font-size:14px;color:var(--dim);letter-spacing:1px}
 .hb .top b{color:var(--txt);font-size:18px}
@@ -420,6 +422,7 @@ footer{color:#c7d4e5;font-size:3vw;border-top:1px solid #2b4668}#dots{display:fl
             <div class="nb"><div class="l">Gumik a stintben</div><div class="v" id="sStint">–</div></div>
             <div class="win"><div class="l" style="font-size:11px;color:var(--dim);letter-spacing:1px">BOXABLAK (KÖR)</div>
               <div class="bar" id="sWinBar"></div><div class="lbls" id="sWinLbl"></div></div>
+            <div class="nb" id="sSzervBox" title="A játék saját becslése a boxmenü mostani beállítására, a boxutca nélkül"><div class="l"><span id="sSzervL">Szerviz a boxmenü szerint</span><b id="sSzerv">–</b></div><div id="sSzervT"></div></div>
           </div>
         </div>
         <div class="panel" id="rejP"><div class="ptitle">Pályatérkép · ha most kiállsz: boxveszteség <b id="rPl">–</b></div>
@@ -451,6 +454,7 @@ footer{color:#c7d4e5;font-size:3vw;border-top:1px solid #2b4668}#dots{display:fl
       <div class="panel"><div class="ptitle">Rendszerek</div>
         <div id="sysGrid"></div>
         <div class="bars" id="sysBars"></div>
+        <div id="gumiKeszlet"></div>
       </div>
     </div>
     <div id="p3r">
@@ -806,7 +810,7 @@ function paintHud(){
  case 6:
    row(['','KÖZÉP','NYOMÁS','ÁLLAPOT','FÉK'],'tyre legend');
    (m.tyres||[]).forEach((t,i)=>row([['BE','JE','BH','JH'][i],num(t.temps?.[1],0,'°'),num(t.press,0,' kPa'),pct(t.wear),num(t.brake,0,'°')],'tyre'));break;
- case 7:grid([['Üzemanyag',num(m.fuel,1,' L')],['Fogyasztás',num(m.fuelPerLap,2,' L/kör')],['Energia',m.ve>=0?pct(m.ve):'—'],['Hatótáv',$('pilotValues').children[4]?.querySelector('b').textContent],['Boxablak',$('pilotValues').children[5]?.querySelector('b').textContent],['Kiállás',!eng.strategyError&&plan?.now===me.laps+1&&!me.inPit?plan.stops:'—']]);break;
+ case 7:grid([['Üzemanyag',num(m.fuel,1,' L')],['Fogyasztás',num(m.fuelPerLap,2,' L/kör')],['Energia',m.ve>=0?pct(m.ve):'—'],['Hatótáv',$('pilotValues').children[4]?.querySelector('b').textContent],['Boxablak',$('pilotValues').children[5]?.querySelector('b').textContent],['Kiállás',!eng.strategyError&&plan?.now===me.laps+1&&!me.inPit?plan.stops:'—']]);{const b=boxSzerviz(st),g=st.tyreStock,t=[];if(b&&st.pitEstimate.total>0)t.push('Szerviz '+b.ossz);if(g)t.push('új abroncs '+g.new+(g.max?'/'+g.max:''));if(t.length){note(t.join('   ·   '));body.lastElementChild.style.gridColumn='1/-1'}}break;
  case 8:grid([['Sebesség',num(m.speed,0,' km/h')],['Fokozat',m.gear<0?'R':m.gear===0?'N':m.gear],['Fordulat',num(m.rpm)],['Víz',num(m.water,1,'°C')],['Olaj',num(m.oil,1,'°C')],['Kör',m.lap]]);break;
  case 9:{
    const a=m.damage;if(!a){note('Nincs sérülésadat.');break}
@@ -989,6 +993,7 @@ function drawStrategy(st,S){
   $('sStops').innerHTML = S.stops!=null ? S.stops+'<small>'+ (curLang==='en'?' stops':' kiállás')+'</small>' : '–';
   const stint=Math.max(0,me.laps-(H.stintStart[me.id]??me.stintStart??0)); const wear=m.tyres.reduce((a,t)=>a+t.wear,0)/4;
   $('sStint').innerHTML = stint+'<small>kör · '+Math.round(wear*100)+'%</small>';
+  { const b=boxSzerviz(st); $('sSzervBox').style.display=b?'':'none'; if(b) { $('sSzerv').textContent=b.ossz; $('sSzervT').textContent=b.tetelek.map(([n,v])=>n+' '+v.replace(/ (mp|s)$/,'')).join(' · '); } $('sSzervL').textContent=curLang==='en'?'Service per pit menu':'Szerviz a boxmenü szerint'; }
   const bar=$('sWinBar'), lbl=$('sWinLbl');
   if(S.urgent || S.stops==null){
     bar.replaceChildren();
@@ -1114,8 +1119,8 @@ function drawTrack(g,W,Hh,st,opt={}){
           const b=[lx-tw/2,ly-9,lx+tw/2,ly+8]; if(foglalt.some(f=>b[0]<f[2]&&b[2]>f[0]&&b[1]<f[3]&&b[3]>f[1])) continue;
           foglalt.push(b); g.fillStyle='rgba(13,17,22,.85)'; g.fillRect(b[0],b[1],tw,17); g.fillStyle=szin; g.fillText(sz,lx,ly+4); return; } } };
     for(const s of opt.corners){ if(/ (fékezés|kijárat)$/.test(s.n)) continue; const d=s.labelOnly? s.a : (s.apex!=null? s.apex : (s.a+s.b)/2);
-      const uj=!elozo.has(s.n); elozo.add(s.n); kiir(Q(d),[uj?s.n:null,s.t],'#cfd8e2',opt.small?13:20); }
-    if(!opt.small) for(const [a,b,n] of (st.placeNames&&st.placeNames.straights)||[]){ if(elozo.has(n)) continue; elozo.add(n); kiir(Q(a+(((b-a)%len)+len)%len/2),[curLang==='en'?({'célegyenes':'main straight','hátsó egyenes':'back straight','főegyenes':'front straight'}[n]||n.replace('-egyenes',' Straight')):n],'#7fb4e6',16); } }
+      const uj=!elozo.has(s.n); elozo.add(s.n); kiir(Q(d),[uj&&!opt.labels?s.n:null,s.t],'#cfd8e2',opt.small?13:20); }
+    if(!opt.small&&!opt.labels) for(const [a,b,n] of (st.placeNames&&st.placeNames.straights)||[]){ if(elozo.has(n)) continue; elozo.add(n); kiir(Q(a+(((b-a)%len)+len)%len/2),[curLang==='en'?({'célegyenes':'main straight','hátsó egyenes':'back straight','főegyenes':'front straight'}[n]||n.replace('-egyenes',' Straight')):n],'#7fb4e6',16); } }
   if(!hasD || pts[0][2]<40){ const a=P(pts[0][0],pts[0][1]), b=P(pts[3][0],pts[3][1]), an=Math.atan2(b[1]-a[1],b[0]-a[0])+Math.PI/2;
     g.strokeStyle='#fff'; g.lineWidth=3; g.beginPath(); g.moveTo(a[0]-Math.cos(an)*10,a[1]-Math.sin(an)*10); g.lineTo(a[0]+Math.cos(an)*10,a[1]+Math.sin(an)*10); g.stroke(); }
   if(opt.ghost!=null){ const q=Q(opt.ghost); g.setLineDash([3,3]); g.strokeStyle='#18d6c8'; g.lineWidth=2; g.beginPath(); g.arc(q[0],q[1],10,0,7); g.stroke(); g.setLineDash([]);
@@ -1342,9 +1347,26 @@ function drawSegTable(segs,st){
 }
 
 // ---------- 3. oldal ----------
+// ---------- boxidő és gumikészlet a játéktól ----------
+const escHtml=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const boxTetel=()=>curLang==='en'?{fuel:'fuel',ve:'energy',tires:'tyres',brakes:'brakes',brakeDucts:'brake ducts',damage:'repair',driverSwap:'driver swap',penalties:'penalty'}
+  :{fuel:'tankolás',ve:'energia',tires:'gumi',brakes:'fék',brakeDucts:'fékhűtés',damage:'javítás',driverSwap:'pilótacsere',penalties:'büntetés'};
+const mpSzov=v=>(Math.round(v*10)/10).toString().replace('.',curLang==='en'?'.':',');
+function boxSzerviz(st){ const e=st.pitEstimate, en=curLang==='en'; if(!e) return null; const n=boxTetel(), s=en?' s':' mp';
+  const t=Object.entries(e.items).map(([k,v])=>[n[k],mpSzov(v)+s]);
+  return {ossz:e.total>0?mpSzov(e.total)+s:(en?'no work set':'nincs munka beállítva'), tetelek:t}; }
+// egy sorban: hány új abroncs van még (hány teljes szett), mi van fent, és a használtak (keverék, kerekenként a legjobb állapot)
+function gumiSorok(st){ const g=st.tyreStock, en=curLang==='en'; if(!g) return null; const ki=[];
+  ki.push([en?'New tyres left':'Új abroncs maradt', `${g.new}${g.max?' / '+g.max:''} ${en?'pcs':'db'} · ${Math.floor(g.new/4)} ${en?'sets':'szett'}`]);
+  if(g.fitted||g.compounds.length) ki.push([en?'Fitted · available new':'Most fent · újként kérhető', (g.fitted||'–')+' · '+(g.compounds.join(', ')||'–')]);
+  const W=en?['FL','FR','RL','RR']:['BE','JE','BH','JH'];
+  if(g.used.some(l=>l.length)) ki.push([en?'Used tyres':'Használt abroncsok', g.used.map((l,i)=>l.length?W[i]+' '+l.slice(0,3).map(([k,a])=>(k?k[0]:'')+a+'%').join(' '):null).filter(Boolean).join(' · ')]);
+  return ki; }
 function drawCar(st){
   const m=st.me; if(!m) return;
   $('carTitle').textContent='Gumik és fékek · '+nt(m)+vehicleTitle(m);
+  const gs=gumiSorok(st);
+  $('gumiKeszlet').innerHTML=gs?gs.map(([l,v])=>`<div class="gk"><span>${l}</span><b>${escHtml(v)}</b></div>`).join(''):'';
   const names=['BAL ELSŐ','JOBB ELSŐ','BAL HÁTSÓ','JOBB HÁTSÓ'];
   $('tyresBig').innerHTML=m.tyres.map((t,i)=>{ const lab=i%2===0?['KÜLSŐ','KÖZÉP','BELSŐ']:['BELSŐ','KÖZÉP','KÜLSŐ']; const temps=t.temps;
     const w=t.wear; return `<div class="tb"><div class="hd"><span>${names[i]}</span><b>${t.compound||''}</b></div>
@@ -3001,7 +3023,7 @@ function connect(){
   ws.onmessage=e=>{ try{ const d=JSON.parse(e.data);
       // frissítés után a gépen futó új változat más verziót küld: az oldal is töltődjön újra (új felület)
       if(d.ver){ if(!window.ELSO_VER) window.ELSO_VER=d.ver; else if(d.ver!==window.ELSO_VER){ window.ELSO_VER=d.ver; location.reload(); return; } }
-      if(d.cars){ for(const k of ['track','trackPartial','trackGuide','pitLane','placeNames','lapTrace','bestTrace','weatherHist','garageRest','garageAge','weatherRest','damageRest','sat']){ if(d[k]===undefined && live && live[k]!==undefined) d[k]=live[k]; } }
+      if(d.cars){ for(const k of ['track','trackPartial','trackGuide','pitLane','placeNames','pitEstimate','tyreStock','lapTrace','bestTrace','weatherHist','garageRest','garageAge','weatherRest','damageRest','sat']){ if(d[k]===undefined && live && live[k]!==undefined) d[k]=live[k]; } }
       live=d; lastLive=Date.now();
       
       // a rádiót rögtön az üzenet megérkezésekor dolgozzuk fel: a háttérben lévő ablakban a böngésző az időzítőket lelassítja,

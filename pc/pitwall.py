@@ -46,6 +46,7 @@ from kormany_radio import KormanyRadio
 import edzo
 import atlasz
 import lmu_live
+import boxadat
 import jatekterkep
 import palyanevek
 import race_signal
@@ -659,6 +660,7 @@ class Feldolgozo:
         self.palya_most = None       # (pályanév, hossz) – ehhez kéri le a REST-szál a játék saját pályarajzát
         self.jatek_terkep = None     # (palya_most, jatekterkep.Terkep)
         self.terkep_pontok = ([], False)   # az autók helye és távolsága a rajz igazításához
+        self.box_becsles = self.gumi_keszlet = None   # (menet, idő, adat) – a játék boxidő-becslése és gumikészlete
         self.serules_keres = threading.Event()
         self.serules_menet = None
         self.serules_jel = None
@@ -1243,6 +1245,8 @@ class Feldolgozo:
             ki["damageStamp"] = getattr(self, "serules_ido", 0) if friss else 0
             ki["sat"] = {"fit": MUHOLD.eredmeny, "state": MUHOLD.allapot} if MUHOLD is not None else None
             ki["weatherRest"] = self.idojaras_rest
+            for nev, v, meddig in (("pitEstimate", self.box_becsles, 15), ("tyreStock", self.gumi_keszlet, 100)):
+                ki[nev] = v[2] if v and v[0] == self.serules_menet and time.monotonic() - v[1] < meddig else None
             ki["trackPartial"] = False
             ki["trackGuide"] = None
             jt = self.jatek_terkep
@@ -1611,6 +1615,12 @@ def rest_tick(fd):
                                 f.write(json.dumps(dict(ido=time.strftime("%Y-%m-%d %H:%M:%S"),w=w,mem=mem))+"\n")
                 except OSError:
                     pass
+    for nev,key,path,period,alakit in (("box_becsles","estimate","strategy/pitstop-estimate",3,boxadat.becsles),
+                                       ("gumi_keszlet","tyres","garage/UIScreen/TireManagement",5 if box else 30,boxadat.gumik)):
+        value=get(key,path,period)
+        if value is not None:
+            adat=alakit(value)
+            setattr(fd,nev,(session,time.monotonic(),adat) if adat else None)
     if not active():
         return
     garage=dict(fd.garazs_rest or {})
