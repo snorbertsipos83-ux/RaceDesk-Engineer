@@ -765,11 +765,14 @@ class Feldolgozo:
             allapot["regi"] = None                                        # a játék frissítette: ismét megbízható
         if allapot["regi"] is not None and lenyomat == allapot["regi"] and not bent:
             w = dict(w)
+            # „Javítva” csak akkor, ha volt is mit javítani (sértetlen autóval kihajtva ne írja ki)
+            volt = any(type(x) in (int, float) and x > 0.005 for x in [*(w.get("suspension") if isinstance(w.get("suspension"), list) else []),
+                                                                       w["body"].get("aero") if isinstance(w.get("body"), dict) else 0])
             w["suspension"] = [0.0, 0.0, 0.0, 0.0] if isinstance(w.get("suspension"), list) else w.get("suspension")
             if isinstance(w.get("body"), dict):
                 w["body"] = dict(w["body"], aero=0.0)
             w.pop("tires", None)
-            w["javitva"] = True
+            w["javitva"] = volt
         return w
 
     def beall_serules(self):
