@@ -196,6 +196,15 @@ PUFFEREK_OPC = {"kiegeszito": ("$rFactor2SMMP_Extended$", rF2Extended)}
 PULZUS = {"bpm": None, "t": 0.0, "forras": ""}
 
 
+def serules_pillanat(dmg):
+    """A megosztott memória sérülésjelzései a sérülésnaplóhoz (None, ha még nincs adat)."""
+    if not dmg:
+        return None
+    return {"zonak": list(dmg.get("dent") or []), "alkatresz_levalt": bool(dmg.get("detached")),
+            "kerek_levalt": [bool(k.get("detached")) for k in dmg.get("wheels") or []],
+            "kerek_defekt": [bool(k.get("flat")) for k in dmg.get("wheels") or []]}
+
+
 def pulzus_allapot():
     """Az Apple Watch pulzusa (az iPhone-os app küldi); 90 mp-nél régebbi mérést nem mutatunk."""
     if PULZUS["bpm"] and time.time() - PULZUS["t"] < 90:
@@ -1188,6 +1197,7 @@ class Feldolgozo:
         if en and hasattr(self, "serules_keres"):
             menet = (kulcs, int(si.mSession))
             dmg = en.get("damage") or {}
+            self.serules_mem = dmg
             jel = (tuple(dmg.get("dent", [])), dmg.get("detached"), bool(jv.mInPits),
                    tuple((w["flat"], w["detached"]) for w in dmg.get("wheels", [])),
                    getattr(t, "mLastImpactET", 0) if dmg.get("impactMag", 0) >= 100 else 0)
@@ -1539,13 +1549,15 @@ def rest_tick(fd):
                         with open(os.path.join(adatmappa(),"serules_minta.json"),"w",encoding="utf-8") as f:
                             json.dump(raw,f,ensure_ascii=False,indent=1)
                         fd.serules_minta_mentve=True
-                    lny=json.dumps(w,sort_keys=True)
+                    # a 18-as alkatrészlista megfejtéséhez ugyanebben a pillanatban a játék 8 zónája és kerékleválás-jelzése is
+                    mem=serules_pillanat(getattr(fd,"serules_mem",None))
+                    lny=json.dumps([w,mem],sort_keys=True)
                     if lny!=getattr(fd,"serules_utolso",None):
                         fd.serules_utolso=lny
                         path=os.path.join(adatmappa(),"serules_naplo.jsonl")
                         if not os.path.exists(path) or os.path.getsize(path)<2000000:
                             with open(path,"a",encoding="utf8") as f:
-                                f.write(json.dumps(dict(ido=time.strftime("%H:%M:%S"),w=w))+"\n")
+                                f.write(json.dumps(dict(ido=time.strftime("%Y-%m-%d %H:%M:%S"),w=w,mem=mem))+"\n")
                 except OSError:
                     pass
     if not active():
