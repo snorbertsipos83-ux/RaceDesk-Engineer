@@ -2377,6 +2377,9 @@ class Mernok:
                     "kanyarok": [{"kanyar": k["kanyar"], "nev": k["nev"], "fekpont_az_apex_elott_m": k["fek_tav_m"], "apex_m": k["apex_m"],
                                   "apex_seb": k["min_seb"], "fokozat": k["fokozat"], "teljes_gaz_az_apex_utan_m": k["gaz_tav_m"]}
                                  for k in self.palya_info["kanyarok"]]}
+            h = self.knev.helyek(st["session"].get("track"), st.get("trackLen") or 0)
+            if h:
+                o["palya_egyenesei"] = [{"nev": n, "tol_m": a, "ig_m": b} for a, b, n in h["straights"]]
             ce = getattr(self, "coach_eredmeny", None)
             if ce:
                 o["coach_utolso_kor"] = {"kor": ce["kor"], "ido": ce["ido"], "ref_ido": ce["ref_ido"], "ref": ce["ref"],

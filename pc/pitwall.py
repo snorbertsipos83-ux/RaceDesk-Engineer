@@ -47,6 +47,7 @@ import edzo
 import atlasz
 import lmu_live
 import jatekterkep
+import palyanevek
 import race_signal
 from rf2_structs import rF2Extended, rF2MappedBufferVersionBlock, rF2Scoring, rF2Telemetry
 from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
@@ -1257,6 +1258,8 @@ class Feldolgozo:
                                                      len(self.racs) / max(1, nracs))
                 except Exception:
                     ki["trackGuide"] = None
+            self.rajz_most = (szoveg(si.mTrackName), sajat)
+            ki["placeNames"] = palyanevek.helyek(szoveg(si.mTrackName), sajat, hossz) if sajat else None
             if sajat:
                 ki["track"] = sajat
                 if MUHOLD is not None:
@@ -2783,6 +2786,7 @@ def main():
     MERNOK._live_key=ai_key
     MERNOK.ment_cb = lambda: beallitas_ment(beall)     # a kitanult beállítások (pl. szektorjelző-sorrend) mentése
     MERNOK.archiv.nyom_forras = lambda: fd.kor_archiv[-1] if fd.kor_archiv else None
+    MERNOK.knev.rajz_forras = lambda: getattr(fd, "rajz_most", (None, None))
     MERNOK.gyorsabb_forras = lambda: fd.leggyorsabb_profil(getattr(fd, "osztalyok", {}), getattr(fd, "sajat_osztaly", None))
     global HANG
     HANG = Hang(beall, adatmappa())

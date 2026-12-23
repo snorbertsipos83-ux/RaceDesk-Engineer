@@ -617,6 +617,8 @@ const PALYA_KANYAR=[
   [/interlagos|carlos pace/i,4309,15],[/lusail|losail|qatar/i,5419,16],[/ricard|castellet/i,5842,15],
   [/silverstone/i,5891,18],[/catalunya|barcelona/i,4657,14],[/indianapolis/i,3925,14],[/daytona/i,5730,12],
   [/watkins/i,5430,11],[/watkins/i,3400,7]];
+// a beépített kanyarnév a pálya adott pontján (a legközelebbi megjelölt kanyaré; ha annak nincs neve: null)
+function helyNev(st,d){ const L=st.trackLen||1; let j=null,jt=110; for(const [x,n] of (st.placeNames&&st.placeNames.corners)||[]){ let t=Math.abs(x-d)%L; t=Math.min(t,L-t); if(t<=jt){ jt=t; j=n; } } return j; }
 function hivatalosKanyar(st){
   const nev=(st.session&&st.session.track)||'', L=st.trackLen||0; if(!nev||!L) return null;
   if(/\b(mulsanne|curva|school|outer|paddock|national|short|alt|layout ?\d)/i.test(nev) && !/watkins/i.test(nev)) return null;
@@ -656,7 +658,9 @@ function geoCorners(st){
 function segments(st){
   const cur=st.lapTrace||[], len=st.trackLen; let best=st.bestTrace||[];
   if(best.length<20 && cur.length>50 && cur[cur.length-1].d>0.9*len) best=cur;
-  if(best.length<20){ const geo=geoCorners(st); return geo? geo.map((d,i)=>({n:'T'+(i+1),a:d,b:d,bestT:0,curT:null,diff:null,bMin:0,cMin:null,labelOnly:true})) : []; }
+  if(best.length<20){ const geo=geoCorners(st), hely=((st.placeNames&&st.placeNames.corners)||[]).filter(k=>k[1]);
+    if(hely.length>3) return hely.map(([d,n])=>({n,t:null,a:d,b:d,bestT:0,curT:null,diff:null,bMin:0,cMin:null,labelOnly:true}));
+    return geo? geo.map((d,i)=>({n:helyNev(st,d)||'T'+(i+1),t:'T'+(i+1),a:d,b:d,bestT:0,curT:null,diff:null,bMin:0,cMin:null,labelOnly:true})) : []; }
   // kanyarok = sebesség lokális minimumai a referenciakörön. Körkörösen keressük (a leggyorsabb ponttól indulva),
   // hogy a célvonalon átnyúló kanyar se essen ketté. Feltétel: legalább 20 km/h esés és 12 km/h visszagyorsulás.
   const n=best.length;
@@ -674,7 +678,7 @@ function segments(st){
   const w=((md[md.length-1]+md[0]+len)/2)%len; // a kör végén / elején lévő határ
   if(w>1 && w<len-1) cuts.push(w);
   const bounds=[0,...cuts.sort((x,y)=>x-y),len];
-  const nameOf=d=>{ const i=md.findIndex(m=>Math.abs(m-d)<1e-6); return sp&&sp.kanyarok[i]&&sp.kanyarok[i].nev ? sp.kanyarok[i].nev : 'T'+(i+1); };
+  const nameOf=d=>{ const i=md.findIndex(m=>Math.abs(m-d)<1e-6); return sp&&sp.kanyarok[i]&&sp.kanyarok[i].nev ? sp.kanyarok[i].nev : helyNev(st,d)||'T'+(i+1); };
   const dAt=(arr,d)=>{ if(!arr.length||d>arr[arr.length-1].d) return null; let lo=0,hi=arr.length-1; while(hi-lo>1){const m=(lo+hi)>>1; if(arr[m].d<=d) lo=m; else hi=m;} return arr[lo].dlt; };
   const segs=[];
   for(let k=0;k<bounds.length-1;k++){
@@ -685,7 +689,7 @@ function segments(st){
     const bMin=Math.min(...best.filter(p=>p.d>=a&&p.d<b).map(p=>p.spd));
     const cs=cur.filter(p=>p.d>=a&&p.d<b); const cMin=cs.length?Math.min(...cs.map(p=>p.spd)):null;
     const inside=md.filter(m=>m>=a&&m<b); const nm = inside.length? nameOf(inside[0]) : (a>=w-1e-6 ? nameOf(md[0])+' fékezés' : nameOf(md[md.length-1])+' kijárat');   // a célvonal előtti/utáni darab
-    segs.push({n:nm, a, b, apex: inside.length? inside[0] : null, bestT:bT, curT: diff!=null? bT+diff : null, diff, done, bMin, cMin: done?cMin:null});
+    segs.push({n:nm, t: inside.length?'T'+(md.indexOf(inside[0])+1):null, a, b, apex: inside.length? inside[0] : null, bestT:bT, curT: diff!=null? bT+diff : null, diff, done, bMin, cMin: done?cMin:null});
   }
   return segs;
 }
@@ -1102,10 +1106,16 @@ function drawTrack(g,W,Hh,st,opt={}){
     most.forEach(z=>cimke(z,false)); ref.filter(z=>z.a>meddig && !most.some(m=>Math.abs(m.a-z.a)<60)).forEach(z=>cimke(z,true)); }
   // kanyarszámok
   if(opt.corners){ g.font='bold '+(opt.small?11:13)+'px '+FONT; g.textAlign='center';
-    const cx=W/2, cy=Hh/2;
-    for(const s of opt.corners){ if(s.n.includes(' ')) continue; const d=s.labelOnly? s.a : (s.apex!=null? s.apex : (s.a+s.b)/2);
-      const q=Q(d); let vx=q[0]-cx, vy=q[1]-cy; const vl=Math.hypot(vx,vy)||1; const off=opt.small?13:20; const lx=q[0]+vx/vl*off, ly=q[1]+vy/vl*off;
-      const tw=g.measureText(s.n).width+8; g.fillStyle='rgba(13,17,22,.85)'; g.fillRect(lx-tw/2,ly-9,tw,17); g.fillStyle='#cfd8e2'; g.fillText(s.n,lx,ly+4); } }
+    const cx=W/2, cy=Hh/2, foglalt=[], elozo=new Set();
+    // felirat a pont mellé, ahol még van hely (kifelé, befelé); ha a név nem fér el, a kanyarszám, ha az sem, semmi
+    const kiir=(q,szovegek,szin,off)=>{ const vx=q[0]-cx, vy=q[1]-cy, vl=Math.hypot(vx,vy)||1;
+      for(const sz of szovegek){ if(!sz) continue; const tw=g.measureText(sz).width+8;
+        for(const o of [1,-1]){ let lx=q[0]+o*vx/vl*(off+Math.abs(vx/vl)*(tw/2-10)), ly=q[1]+o*vy/vl*off; lx=Math.max(tw/2+2,Math.min(W-tw/2-2,lx)); ly=Math.max(11,Math.min(Hh-10,ly));
+          const b=[lx-tw/2,ly-9,lx+tw/2,ly+8]; if(foglalt.some(f=>b[0]<f[2]&&b[2]>f[0]&&b[1]<f[3]&&b[3]>f[1])) continue;
+          foglalt.push(b); g.fillStyle='rgba(13,17,22,.85)'; g.fillRect(b[0],b[1],tw,17); g.fillStyle=szin; g.fillText(sz,lx,ly+4); return; } } };
+    for(const s of opt.corners){ if(/ (fékezés|kijárat)$/.test(s.n)) continue; const d=s.labelOnly? s.a : (s.apex!=null? s.apex : (s.a+s.b)/2);
+      const uj=!elozo.has(s.n); elozo.add(s.n); kiir(Q(d),[uj?s.n:null,s.t],'#cfd8e2',opt.small?13:20); }
+    if(!opt.small) for(const [a,b,n] of (st.placeNames&&st.placeNames.straights)||[]){ if(elozo.has(n)) continue; elozo.add(n); kiir(Q(a+(((b-a)%len)+len)%len/2),[curLang==='en'?({'célegyenes':'main straight','hátsó egyenes':'back straight','főegyenes':'front straight'}[n]||n.replace('-egyenes',' Straight')):n],'#7fb4e6',16); } }
   if(!hasD || pts[0][2]<40){ const a=P(pts[0][0],pts[0][1]), b=P(pts[3][0],pts[3][1]), an=Math.atan2(b[1]-a[1],b[0]-a[0])+Math.PI/2;
     g.strokeStyle='#fff'; g.lineWidth=3; g.beginPath(); g.moveTo(a[0]-Math.cos(an)*10,a[1]-Math.sin(an)*10); g.lineTo(a[0]+Math.cos(an)*10,a[1]+Math.sin(an)*10); g.stroke(); }
   if(opt.ghost!=null){ const q=Q(opt.ghost); g.setLineDash([3,3]); g.strokeStyle='#18d6c8'; g.lineWidth=2; g.beginPath(); g.arc(q[0],q[1],10,0,7); g.stroke(); g.setLineDash([]);
@@ -2991,7 +3001,7 @@ function connect(){
   ws.onmessage=e=>{ try{ const d=JSON.parse(e.data);
       // frissítés után a gépen futó új változat más verziót küld: az oldal is töltődjön újra (új felület)
       if(d.ver){ if(!window.ELSO_VER) window.ELSO_VER=d.ver; else if(d.ver!==window.ELSO_VER){ window.ELSO_VER=d.ver; location.reload(); return; } }
-      if(d.cars){ for(const k of ['track','trackPartial','trackGuide','pitLane','lapTrace','bestTrace','weatherHist','garageRest','garageAge','weatherRest','damageRest','sat']){ if(d[k]===undefined && live && live[k]!==undefined) d[k]=live[k]; } }
+      if(d.cars){ for(const k of ['track','trackPartial','trackGuide','pitLane','placeNames','lapTrace','bestTrace','weatherHist','garageRest','garageAge','weatherRest','damageRest','sat']){ if(d[k]===undefined && live && live[k]!==undefined) d[k]=live[k]; } }
       live=d; lastLive=Date.now();
       
       // a rádiót rögtön az üzenet megérkezésekor dolgozzuk fel: a háttérben lévő ablakban a böngésző az időzítőket lelassítja,

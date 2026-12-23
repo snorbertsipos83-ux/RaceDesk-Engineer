@@ -14,6 +14,8 @@ import re
 import threading
 from itertools import combinations
 
+import palyanevek
+
 # irany: "J" jobb / "B" bal (csak ahol egyértelmű, egy ívű kanyarnál); lassu: a pálya leglassabb kanyarai közé tartozik
 PALYAK = {
     # LMU Daytona road course, validated against archived BMW GT3 distance minima.
@@ -134,6 +136,14 @@ class KanyarNevek:
                 self.adat = json.load(f)
         except (OSError, ValueError):
             self.adat = {}
+        self.rajz_forras = None      # () → (pályanév, [[x, z, d], …]): a futó pálya rajza a beépített nevekhez
+
+    def helyek(self, palya, hossz):
+        try:
+            nev, rajz = self.rajz_forras() if self.rajz_forras else (None, None)
+            return palyanevek.helyek(palya, rajz, hossz) if nev and nev == palya else None
+        except Exception:
+            return None
 
     def _ment(self):
         try:
@@ -159,11 +169,16 @@ class KanyarNevek:
         with self.lock:
             L = list(self.adat.get(palya, []))
         ki = {}
+        h = self.helyek(palya, hossz)
+        if h:                        # a pályarajzhoz kötött nevek pontosabbak a korábban megjegyzett beépítetteknél
+            L = [x for x in L if x.get("forras") == "kezi"]
         for i, a in enumerate(apexek):
             x = min(L, key=lambda e: _kortav(e["d"], a, hossz), default=None)
             if x and _kortav(x["d"], a, hossz) <= 80:
                 ki[i + 1] = x["nev"]
-        if len(ki) < len(apexek):
+            elif h and palyanevek.kanyar_nev(h, a, hossz):
+                ki[i + 1] = palyanevek.kanyar_nev(h, a, hossz)
+        if not h and len(ki) < len(apexek):
             b = beepitett_nevek(palya, mert)
             if b:
                 for i, n in b.items():

@@ -11,5 +11,9 @@ https://github.com/Lovely-Sim-Racing/lovely-track-data
 https://creativecommons.org/licenses/by-nc-sa/4.0/
 A korábbi kivonat a pálya nevét, hosszát és a kanyarok adatait tartalmazta.
 
+palyanevek.json
+  A RaceDesk saját összeállítása: közismert kanyar- és egyenesnevek, a játék saját
+  pályarajzán (Le Mans Ultimate, helyi adatkapcsolat) elhelyezve.
+
 kanyarnevek.json, tudasbazis.md (a forrásokat a tudásbázis maga jelöli meg)
   A RaceDesk saját adatai.
