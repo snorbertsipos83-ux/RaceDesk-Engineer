@@ -146,12 +146,15 @@ class Requests(unittest.TestCase):
             for i in range(240):
                 fd.rest_beat=clock.return_value=100+i/4
                 pitwall.rest_tick(fd)
-            self.assertEqual(len(paths),12)
+            # 12 alaplekérdezés, plusz percenként 6 boxidő-becslés és 1 gumikészlet: ennél sűrűbben nem terheljük a játékot
+            self.assertEqual(sum("pitstop-estimate" in p for p in paths),6)
+            self.assertEqual(sum("TireManagement" in p for p in paths),1)
+            self.assertEqual(len(paths),19)
             self.assertFalse(any("usage" in p for p in paths))
-            self.assertEqual(fd.poll.stats()["rpm"],12)
+            self.assertEqual(fd.poll.stats()["rpm"],19)
             clock.return_value=200
             pitwall.rest_tick(fd)
-            self.assertEqual(len(paths),12)
+            self.assertEqual(len(paths),19)
             fd.rest_has_ve=False
             fd.rest_beat=200
             pitwall.rest_tick(fd)

@@ -1245,7 +1245,7 @@ class Feldolgozo:
             ki["damageStamp"] = getattr(self, "serules_ido", 0) if friss else 0
             ki["sat"] = {"fit": MUHOLD.eredmeny, "state": MUHOLD.allapot} if MUHOLD is not None else None
             ki["weatherRest"] = self.idojaras_rest
-            for nev, v, meddig in (("pitEstimate", self.box_becsles, 15), ("tyreStock", self.gumi_keszlet, 100)):
+            for nev, v, meddig in (("pitEstimate", self.box_becsles, 25), ("tyreStock", self.gumi_keszlet, 150)):
                 ki[nev] = v[2] if v and v[0] == self.serules_menet and time.monotonic() - v[1] < meddig else None
             ki["trackPartial"] = False
             ki["trackGuide"] = None
@@ -1615,8 +1615,8 @@ def rest_tick(fd):
                                 f.write(json.dumps(dict(ido=time.strftime("%Y-%m-%d %H:%M:%S"),w=w,mem=mem))+"\n")
                 except OSError:
                     pass
-    for nev,key,path,period,alakit in (("box_becsles","estimate","strategy/pitstop-estimate",3,boxadat.becsles),
-                                       ("gumi_keszlet","tyres","garage/UIScreen/TireManagement",5 if box else 30,boxadat.gumik)):
+    for nev,key,path,period,alakit in (("box_becsles","estimate","strategy/pitstop-estimate",2 if box else 10,boxadat.becsles),
+                                       ("gumi_keszlet","tyres","garage/UIScreen/TireManagement",5 if box else 60,boxadat.gumik)):
         value=get(key,path,period)
         if value is not None:
             adat=alakit(value)
