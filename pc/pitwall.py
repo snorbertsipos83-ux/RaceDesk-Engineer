@@ -46,6 +46,7 @@ from kormany_radio import KormanyRadio
 import edzo
 import atlasz
 import lmu_live
+import jatekterkep
 import race_signal
 from rf2_structs import rF2Extended, rF2MappedBufferVersionBlock, rF2Scoring, rF2Telemetry
 from mernok import Mernok, SZOVEG as MERNOK_SZOVEG
@@ -654,6 +655,9 @@ class Feldolgozo:
         self.idojaras = []
         self.garazs_rest = None      # az LMU REST API garázs-adatai (ha elérhető)
         self.idojaras_rest = None    # az LMU REST API időjárás-terve (ha elérhető)
+        self.palya_most = None       # (pályanév, hossz) – ehhez kéri le a REST-szál a játék saját pályarajzát
+        self.jatek_terkep = None     # (palya_most, jatekterkep.Terkep)
+        self.terkep_pontok = ([], False)   # az autók helye és távolsága a rajz igazításához
         self.serules_keres = threading.Event()
         self.serules_menet = None
         self.serules_jel = None
@@ -1178,6 +1182,13 @@ class Feldolgozo:
             self.palya = [self.racs[k] for k in sorted(self.racs)]
             self.palya_valtozott = 0.0
             self._ment()
+        if kuld_nyomvonal:
+            self.palya_most = (szoveg(si.mTrackName), round(hossz, 1))
+            if len(self.racs) >= 10:
+                self.terkep_pontok = (list(self.racs.values()), True)
+            else:                    # még senki nem ment tiszta szakaszt: a boxban álló autók helye is jó közelítésnek
+                self.terkep_pontok = ([[v.mPos.x, v.mPos.z, v.mLapDist] for v in (sc.mVehicles[i] for i in range(n))
+                                       if 0 <= v.mLapDist < hossz and (v.mPos.x or v.mPos.z)], False)
         kesz = False
         if not self.palya and len(self.racs) >= 0.6 * nracs:
             ks = sorted(self.racs)
@@ -1233,17 +1244,23 @@ class Feldolgozo:
             ki["weatherRest"] = self.idojaras_rest
             ki["trackPartial"] = False
             ki["trackGuide"] = None
-            if not self.palya and MUHOLD is not None:
+            jt = self.jatek_terkep
+            jt = jt[1] if jt and jt[0] == self.palya_most and not jt[1].rossz else None
+            ki["pitLane"] = jt.adat["box"] if jt else []
+            sajat = self.palya or (jt.palya if jt else None)   # a saját körökből mért rajz a pontosabb, addig a játéké
+            if not sajat and jt:
+                ki["trackGuide"] = [jt.korvonal]
+            elif not sajat and MUHOLD is not None:
                 # amíg a saját rajz nem kész: a teljes pálya körvonala az OpenStreetMap-ből, halványan alá
                 try:
                     ki["trackGuide"] = MUHOLD.vezeto(szoveg(si.mTrackName), [self.racs[k] for k in sorted(self.racs)],
                                                      len(self.racs) / max(1, nracs))
                 except Exception:
                     ki["trackGuide"] = None
-            if self.palya:
-                ki["track"] = self.palya
+            if sajat:
+                ki["track"] = sajat
                 if MUHOLD is not None:
-                    MUHOLD.frissit(szoveg(si.mTrackName), self.palya)
+                    MUHOLD.frissit(szoveg(si.mTrackName), sajat)
             elif len(self.racs) > 5:
                 # részleges rajz: ahol hiányzik egy szakasz, ott null -> a képernyő ott megszakítja a vonalat
                 pts, elozo = [], None
@@ -1487,6 +1504,36 @@ def garazs_valtozas(fd, garazs):
         pass
 
 
+def terkep_tick(fd,get):
+    """A játék saját pályarajza és boxutcája: pályánként egyszer lekérjük, aztán az autók helyéhez igazítjuk."""
+    most=fd.palya_most
+    if not most or not most[0]:
+        return
+    if not fd.jatek_terkep or fd.jatek_terkep[0]!=most:
+        if getattr(fd,"terkep_kert",None)!=most:
+            fd.terkep_kert=most
+            fd.terkep_proba=time.monotonic()+300
+            for key in ("trackmap","tracklist","trackmap2"):
+                fd.poll.due.pop(key,None)
+                fd.poll.errors.pop(key,None)
+        if time.monotonic()>fd.terkep_proba:   # 5 percen át nem jött használható rajz: marad a saját körökből tanult
+            return
+        adat=jatekterkep.elemez(get("trackmap","watch/trackmap",10),most[1])
+        if not adat:                 # a futó menethez nem adta: a pályalistából, név és hossz alapján
+            az=jatekterkep.valaszt(get("tracklist","race/track",30),*most)
+            if az:
+                adat=jatekterkep.elemez(get("trackmap2",f"race/track/{az}/trackmap",10,True),most[1])
+        if adat and fd.palya_most==most:
+            fd.jatek_terkep=(most,jatekterkep.Terkep(adat,most[1]))
+            fd.terkep_ido=0
+    if fd.jatek_terkep and fd.jatek_terkep[0]==most:
+        terkep=fd.jatek_terkep[1]
+        pontok,tiszta=fd.terkep_pontok
+        if not terkep.biztos and not terkep.rossz and time.monotonic()-getattr(fd,"terkep_ido",0)>=3:
+            fd.terkep_ido=time.monotonic()
+            terkep.igazit(pontok,tiszta)
+
+
 def rest_tick(fd):
     """Single writer for local HTTP snapshots. Never block the telemetry thread."""
     session=fd.serules_menet
@@ -1514,6 +1561,7 @@ def rest_tick(fd):
         result=poll.request(key,period,lambda:rest_json("/rest/"+path,1.2),force)
         if active():
             return result
+    terkep_tick(fd,get)
     now=time.monotonic()
     if not fd.rest_has_ve:
         value=get("ve","strategy/usage",2)

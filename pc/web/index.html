@@ -1035,11 +1035,25 @@ function fekZonak(tr){ const z=[]; let eleje=null, elozo=null;
 function guideRajz(g,guide,P,opt){ g.lineJoin='round'; g.lineCap='round';
   for(const [w,c] of [[opt.small?8:14,'#1b222a'],[2,'#36414d']]){ g.strokeStyle=c; g.lineWidth=w;
     for(const l of guide){ g.beginPath(); l.forEach((p,i)=>{ const q=P(p[0],p[1]); i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]); }); g.stroke(); } } }
+// a boxutca (a játék saját adataiból): vékonyabb, elütő színű vonal a pálya mellett
+// (a rajzon a pálya vonala jóval szélesebb a valóságosnál, ezért a boxutcát kijjebb toljuk, hogy ne tűnjön el alatta)
+function boxutcaRajz(g,st,P,opt,vonal){ const b=(st.pitLane||[]).map(p=>P(p[0],p[1])); if(b.length<4) return;
+  const v=vonal.filter(Boolean).map(p=>P(p[0],p[1])), koz=opt.small?7:15, n=b.length;
+  const kozel=b.map(q=>{ let bi=0,bd=1e9; for(let i=0;i<v.length;i++){ const d=(v[i][0]-q[0])**2+(v[i][1]-q[1])**2; if(d<bd){bd=d;bi=i;} } return bi; });
+  // melyik oldalán megy a pályának: a középső szakasz összesített előjele dönt
+  const nor=i=>{ const a=v[Math.max(0,i-2)], c=v[Math.min(v.length-1,i+2)], h=Math.hypot(c[0]-a[0],c[1]-a[1])||1; return [-(c[1]-a[1])/h,(c[0]-a[0])/h]; };
+  const oldal=b.map((q,k)=>{ const o=v[kozel[k]], m=nor(kozel[k]); return (q[0]-o[0])*m[0]+(q[1]-o[1])*m[1]; });
+  const s=oldal.reduce((a,x)=>a+x,0)<0?-1:1;
+  const hossz=[0]; for(let k=1;k<n;k++) hossz.push(hossz[k-1]+Math.hypot(b[k][0]-b[k-1][0],b[k][1]-b[k-1][1]));
+  const el=b.map((q,k)=>{ const kell=koz*Math.min(1,Math.min(hossz[k],hossz[n-1]-hossz[k])/(koz*1.5)), tol=kell-oldal[k]*s; if(tol<=0||Math.abs(oldal[k])>koz) return [0,0]; const m=nor(kozel[k]); return [m[0]*s*tol,m[1]*s*tol]; });
+  // a tolást kisimítjuk, hogy hajtűkanyarnál se legyen benne törés
+  const ki=b.map((q,k)=>{ const w=Math.min(5,k,n-1-k); let x=0,y=0; for(let i=k-w;i<=k+w;i++){ x+=el[i][0]; y+=el[i][1]; } return [q[0]+x/(2*w+1),q[1]+y/(2*w+1)]; });
+  g.lineJoin='round'; g.lineCap='round'; g.strokeStyle='#e0a63a'; g.lineWidth=opt.small?1.6:2.5; g.beginPath(); ki.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1])); g.stroke(); }
 function drawGuideOnly(g,W,Hh,st,guide,opt){
-  let minX=1e9,maxX=-1e9,minZ=1e9,maxZ=-1e9; for(const l of guide) for(const p of l){minX=Math.min(minX,p[0]);maxX=Math.max(maxX,p[0]);minZ=Math.min(minZ,p[1]);maxZ=Math.max(maxZ,p[1]);}
+  let minX=1e9,maxX=-1e9,minZ=1e9,maxZ=-1e9; for(const l of guide.concat([st.pitLane||[]])) for(const p of l){minX=Math.min(minX,p[0]);maxX=Math.max(maxX,p[0]);minZ=Math.min(minZ,p[1]);maxZ=Math.max(maxZ,p[1]);}
   const pad=opt.small?14:34, sc=Math.min((W-2*pad)/(maxX-minX||1),(Hh-2*pad)/(maxZ-minZ||1));
   const ox=(W-(maxX-minX)*sc)/2, oz=(Hh-(maxZ-minZ)*sc)/2; const P=(x,z)=>[ox+(x-minX)*sc, oz+(maxZ-z)*sc];
-  guideRajz(g,guide,P,opt);
+  guideRajz(g,guide,P,opt); boxutcaRajz(g,st,P,opt,guide[0]);
   for(const c of (st.cars||[])){ if(opt.onlyMe && !c.me) continue; const q=P(c.x,c.z); const r=c.me?(opt.small?7:10):(opt.small?4.5:6.5);
     g.beginPath(); g.arc(q[0],q[1],r,0,7); g.fillStyle=c.me?'#18d6c8':clsCol(c.cls); g.globalAlpha=c.inPit?0.35:1; g.fill(); g.lineWidth=2; g.strokeStyle='#06080b'; g.stroke(); g.globalAlpha=1; } }
 function drawTrack(g,W,Hh,st,opt={}){
@@ -1048,7 +1062,7 @@ function drawTrack(g,W,Hh,st,opt={}){
   if(pts.length<6 && guide.length){ drawGuideOnly(g,W,Hh,st,guide,opt); return; }
   if(pts.length<6){ g.fillStyle='#4a5562'; g.font='16px '+FONT; g.textAlign='center'; g.fillText('A pályarajz pár másodperc alatt elkészül, amint autók mennek a pályán…',W/2,Hh/2); return; }
   const partial=raw.length!==pts.length || st.trackPartial, hasD=pts[0].length>2;
-  let minX=1e9,maxX=-1e9,minZ=1e9,maxZ=-1e9; for(const p of pts.concat(...guide)){minX=Math.min(minX,p[0]);maxX=Math.max(maxX,p[0]);minZ=Math.min(minZ,p[1]);maxZ=Math.max(maxZ,p[1]);}
+  let minX=1e9,maxX=-1e9,minZ=1e9,maxZ=-1e9; for(const p of pts.concat(...guide,st.pitLane||[])){minX=Math.min(minX,p[0]);maxX=Math.max(maxX,p[0]);minZ=Math.min(minZ,p[1]);maxZ=Math.max(maxZ,p[1]);}
   const pad=opt.small?14:34, sc=Math.min((W-2*pad)/(maxX-minX||1),(Hh-2*pad)/(maxZ-minZ||1));
   const ox=(W-(maxX-minX)*sc)/2, oz=(Hh-(maxZ-minZ)*sc)/2; const P=(x,z)=>[ox+(x-minX)*sc, oz+(maxZ-z)*sc];
   if(guide.length) guideRajz(g,guide,P,opt);
@@ -1062,6 +1076,7 @@ function drawTrack(g,W,Hh,st,opt={}){
   g.lineJoin='round'; g.lineCap='round';
   g.beginPath(); let pen=false; for(const p of raw){ if(!p){ pen=false; continue; } const q=P(p[0],p[1]); pen?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]); pen=true; } if(!partial) g.closePath();
   g.strokeStyle='#222b35'; g.lineWidth=opt.small?8:(opt.pedal?20:14); g.stroke();
+  boxutcaRajz(g,st,P,opt,pts);
   // nyereség / veszteség: széles, áttetsző keret a szegmenseken
   if(opt.gainLoss && opt.segs){ for(const s of opt.segs){ if(s.diff==null) continue; g.strokeStyle=s.diff<-0.02?'rgba(37,211,102,.45)':(s.diff>0.02?'rgba(255,77,77,.45)':'rgba(138,150,163,.25)'); g.lineWidth=20; path(s.a,s.b); g.stroke(); } }
   if(!opt.pedal){ g.strokeStyle=opt.hud?'#b3d5ec':'#3b4652'; g.lineWidth=opt.hud?4:2.5; g.beginPath(); pen=false; for(const p of raw){ if(!p){ pen=false; continue; } const q=P(p[0],p[1]); pen?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]); pen=true; } if(!partial) g.closePath(); g.stroke(); }
@@ -2976,7 +2991,7 @@ function connect(){
   ws.onmessage=e=>{ try{ const d=JSON.parse(e.data);
       // frissítés után a gépen futó új változat más verziót küld: az oldal is töltődjön újra (új felület)
       if(d.ver){ if(!window.ELSO_VER) window.ELSO_VER=d.ver; else if(d.ver!==window.ELSO_VER){ window.ELSO_VER=d.ver; location.reload(); return; } }
-      if(d.cars){ for(const k of ['track','trackPartial','trackGuide','lapTrace','bestTrace','weatherHist','garageRest','garageAge','weatherRest','damageRest','sat']){ if(d[k]===undefined && live && live[k]!==undefined) d[k]=live[k]; } }
+      if(d.cars){ for(const k of ['track','trackPartial','trackGuide','pitLane','lapTrace','bestTrace','weatherHist','garageRest','garageAge','weatherRest','damageRest','sat']){ if(d[k]===undefined && live && live[k]!==undefined) d[k]=live[k]; } }
       live=d; lastLive=Date.now();
       
       // a rádiót rögtön az üzenet megérkezésekor dolgozzuk fel: a háttérben lévő ablakban a böngésző az időzítőket lelassítja,
