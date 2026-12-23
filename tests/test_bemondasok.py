@@ -31,7 +31,7 @@ class Bemondasok(unittest.TestCase):
             self.assertEqual([x.code for _, x in ki], ["lmu_count_60", "lmu_count_30", "lmu_count_10"])
             for (h, _), n in zip(ki, (60, 30, 10)):
                 self.assertLessEqual(abs(h - n), 1)
-            self.assertEqual("boxutcából" in ki[1][1].hu, box)
+            self.assertEqual(ki[1][1].hu, "30 másodperc az indulásig.")   # a boxutcás rajt lehet szándékos: nincs figyelmeztetés
         self.assertEqual(ki[0][1].hu, "Egy perc az indulásig.")
         self.assertEqual(ki[1][1].hu, "30 másodperc az indulásig.")
 

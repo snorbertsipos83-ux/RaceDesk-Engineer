@@ -77,7 +77,7 @@ class Bemondo:
             self.boxbol = most
         self.box = box
         ki = []
-        ki += self._rajt(fazis, extra.get("startIn"), box) if verseny else self._nyitas(regi, fazis, ses, box)
+        ki += self._rajt(fazis, extra.get("startIn")) if verseny else self._nyitas(regi, fazis, ses, box)
         if fazis == 6 and extra.get("yellowState") == 5 and self._tart("utolso_sarga", True, most, 0) and self._egyszer("sarga_vege"):
             ki.append(Szoveg("fcy_vege", "Ez a teljes pályás sárga utolsó köre. Készülj a zöldre!",
                              "Last lap under full course yellow. Get ready for green!", "flag"))
@@ -92,7 +92,7 @@ class Bemondo:
         return ki
 
     # ---- rajt előtt ----
-    def _rajt(self, fazis, indul, box):
+    def _rajt(self, fazis, indul):
         elozo, self.indul = self.indul, indul if fazis == 0 else None
         if fazis != 0 or not szam(indul):
             return []
@@ -100,9 +100,6 @@ class Bemondo:
             # a mérés 1-2 másodperccel csúszhat; ha már elmúlt a pillanat, nem mondjuk utólag
             if n - 4 < indul <= n and (elozo is None or elozo > indul - 1) and self._egyszer(f"indul{n}"):
                 hu, en = f"{ido_hu(n)} az indulásig.".replace("1 perc", "Egy perc"), f"{ido_en(n)} to go."
-                if box:                  # az autó még a garázsban áll: így a boxutcából kellene rajtolni
-                    hu += " Ülj be, különben a boxutcából rajtolsz!"
-                    en += " Get in the car or you'll start from the pit lane!"
                 return [Szoveg(f"lmu_count_{n}", hu, en, "rc")]
         return []
 
