@@ -1,6 +1,6 @@
 """A hátsó szárny elvesztése a játék alkatrészjelzőiből, és a 3D-s autó fájljai."""
 from pathlib import Path
-import json, struct, sys, unittest
+import sys, unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pc"))
 import pitwall
@@ -45,15 +45,18 @@ class Szarny(unittest.TestCase):
 
 
 class Fajlok(unittest.TestCase):
-    def test_modell(self):
-        b = (ROOT / "pc/web/auto_bmw_m4_gt3.glb").read_bytes()
-        self.assertEqual(b[:4], b"glTF")
-        n = struct.unpack("<I", b[12:16])[0]
-        j = json.loads(b[20:20 + n])
-        self.assertTrue({"szarny", "kerek0", "kerek1", "kerek2", "kerek3", "elol", "hatul"} <= {x.get("name") for x in j["nodes"]})
-        self.assertIn("Ddiaz", j["asset"]["extras"]["author"])      # a licenc miatt a készítő neve benne marad
-        self.assertIn("Ddiaz Design", (ROOT / "pc/web/index.html").read_text("utf8"))
-        self.assertLess(len(b), 4_000_000)
+    def test_sajat_modell(self):
+        web, oldal = ROOT / "pc/web", (ROOT / "pc/web/index.html").read_text("utf8")
+        self.assertIn("Auto3D", (web / "auto3d.js").read_text("utf8")[:400])
+        self.assertEqual((web / "auto_racs.png").read_bytes()[:4], b"\x89PNG")
+        self.assertFalse(list(web.glob("*bmw*")))          # idegen modell nem maradhat a csomagban
+        for szo in ("Ddiaz", "auto_bmw", "BMW-modell"):
+            self.assertNotIn(szo, oldal)
+
+    def test_zonahatarok_egyeznek(self):
+        src = (ROOT / "tools/auto3d/auto3d.src.js").read_text("utf8")
+        self.assertIn("HATAR={elol:1.0,hatul:-.98,sarok:.56,oldal:.62}", src)
+        self.assertIn("DMG_POLY=[[[.56,1],[-.56,1]", (ROOT / "pc/web/index.html").read_text("utf8"))
 
 
 if __name__ == "__main__":

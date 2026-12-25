@@ -46,8 +46,8 @@ html{background:var(--bg)} body{width:1920px;height:1080px;background:var(--bg);
 #p2r{display:grid;grid-template-rows:440px 1fr;gap:8px;min-height:0}
 #p3{grid-template-columns:760px 1fr}
 #dmgBox{display:grid;grid-template-columns:minmax(150px,1.15fr) 1fr 1fr;gap:14px;padding:4px 14px;align-items:start}
-#autoBox{position:relative;height:204px;text-align:center} #autoBox canvas{width:100%;height:192px;display:block;cursor:grab;touch-action:none} #autoBox canvas:active{cursor:grabbing}
-#autoFor{position:absolute;left:0;right:0;bottom:-3px;font-size:10px;color:#6b7785;pointer-events:none;text-align:center}
+#autoBox{position:relative;height:204px;text-align:center} #autoBox canvas{width:100%;height:186px;display:block;cursor:grab;touch-action:none} #autoBox canvas:active{cursor:grabbing}
+#autoFor{position:absolute;left:0;right:0;bottom:-3px;font-size:13px;white-space:nowrap;color:#8b98a7;pointer-events:none;text-align:center}
 #autoGomb{position:absolute;right:0;top:0;display:none;flex-direction:column;gap:4px} #autoGomb button{min-width:0;padding:3px 8px;font-size:12px;background:#10161d;color:#9fb0c0;border:1px solid #2b3540;border-radius:4px;cursor:pointer}
 #autoBox.van3d #autoGomb{display:flex}
 #dmgBox .dl{font-size:15px;line-height:1.55} #dmgBox .dl b{font-weight:700} #dmgBox .t{color:var(--me);font-weight:700;letter-spacing:1px;font-size:13px;text-transform:uppercase}
@@ -1435,8 +1435,9 @@ function drawCar(st){
 // Karosszéria: 8 zóna a játékból (0 = ép, 1 = sérült, 2 = erősen sérült), LMU sorrend:
 // elöl-közép, bal-elöl, bal-közép, bal-hátul, hátul-közép, jobb-hátul, jobb-közép, jobb-elöl.
 const DMG_ZONA=['elöl','bal elöl','bal oldal','bal hátul','hátul','jobb hátul','jobb oldal','jobb elöl'];
-const DMG_POLY=[[[45,8],[105,8],[100,38],[50,38]],[[20,22],[45,8],[50,38],[22,60]],[[18,62],[22,60],[50,40],[50,150],[22,152]],[[22,154],[50,152],[45,192],[20,182]],
-  [[50,170],[100,170],[105,198],[45,198]],[[100,152],[128,154],[130,182],[105,192]],[[100,40],[128,62],[132,152],[100,150]],[[105,8],[130,22],[128,60],[100,38]]];
+// a zónák felülnézetben (méter; x: bal +, z: elöl +), ugyanazok a határok, mint a 3D-s autón
+const DMG_POLY=[[[.56,1],[-.56,1],[-.56,2.32],[.56,2.32]],[[.56,1],[.98,1],[1,1.5],[.86,2.2],[.56,2.32]],[[.62,-.98],[.96,-.98],[.94,0],[.97,1],[.62,1]],[[.56,-2.3],[.88,-2.28],[1,-1.4],[.97,-.98],[.56,-.98]],[[.56,-2.3],[-.56,-2.3],[-.56,-.98],[.56,-.98]]];
+[[5,3],[6,2],[7,1]].forEach(([i,j])=>DMG_POLY[i]=DMG_POLY[j].map(([x,z])=>[-x,z]));
 function dmgSzin(v){ return v>=2?'#ff4d4d':v>=1?'#ff9a3c':'#2a3a30'; }
 function wearHtml(w){ // REST "wearables" (RepairAndRefuel): suspension és body.aero = sérülés 0..1 (0 = ép), brakes = betét maradék (m)
   if(!w||typeof w!=='object') return '';
@@ -1449,35 +1450,39 @@ function wearHtml(w){ // REST "wearables" (RepairAndRefuel): suspension és body
   if(Array.isArray(w.brakes)&&w.brakes.length===4) out.push(`<div>Fékbetét (maradék): <b>${w.brakes.map(v=>(v*1000).toFixed(1)).join(' / ')} mm</b></div>`);
   if(w.javitva) out.push(`<div style="color:var(--green)">${curLang==='en'?'Repaired in the pits':'Javítva a boxban'}</div>`);
   return out.join(''); }
-const KEP_AR={};
 // ---------- forgatható 3D-s autó ---------- csak az Autó fül első megnyitásakor töltődik be; ha nem megy (régi tévé, nincs WebGL), marad az állókép
-const A3={all:0,o:null};
+const A3={all:0,o:null,kiv:null,st:null};
 function auto3d(){
   if(A3.all) return A3.o; A3.all=1;
-  const hiba=()=>{ A3.all=3; A3.o=null; $('autoBox').classList.remove('van3d'); $('autoFor').textContent=''; $('autoKep').innerHTML=''; };
+  const hiba=()=>{ A3.all=3; A3.o=null; $('autoBox').classList.remove('van3d'); $('autoFor').textContent=''; $('autoKep')._svg=null; $('autoKep').innerHTML=''; };
   const s=document.createElement('script'); s.src='/auto3d.js'; s.onerror=hiba;
   s.onload=()=>{ const d=document.createElement('div'); d.style.height='100%';
-    Auto3D.indit(d,'/auto_bmw_m4_gt3.glb',hiba).then(o=>{ A3.o=o; A3.all=2; $('autoKep').replaceChildren(d); $('autoBox').classList.add('van3d');
-      $('autoFor').textContent=(curLang==='en'?'Model':'Modell')+': Ddiaz Design · CC BY-NC-SA 4.0';
-      const N={alap:[.62,.42],felul:[-Math.PI/2,1.5],hatul:[2.6,.35]};
+    Auto3D.indit(d,hiba,k=>{ A3.kiv=k; autoReszlet(); }).then(o=>{ A3.o=o; A3.all=2; $('autoKep').replaceChildren(d); $('autoBox').classList.add('van3d'); autoReszlet();
+      const N={alap:[.65,.42],felul:[-Math.PI/2,1.5],hatul:[2.6,.35]};
       document.querySelectorAll('#autoGomb button').forEach(b=>b.onclick=()=>o.nezet(...N[b.dataset.n])); if(page===2) tick(); }).catch(hiba); };
   document.head.appendChild(s); return null; }
+// a megkoppintott zóna vagy elem neve és állapota az autó alatt
+function autoReszlet(){
+  const en=curLang==='en', k=A3.kiv, st=A3.st||{}, d=(st.me||{}).damage||{}, r=st.damageRest, el=$('autoFor'); if(A3.all!==2) return; let t, baj=0;
+  if(!k) t=en?'Tap a part to see its condition':'Koppints egy részre az állapotáért';
+  else if(k==='teto') t=en?'Roof and centre: no data from the game':'Tető, középrész: a játék nem ad róla adatot';
+  else if(k==='szarny'){ baj=r?.szarnyLetort?2:0; t=(en?'Rear wing: ':'Hátsó szárny: ')+(baj?(en?'broken off':'letört'):(en?'no loss reported':'nincs jelzett hiba')); }
+  else if(k.startsWith('zona')){ const i=+k.slice(4); baj=Math.min(2,(d.dent||[])[i]||0);
+    t=(en?['Front','Front left','Left side','Rear left','Rear','Rear right','Right side','Front right']:['Elöl','Bal elöl','Bal oldal','Bal hátul','Hátul','Jobb hátul','Jobb oldal','Jobb elöl'])[i]+': '+(en?['intact','light damage','heavy damage']:['ép','enyhe sérülés','erős sérülés'])[baj]; }
+  else { const i=+k.slice(5), w=(d.wheels||[])[i]||{}, f=Array.isArray(r?.suspension)?r.suspension[i]:null; baj=w.detached?2:w.flat?1:0;
+    t=(en?['Front left wheel','Front right wheel','Rear left wheel','Rear right wheel']:['Bal első kerék','Jobb első kerék','Bal hátsó kerék','Jobb hátsó kerék'])[i]+': '+(w.detached?(en?'lost':'levált'):w.flat?(en?'puncture':'defekt'):(en?'intact':'ép'));
+    if(typeof f==='number'){ t+=(en?' · suspension: ':' · futómű: ')+(f<=.005?(en?'intact':'ép'):Math.round(f*100)+(en?'% damage':'% sérült')); baj=Math.max(baj,f>=.4?2:f>.02?1:0); } }
+  if(el.textContent!==t) el.textContent=t; el.style.color=!k?'':baj>1?'var(--red)':baj?'var(--orange)':'var(--txt)'; }
 function drawDamage(st){
   const d=(st.me||{}).damage; $('dmgBox').style.visibility=d?'':'hidden'; if(!d) return;
   const dent=d.dent||[0,0,0,0,0,0,0,0], w=d.wheels||[];
-  const kerek=[[8,30],[124,30],[8,150],[124,150]];
-  // autókép: beépített modell (BMW M4 GT3 – a GLB-ből renderelt felülnézet); rajta csak a sérült zónák színesek
-  const kep='/auto_bmw_m4_gt3.png';   // a játék a csapat nevét adja, nem a típust, ezért alapból a BMW-modell
-  let ar=0.43; if(kep){ if(KEP_AR[kep]) ar=KEP_AR[kep]; else if(!KEP_AR['_'+kep]){ KEP_AR['_'+kep]=1; const im=new Image(); im.onload=()=>{ KEP_AR[kep]=im.naturalWidth/im.naturalHeight; }; im.src=kep; } }
-  const kh=202, kw=Math.min(122,kh*ar), kx=75-kw/2, ky=2;
-  const zonaG=kep?`<g transform="translate(${kx},${ky}) scale(${kw/114},${kh/194}) translate(-18,-6)">`:'<g>';
-  const kerekK=kep?[[kx-14,ky+kh*0.16],[kx+kw-4,ky+kh*0.16],[kx-14,ky+kh*0.72],[kx+kw-4,ky+kh*0.72]]:kerek;
-  const svg=`<svg viewBox="0 0 150 206" width="150" height="200">`+(kep?`<image href="${kep}" x="${kx}" y="${ky}" width="${kw}" height="${kh}" preserveAspectRatio="none"/>`:`<rect x="18" y="6" width="114" height="194" rx="26" fill="#11161c" stroke="#3a4148"/>`)+zonaG+
-    DMG_POLY.map((p,i)=>`<polygon points="${p.map(q=>q.join(',')).join(' ')}" fill="${kep?(dent[i]>0?dmgSzin(dent[i]):'none'):dmgSzin(dent[i])}" fill-opacity="${kep?0.55:1}" stroke="${kep?(dent[i]>0?'#fff':'none'):'#0a0d11'}" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`).join('')+'</g>'+
-    kerekK.map((k,i)=>{ const x=w[i]||{}; const c=x.detached?'#ff4d4d':x.flat?'#ff9a3c':'#59636e'; if(kep&&!x.detached&&!x.flat) return ''; return `<rect x="${k[0]}" y="${k[1]}" width="${kep?14:18}" height="${kep?26:30}" rx="4" fill="${x.detached?'none':c}" stroke="${c}" stroke-width="${x.detached||x.flat?3:1}" stroke-dasharray="${x.detached?'4 3':''}"/>`; }).join('')+
-    (kep?`<text x="75" y="10" fill="#6b7480" font-size="9" text-anchor="middle"> </text></svg>`:`<text x="75" y="105" fill="#6b7480" font-size="11" text-anchor="middle">ELÖL ↑</text></svg>`);
-  const szarny=!!st.damageRest?.szarnyLetort, a3=auto3d();
-  if(a3) a3.allit(dent,w,szarny); else if($('autoKep')._svg!==svg){ $('autoKep')._svg=svg; $('autoKep').innerHTML=svg; }
+  // állókép, ha nincs 3D: a rácsos autó felülnézete (2,2 × 5,1 m); rajta csak a sérült zónák és kerekek színesek
+  const KM=202/5.1, X=x=>75-x*KM, Y=z=>2+(2.55-z)*KM;
+  const svg=`<svg viewBox="0 0 150 206" width="150" height="200"><image href="/auto_racs.png" x="${X(1.1)}" y="2" width="${2.2*KM}" height="202"/>`+
+    DMG_POLY.map((p,i)=>dent[i]>0?`<polygon points="${p.map(q=>X(q[0]).toFixed(1)+','+Y(q[1]).toFixed(1)).join(' ')}" fill="${dmgSzin(dent[i])}" fill-opacity=".55" stroke="#fff" stroke-width="1.2"/>`:'').join('')+
+    [[1,1.4],[-1,1.4],[1,-1.38],[-1,-1.38]].map(([x,z],i)=>{ const a=w[i]||{}; if(!a.detached&&!a.flat) return ''; const c=a.detached?'#ff4d4d':'#ff9a3c'; return `<rect x="${(X(x)-6).toFixed(1)}" y="${(Y(z)-14).toFixed(1)}" width="12" height="28" rx="3" fill="${a.detached?'none':c}" stroke="${c}" stroke-width="3" stroke-dasharray="${a.detached?'4 3':''}"/>`; }).join('')+'</svg>';
+  const szarny=!!st.damageRest?.szarnyLetort, a3=auto3d(); A3.st=st;
+  if(a3){ a3.allit(dent,w,szarny,st.damageRest?.suspension,d.overheat); autoReszlet(); } else if($('autoKep')._svg!==svg){ $('autoKep')._svg=svg; $('autoKep').innerHTML=svg; }
   const ossz=Math.round(dent.reduce((a,b)=>a+Math.min(2,b),0)/16*100);
   const zonak=dent.map((v,i)=>v>0?`${DMG_ZONA[i]} (${v>=2?'erős':'enyhe'})`:null).filter(Boolean);
   const KN=['bal első','jobb első','bal hátsó','jobb hátsó'];

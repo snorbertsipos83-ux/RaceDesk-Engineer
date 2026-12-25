@@ -59,7 +59,7 @@ from frissites import Frissito
 import lmu_telemetria
 
 import boxfal
-VERZIO = "4.0.12"
+VERZIO = "4.0.13"
 ALAP_PORT = 8765
 REST_ALAP = "http://127.0.0.1:6397"
 
@@ -1852,9 +1852,9 @@ class Kezelo(BaseHTTPRequestHandler):
             if os.path.exists(f):
                 with open(f, "rb") as fh:
                     return self._kuld(200, "image/png", fh.read())
-        if ut in ("/auto3d.js", "/auto_bmw_m4_gt3.glb"):          # forgatható 3D-s autó
-            with open(eroforras(os.path.join("web", ut[1:])), "rb") as f:
-                return self._kuld(200, "text/javascript; charset=utf-8" if ut.endswith(".js") else "model/gltf-binary", f.read())
+        if ut == "/auto3d.js":          # forgatható 3D-s autó
+            with open(eroforras(os.path.join("web", "auto3d.js")), "rb") as f:
+                return self._kuld(200, "text/javascript; charset=utf-8", f.read())
         if ut in ("/", "/index.html"):
             with open(eroforras(os.path.join("web", "index.html")), "rb") as f:
                 return self._kuld(200, "text/html; charset=utf-8", f.read())
