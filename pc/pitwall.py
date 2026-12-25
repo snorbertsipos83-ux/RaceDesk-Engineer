@@ -59,7 +59,7 @@ from frissites import Frissito
 import lmu_telemetria
 
 import boxfal
-VERZIO = "4.0.11"
+VERZIO = "4.0.12"
 ALAP_PORT = 8765
 REST_ALAP = "http://127.0.0.1:6397"
 
@@ -775,6 +775,20 @@ class Feldolgozo:
             w["javitva"] = volt
         return w
 
+    def szarny_figyel(self, w, en):
+        """Letört-e a hátsó szárny. A játék 18 alkatrészjelzőjéből a hatodik a hátsó szárny (élőben igazolva, 2026-12-23):
+        igaz, amíg megvan. Van autó, amelyiken alapból hamis, ezért csak akkor letört, ha ebben a menetben már láttuk a helyén."""
+        r = (w or {}).get("body") if isinstance(w, dict) else None
+        r = r.get("detachableParts") if isinstance(r, dict) else None
+        if not isinstance(r, list) or len(r) < 6:
+            return w
+        kulcs = (self.serules_menet, (en or {}).get("carName"))
+        if getattr(self, "_szarny", None) is None or self._szarny[0] != kulcs:
+            self._szarny = [kulcs, False]
+        if r[5] is True:
+            self._szarny[1] = True
+        return dict(w, szarnyLetort=bool(self._szarny[1] and r[5] is False and ((en or {}).get("damage") or {}).get("detached")))
+
     def beall_serules(self):
         """A REST sérülés-lekérdezés kikapcsolható (beallitasok.json: serules_rest = false), ha a pit-menü villogna."""
         try:
@@ -1253,7 +1267,7 @@ class Feldolgozo:
             ki["garageAge"] = round(time.time() - self.garazs_frissult) if getattr(self, "garazs_frissult", None) else None
             friss = (getattr(self, "serules_forras", None) == self.serules_menet and
                      time.monotonic() - getattr(self, "serules_ido", 0) < 75)
-            ki["damageRest"] = self.serules_friss(en, autok) if friss else None
+            ki["damageRest"] = self.szarny_figyel(self.serules_friss(en, autok), en) if friss else None
             ki["damageStamp"] = getattr(self, "serules_ido", 0) if friss else 0
             ki["sat"] = {"fit": MUHOLD.eredmeny, "state": MUHOLD.allapot} if MUHOLD is not None else None
             ki["weatherRest"] = self.idojaras_rest
@@ -1838,6 +1852,9 @@ class Kezelo(BaseHTTPRequestHandler):
             if os.path.exists(f):
                 with open(f, "rb") as fh:
                     return self._kuld(200, "image/png", fh.read())
+        if ut in ("/auto3d.js", "/auto_bmw_m4_gt3.glb"):          # forgatható 3D-s autó
+            with open(eroforras(os.path.join("web", ut[1:])), "rb") as f:
+                return self._kuld(200, "text/javascript; charset=utf-8" if ut.endswith(".js") else "model/gltf-binary", f.read())
         if ut in ("/", "/index.html"):
             with open(eroforras(os.path.join("web", "index.html")), "rb") as f:
                 return self._kuld(200, "text/html; charset=utf-8", f.read())
