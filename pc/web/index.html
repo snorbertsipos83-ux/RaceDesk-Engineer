@@ -2237,7 +2237,7 @@ function hangFelvesz(m,lang,url,gepi,manual=false){
   const priority=alongside?-3.75:m.priority??3;
   const h={m,lang,url,gepi,manual,garage:st.engineer?.garageMenu,added:now,p:priority,sid:st.engineer?.sessionId,until:now+1000*(ttl-age)};
   // Több sárga autó egymás után: a kimondott mondat ugyanaz lenne, elég egyszer.
-  if(!manual && m.code==='yellow_car' && sargaUtan!=null && now<sargaUtan){ hangEsemeny(h,'duplicate'); return; }
+  if(!manual && m.code==='yellow_car' && (sargaUtan!=null && now<sargaUtan || hangSor.some(x=>x.m.code==='yellow_car'&&ervenyes(x)))){ hangEsemeny(h,'duplicate'); return; }
   for(const x of [...hangSor]){
     if(manual||x.manual) continue;
     if(['slow_ahead','sp_slow','stopped_ahead'].includes(m.code) && m.target!=null && x.m.target===m.target &&
