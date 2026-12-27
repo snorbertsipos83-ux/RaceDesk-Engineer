@@ -44,7 +44,7 @@ class RC4(unittest.TestCase):
             m._spotter(dict(spd=130,cars=[dict(x=0,z=-45,spd=20,id=i) for i in (0,7)]))
             m._slow_call(0,"stopped_ahead",m=50,nev="A",hol="")
         self.assertEqual([(x.args[0].code,x.args[0].vehicle) for x in m.mond.call_args_list],
-                         [("slow_ahead",0),("sp_slow",7),("stopped_ahead",0)])
+                         [("slow_ahead",0),("sp_slow",7)])
 
     def test_short_sector(self):
         import pitwall

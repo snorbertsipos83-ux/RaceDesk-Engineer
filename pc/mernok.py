@@ -1327,6 +1327,11 @@ class Mernok:
             elif not a.get("jelzett") and not (helyi and sz in helyi):
                 remote.append(sz)
                 a["jelzett"] = True
+        # Távoli szektor villogó sárgája: ugyanazt a szektort 45 mp-en belül nem mondjuk újra (a sajátodat mindig).
+        szolt = self.__dict__.setdefault("_tavoli_sarga", {})
+        remote = [i for i in remote if not 0 <= most - szolt.get(i, -100) < 45]
+        if len(remote) == 1:
+            szolt[remote[0]] = most
         if len(remote)==1:
             self.mond(self.T("sector_yellow", s=remote[0]), "flag")
         elif remote:
@@ -1439,9 +1444,9 @@ class Mernok:
                     if seb < 1.5:
                         bej[c["id"]] = c["lapDist"]
             elif seb < 8:
-                self._slow_call(c["id"], "stopped_ahead" if seb < 1.5 else "slow_ahead",
-                                m=m, nev=c.get("name", ""), hol=hol_k)
-                if seb < 1.5:
+                szolt = self._slow_call(c["id"], "stopped_ahead" if seb < 1.5 else "slow_ahead",
+                                        m=m, nev=c.get("name", ""), hol=hol_k)
+                if szolt and seb < 1.5:
                     bej[c["id"]] = c["lapDist"]
         # elhagytad: a bemondott sárga autó mögötted van (vagy újra gyors), és előtted nincs másik sárga
         lassu_id = set(lassu_ota)          # amíg nem mérjük újra gyorsnak, lassúnak számít (nem minden lépésben mérünk)
@@ -1601,12 +1606,15 @@ class Mernok:
         now=time.monotonic()
         calls=self.__dict__.setdefault("_slow_calls",{})
         last=calls.get(vehicle)
-        if last and now-last[0]<25 and (code!="stopped_ahead" or last[1]=="stopped_ahead"):
-            return
+        # A kimondott mondat autónként azonos: ugyanarra az autóra 25, egy másikra 8 mp-en belül nem ismételjük
+        # (a közvetlenül előtted lévő másik autóra viszont mindig szólunk).
+        if last and now-last[0]<25 or any(now-t<8 and (code!="sp_slow" or k=="sp_slow") for t,k in calls.values()):
+            return False
         calls[vehicle]=(now,code)
         text=self.T(code,**kw)
         text.vehicle=vehicle
         self.mond(text,"spot" if code=="sp_slow" else "flag")
+        return True
 
     def _spotter(self, sp):
         """Helyi spotter (felhő nélkül): mellettem lévő autók, tiszta, három széles, pályaelhagyás, pörgés, lassú autó."""
@@ -1631,7 +1639,14 @@ class Mernok:
                 mogott = True
             if -120 < z < -15 and abs(x) < 6 and c["spd"] < 50 and sajat_seb > 90:
                 self._slow_call(c.get("id"),"sp_slow")
-        if (bal, jobb) != (S["bal"], S["jobb"]) and most - S["valt"] > 0.25:
+        # „Tiszta” csak akkor, ha legalább fél másodperce tényleg tiszta (ne váltogasson balról–tiszta–balról között)
+        tisztul = (S["bal"] and not bal or S["jobb"] and not jobb) and not (bal and not S["bal"] or jobb and not S["jobb"])
+        if not tisztul:
+            S["tisztul"] = None
+        elif S.get("tisztul") is None:
+            S["tisztul"] = most
+        if (bal, jobb) != (S["bal"], S["jobb"]) and most - S["valt"] > 0.25 and (not tisztul or most - S["tisztul"] >= 0.5):
+            S["tisztul"] = None
             if bal and jobb:
                 self.mond(self.T("sp_three"), "spot")
             elif bal and not S["bal"]:
@@ -1645,7 +1660,7 @@ class Mernok:
                 self.mond(self.T("sp_clear_right" if bal else "sp_clear_left"), "spot")
             S.update({"bal": bal, "jobb": jobb, "valt": most})
         if mogott and not S["mogott"]:
-            self.mond(self.T("sp_behind"), "spot", "sp_behind", 20)
+            self.mond(self.T("sp_behind"), "spot", "sp_behind", 45)
         S["mogott"] = mogott
         off = sum(1 for f in sp.get("surf", []) if f in (2, 3, 4)) >= 2   # fű / föld / kavics
         if off and not S["off"]:
