@@ -7,6 +7,7 @@ Ugyanazt a mondatot csak egyszer kell legenerálni, a spotter rövid mondatai el
 így azok azonnal szólnak.
 """
 import hashlib
+import ket_hang
 import radiotar
 import json
 import os
@@ -55,6 +56,11 @@ class Hang:
         self.folyamatban = {}       # kulcs -> threading.Event
         self.lock = threading.Lock()
         self.gyari = gyari_hangtar()
+        self.csomag = ket_hang.betolt()      # versenyigazgató + versenymérnök, előre elkészítve
+        self.halott = set()                  # a fiókból már törölt hangok: ezekkel nem próbálkozunk tovább
+        if self.csomag:
+            for nyelv, szoveg, hang, adat in self.csomag.sorok:
+                self.gyari.setdefault((nyelv, szoveg, hang), adat)
         for _ in range(2):
             threading.Thread(target=self._szal, daemon=True).start()
 
@@ -64,12 +70,23 @@ class Hang:
 
     def aktiv(self):
         cached = self.beall.get("radio_offline") and self.hang_id()
-        return bool(self.kulcs() or cached) and self.beall.get("elevenlabs", True)
+        return bool(self.kulcs() or cached or self.ket_hang()) and self.beall.get("elevenlabs", True)
+
+    def ket_hang(self):
+        """Szólhat-e az előre elkészített két hang (kikapcsolható: "ket_hang": false)."""
+        return self.csomag is not None and self.beall.get("ket_hang", True) is not False
 
     def hang_id(self, szerep="mernok"):
         """A mérnök és a spotter külön hangot kaphat; ha a spotteré nincs megadva, a mérnökét használja."""
         v = ""   # mint a valóságban (F1, WEC): minden a versenymérnök hangján szól, külön spotter-hang nincs
         v = v or (self.beall.get("elevenlabs_hang") or "").strip()
+        if v in self.halott:
+            v = ""
+        if not v and self.ket_hang():
+            # nincs (már) kiválasztott hang: a csomag mérnökhangja, ha élőben is elérhető, vagy ha úgysem generálunk
+            m = self.csomag.hangok.get("mernok", "")
+            if m and m not in self.halott and (not self.kulcs() or self.beall.get("radio_offline") or any(h["id"] == m for h in self.hangok)):
+                return m
         if not v and self.hangok:
             factory=next((k[2] for k in self.gyari if k[0]=="hu"),"")
             v = next((h["id"] for h in self.hangok if h["id"]==factory),self.hangok[0]["id"])
@@ -112,8 +129,11 @@ class Hang:
             if g:
                 try:
                     tmp = ut + str(threading.get_ident()) + ".tmp"
-                    with open(g, "rb") as be, open(tmp, "wb") as ki:
-                        ki.write(be.read())
+                    if not isinstance(g, bytes):
+                        with open(g, "rb") as be:
+                            g = be.read()
+                    with open(tmp, "wb") as ki:
+                        ki.write(g)
                     os.replace(tmp, ut)
                 except OSError:
                     pass
@@ -229,6 +249,10 @@ class Hang:
                     uz = uz.get("message", "") if isinstance(uz, dict) else str(uz)
                 except Exception:
                     uz = ""
+                if e.code in (400,404) and "voice" in uz.casefold() and ("not found" in uz.casefold() or "does not exist" in uz.casefold()):
+                    self.halott.add(hang)       # a hangot törölték a fiókból: a listából másikat választunk
+                    if not self.hangok:
+                        self.hangok_frissit()
                 if e.code in (401,403,429):
                     self.szünet = time.monotonic() + 10
                 self.hiba = f"ElevenLabs hiba ({e.code})"

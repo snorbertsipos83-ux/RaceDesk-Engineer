@@ -59,7 +59,7 @@ from frissites import Frissito
 import lmu_telemetria
 
 import boxfal
-VERZIO = "4.0.13"
+VERZIO = "4.0.14"
 ALAP_PORT = 8765
 REST_ALAP = "http://127.0.0.1:6397"
 
@@ -1880,6 +1880,15 @@ class Kezelo(BaseHTTPRequestHandler):
             if m and m["kind"] in ("traffic", "spot", "flag") and not m.get("liveFlag"):
                 ttl=4 if m.get("code")=="sp_spin" else {"traffic": 1, "spot": 1.5, "flag": 5}[m["kind"]]
                 varj=min(varj,m["t"]+ttl-time.time())
+            if q.get("clips") and m and ny=="hu" and HANG.ket_hang():
+                # versenyigazgató / versenymérnök kész felvételekből: azonnal szól, kulcs és internet nélkül is
+                try:
+                    kesz, szunetek = HANG.csomag.hangok_uzenethez(m, getattr(MERNOK,"_my_number",""), szoveg)
+                except Exception:
+                    kesz, szunetek = [], []
+                if kesz:
+                    audio=[base64.b64encode(x).decode("ascii") for x in kesz]
+                    return self._kuld(200,"application/json",json.dumps(dict(audio=audio,gaps=szunetek)).encode())
             if q.get("clips") and m:
                 if ny=="hu" and m.get("code") in ("lap","pb") and hang:
                     import korhang, radiotar
