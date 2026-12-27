@@ -1974,6 +1974,13 @@ function gepiBeszel(){
 function stopSpeak(){
   for(const h of [...hangSor]) hangTorol(h,'cancelled');
   hangZarJelzes(false);
+  sargaUtan=null;
+}
+function vegigmondhato(h){
+  if(h!==aktivHang || !h.started || !h.audio || radioSt.engineer?.inPit) return false;
+  const c=h.m.code||'', maradt=h.audio.duration-h.audio.currentTime;
+  if(!(maradt>=0)) return false;
+  return /^sp_(left|right|three|clear)/.test(c) ? maradt<=1.5 : h.m.kind==='blue' ? maradt<=6 : c==='yellow_car' && maradt<=2.5;
 }
 function ervenyes(h){
   const m=h.m, st=radioSt, e=st.engineer||{}, c=m.code||'', sectors=e.yellowSectors||[];
@@ -1998,7 +2005,7 @@ function ervenyes(h){
   if(m.kind==='coach' && m.lesson && (st.me?.lap>m.lesson.lap+1 ||
       (st.me?.lap===m.lesson.lap+1 && st.me?.lapDist>=m.lesson.apex))) return false;
   if(m.kind==='coach' && e.mode==='qualifying' && st.me?.lapDist>st.trackLen*.1) return false;
-  if(e.mode==='qualifying' && ['pb','lap'].includes(m.kind) && st.me?.lapDist>st.trackLen*.12) return false;
+  if(e.mode==='qualifying' && ['pb','lap'].includes(m.kind) && st.me?.lapDist>st.trackLen*(h.started?.25:.12)) return false;
   const safety=e.safety||{};
   if(m.kind==='critical' && (!safety.critical || safety.warning!==c)) return false;
   if(safety.critical && (m.kind==='dmg'||m.kind==='traffic'||c==='green')) return false;
@@ -2014,6 +2021,8 @@ function ervenyes(h){
   if(c.startsWith('formacio') && e.phase!==3) return false;
   if(e.phase===8 && ['gaps','strat','rival','coach','pos','traffic','spot'].includes(m.kind)) return false;
   if(m.kind==='spot' && e.inPit) return false;
+  // A megkezdett rövid jelzést végigmondja: a félbevágott „Autó…” + „Tiszta balra” félreérthető.
+  if(vegigmondhato(h) && !safety.critical) return true;
   if(c==='urgent_range'&&(e.inPit||e.phase===8||!e.plan?.box?.urgent||e.plan.box.now!==st.me?.lap))return false;
   if(['window_only','required_last','strat_last','strat_window','fuel_box','fuel_low','strat_fcy_box','query_finish','query_window','query_pit'].includes(c)){
     const plan=e.plan?.box;
@@ -2113,7 +2122,7 @@ async function hangBetolt(h){
   }catch(e){ if(!h.vege) hangTorol(h,'unavailable'); }
   hangKov();
 }
-let coachAfter=0, clearSince=null;
+let coachAfter=0, clearSince=null, sargaUtan=null;
 function hangKov(){
   const now=performance.now(), eng=radioSt.engineer||{}, busy=eng.busy||eng.blueActive||eng.localYellow||
     eng.spotState?.bal||eng.spotState?.jobb||eng.incident||eng.yellowSectors?.length;
@@ -2160,7 +2169,7 @@ function hangKov(){
       hangTorol(x,'superseded');
   }
   if(aktivHang && h.m.code==='sector_yellow' && h.m.sector!==eng.mySector &&
-      ['sp_spin','sp_off','rejoin_local','rejoin_rc'].includes(aktivHang.m.code))return;
+      (['pos','gaps','lap','pb','rc','spot','dmg'].includes(aktivHang.m.kind) || ['rejoin_local','rejoin_rc'].includes(aktivHang.m.code)))return;   // távoli sárga: megvárja a mondat végét
   if(aktivHang && ['sector_clear','yellow_passed'].includes(h.m.code) && ['pb','lap','traffic','spot'].includes(aktivHang.m.kind)) return;
   if(aktivHang){
     const old=aktivHang;
@@ -2168,7 +2177,11 @@ function hangKov(){
     if(h.m.code==='yellow_car' && (['game_yellow','game_yellow_0','sector_yellow_here'].includes(old.m.code) ||
         (old.m.code==='sector_yellow' && hazardSector(h)===old.m.sector))) hangTorol(old,'superseded');
     else if(old.m.code==='impact' && hangSor.some(x=>x.m.code==='dmg')) hangTorol(old,'superseded');
-    else if(!['spot','traffic','pos','gaps'].includes(old.m.kind)) hangEsemeny(old,'paused');
+    else if(!['spot','traffic','pos','gaps'].includes(old.m.kind)){
+      // A köridőt megszakítás után elölről mondja, ne a szám közepétől.
+      if(['lap','pb'].includes(old.m.kind) && old.audio) old.audio.currentTime=0;
+      hangEsemeny(old,'paused');
+    }
     else hangTorol(old,'interrupted');
   }
   aktivHang=h;
@@ -2204,6 +2217,7 @@ function hangKov(){
     h.playedRun=run;
     if(!ervenyes(h)||performance.now()>=h.until){ end('expired'); return; }
     h.watch=performance.now()+10000+(isFinite(a.duration)?a.duration:90)*1000;
+    if(h.m.code==='yellow_car') sargaUtan=performance.now()+8000;
     hangEsemeny(h,h.started?'resumed':'playing'); h.started=true;
   };
   a.play().catch(err=>{
@@ -2222,6 +2236,8 @@ function hangFelvesz(m,lang,url,gepi,manual=false){
   const alongside=sides && ({sp_left:sides.bal,sp_right:sides.jobb,sp_three:sides.bal&&sides.jobb})[m.code];
   const priority=alongside?-3.75:m.priority??3;
   const h={m,lang,url,gepi,manual,garage:st.engineer?.garageMenu,added:now,p:priority,sid:st.engineer?.sessionId,until:now+1000*(ttl-age)};
+  // Több sárga autó egymás után: a kimondott mondat ugyanaz lenne, elég egyszer.
+  if(!manual && m.code==='yellow_car' && (sargaUtan!=null && now<sargaUtan || hangSor.some(x=>x.m.code==='yellow_car'&&ervenyes(x)))){ hangEsemeny(h,'duplicate'); return; }
   for(const x of [...hangSor]){
     if(manual||x.manual) continue;
     if(['slow_ahead','sp_slow','stopped_ahead'].includes(m.code) && m.target!=null && x.m.target===m.target &&
@@ -2243,6 +2259,7 @@ function hangFelvesz(m,lang,url,gepi,manual=false){
       hangTorol(x,'superseded');continue;
     }
     const side=/^sp_(left|right|three|clear)/;
+    if(m.code?.startsWith('sp_clear') && side.test(x.m.code) && !x.m.code.startsWith('sp_clear') && vegigmondhato(x)) continue;
     if(m.kind==='pos'&&x.m.kind==='pos' || m.kind==='critical'&&x.m.kind==='critical' ||
        ['pb','lap'].includes(m.kind)&&['pb','lap'].includes(x.m.kind) ||
        side.test(m.code)&&side.test(x.m.code) || m.kind==='traffic'&&x.m.kind==='traffic' ||
