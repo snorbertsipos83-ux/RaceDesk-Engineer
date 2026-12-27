@@ -264,8 +264,26 @@ class Csomag:
         return None
 
     # ---- a teljes üzenet ----
+    def szerep(self, m):
+        """Ki mondja az üzenetet, ha élőben kell elkészíteni?"""
+        kod = m.get("code") or ""
+        if kod in KODOK and kod != "game_yellow_0" or kod in ("sector_yellow", "sector_yellow_here", "game_yellow", "sector_clear", "multi_yellow"):
+            return IGAZGATO
+        if m.get("kind") == "rc" and m.get("rc"):
+            return self.kulcsok.get(_norm(self._cel_nelkul(m["rc"])), (IGAZGATO,))[0]
+        return MERNOK
+
+    @staticmethod
+    def _cel_nelkul(rc):
+        return re.sub(r"^car\s+#?\d+\s*[:, -]*\s*", "", " ".join(str(rc or "").split()), flags=re.I)
+
     def reszek(self, m, szamom="", szoveg=None):
-        """Rádióüzenet -> [(szerep, szöveg, szünet)], vagy [] ha nem rakható össze maradéktalanul."""
+        """Rádióüzenet -> [(szerep, szöveg, szünet)], vagy [] ha a kész felvételekből nem rakható össze maradéktalanul."""
+        d = self.darabok(m, szamom, szoveg)
+        return [(s, t, g) for s, t, g, _ in d] if all(x[3] for x in d) else []
+
+    def darabok(self, m, szamom="", szoveg=None):
+        """[(szerep, szöveg, szünet, felvétel vagy None)] – a None darabot élőben kell elkészíteni a szerep hangján."""
         kod, t = m.get("code") or "", m.get("hu") or m.get("text") or ""
         ki = None
         szektor = m.get("sector")
@@ -292,7 +310,7 @@ class Csomag:
             if h:
                 ki = self._igazgato(h, szamom)
         if ki is None and m.get("rc") and m.get("kind") == "rc" and kod != "track_limits":
-            s = re.sub(r"^car\s+#?\d+\s*[:, -]*\s*", "", " ".join(str(m["rc"]).split()), flags=re.I)
+            s = self._cel_nelkul(m["rc"])
             szerep, kesz = self.kulcsok.get(_norm(s), (None, None))
             if szerep == IGAZGATO:
                 ki = self._igazgato((["@"] if SAJAT.search(kesz) else []) + [kesz], szamom)
@@ -319,10 +337,8 @@ class Csomag:
         kesz = []
         for szerep, a, g in ki:
             b = a if (szerep, a) in self.fajlok else self._van(szerep, a)
-            if b is None:
-                return []
-            kesz.append((szerep, b, g))
-        return kesz
+            kesz.append((szerep, b or a, g, self.fajlok[(szerep, b)] if b else None))
+        return kesz if any(x[3] for x in kesz) else []
 
     def hangok_uzenethez(self, m, szamom="", szoveg=None):
         r = self.reszek(m, szamom, szoveg)

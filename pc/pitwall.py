@@ -59,7 +59,7 @@ from frissites import Frissito
 import lmu_telemetria
 
 import boxfal
-VERZIO = "4.0.14"
+VERZIO = "4.0.15"
 ALAP_PORT = 8765
 REST_ALAP = "http://127.0.0.1:6397"
 
@@ -1882,13 +1882,25 @@ class Kezelo(BaseHTTPRequestHandler):
                 varj=min(varj,m["t"]+ttl-time.time())
             if q.get("clips") and m and ny=="hu" and HANG.ket_hang():
                 # versenyigazgató / versenymérnök kész felvételekből: azonnal szól, kulcs és internet nélkül is
+                # ami nincs a csomagban (pl. „7 másodperces időbüntetés”), azt a beszélő hangján élőben pótoljuk
                 try:
-                    kesz, szunetek = HANG.csomag.hangok_uzenethez(m, getattr(MERNOK,"_my_number",""), szoveg)
+                    darabok = HANG.csomag.darabok(m, getattr(MERNOK,"_my_number",""), szoveg)
+                    hang = HANG.hang_id(HANG.csomag.szerep(m))
                 except Exception:
-                    kesz, szunetek = [], []
-                if kesz:
-                    audio=[base64.b64encode(x).decode("ascii") for x in kesz]
-                    return self._kuld(200,"application/json",json.dumps(dict(audio=audio,gaps=szunetek)).encode())
+                    darabok = []
+                hatar = time.monotonic()+varj
+                audio = []
+                for szerep, resz, _, kesz in darabok:
+                    if kesz is None:
+                        marad = hatar-time.monotonic()
+                        f = HANG.fajl(resz, ny, HANG.hang_id(szerep), marad, m.get("priority",2)) if marad>0 else None
+                        if not f:
+                            break
+                        with open(f,"rb") as fajl_:
+                            kesz = fajl_.read()
+                    audio.append(base64.b64encode(kesz).decode("ascii"))
+                if audio and len(audio)==len(darabok):
+                    return self._kuld(200,"application/json",json.dumps(dict(audio=audio,gaps=[d[2] for d in darabok])).encode())
             if q.get("clips") and m:
                 if ny=="hu" and m.get("code") in ("lap","pb") and hang:
                     import korhang, radiotar
@@ -1953,7 +1965,8 @@ class Kezelo(BaseHTTPRequestHandler):
                 HANG._lista_kert = time.monotonic()
                 HANG.hangok_frissit()
             return self._kuld(200, "application/json", json.dumps({"voices": HANG.hangok, "voice": HANG.hang_id("mernok"),
-                                                                   "spotter": HANG.hang_id("spotter"), "err": HANG.hiba}, ensure_ascii=False).encode())
+                                                                   "spotter": HANG.hang_id("spotter"), "igazgato": HANG.hang_id("igazgato"),
+                                                                   "elo": HANG.elo(), "err": HANG.hiba}, ensure_ascii=False).encode())
         if ut == "/lmutele/lista":
             # az LMU saját telemetriafájljai (menetenként egy .duckdb) – csak a gépen
             if not self._helyi():
@@ -2207,6 +2220,10 @@ class Kezelo(BaseHTTPRequestHandler):
             # API-kulcsot csak erről a gépről lehet beállítani
             if self._helyi() and "elevenlabs_hang_spotter" in adat:
                 b["elevenlabs_hang_spotter"] = str(adat["elevenlabs_hang_spotter"]).strip()
+            if self._helyi() and "elevenlabs_hang_igazgato" in adat:
+                b["elevenlabs_hang_igazgato"] = str(adat["elevenlabs_hang_igazgato"]).strip()
+            if self._helyi() and isinstance(adat.get("elo_hang"),bool):
+                b["elo_hang"] = adat["elo_hang"]
 
             if self._helyi() and ("elevenlabs_api_kulcs" in adat or "elevenlabs_hang" in adat):
                 if "elevenlabs_api_kulcs" in adat:
@@ -2451,7 +2468,7 @@ def hang_elokeszit(laps=False):
     """Csak az aktív nyelv és mérnökhang hiányzó felvételeit készítjük el."""
     if not HANG or not HANG.aktiv() or not MERNOK:
         return
-    if HANG.beall.get("radio_offline") is True:
+    if HANG.beall.get("radio_offline") is True or not HANG.elo():
         return
     HANG.hangok_frissit()
     ny = MERNOK.nyelv
@@ -2847,6 +2864,8 @@ def main():
     HANG._live_key=voice_key
     del ai_key,voice_key
     HANG.library = MERNOK.library
+    if HANG.kulcs() and HANG.elo():         # hogy induláskor is tudjuk, mely hangok vannak meg a fiókban
+        threading.Thread(target=HANG.hangok_frissit,daemon=True).start()
     global MUHOLD
     MUHOLD = Muhold(adatmappa())
     def radio_kuld(wav):

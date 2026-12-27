@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pc"))
@@ -128,6 +129,33 @@ class HangValasztas(unittest.TestCase):
         self.assertEqual(h.hang_id(), h.csomag.hangok["mernok"])
         h.hangok = [{"id": "masik", "name": "M"}]
         self.assertEqual(h.hang_id(), "masik")       # akinek nincs meg ez a hang, annál a sajátja generál
+
+    def test_kulon_igazgato_hang(self):
+        h = self.hang(elevenlabs_api_kulcs="x", elevenlabs_hang="m", elevenlabs_hang_igazgato="i")
+        h.hangok = [{"id": x, "name": x} for x in ("m", "i", h.csomag.hangok["igazgato"])]
+        self.assertEqual((h.hang_id(), h.hang_id("igazgato")), ("m", "i"))
+        h.beall["elevenlabs_hang_igazgato"] = ""
+        self.assertEqual(h.hang_id("igazgato"), h.csomag.hangok["igazgato"])
+        h.hangok = [{"id": "m", "name": "m"}]
+        self.assertEqual(h.hang_id("igazgato"), "m")
+
+    def test_elo_hang_kikapcsolva_nincs_keres(self):
+        with patch("hang.urllib.request.urlopen") as url:
+            h = self.hang(elevenlabs_api_kulcs="x", elevenlabs_hang="m", elo_hang=False)
+            self.assertIsNone(h.fajl("Ehhez nincs felvétel.", "hu", varj=.05))
+            self.assertEqual(h.clips(None, "Ehhez sincs felvétel.", "hu", "m", .05), [])
+            self.assertTrue(h.aktiv() and h.csomag.reszek({"kind": "spot", "code": "sp_left", "hu": "Autó balról!"}))
+            url.assert_not_called()
+
+    def test_ki_beszel(self):
+        c = self.hang().csomag
+        for m, sz in (({"kind": "rc", "rc": "7 second time penalty for exceeding track limits"}, "igazgato"),
+                      ({"kind": "rc", "rc": "Some brand new message"}, "igazgato"), ({"kind": "rc", "rc": "Low fuel"}, "mernok"),
+                      ({"kind": "flag", "code": "sector_yellow"}, "igazgato"), ({"kind": "engineer", "code": ""}, "mernok")):
+            self.assertEqual(c.szerep(m), sz, m)
+        d = c.darabok({"kind": "rc", "rc": "7 second time penalty for exceeding track limits", "hu": ""}, "8")
+        self.assertEqual([(t, bool(a)) for _, t, _, a in d],
+                         [("8-es autó.", True), ("7 másodperces időbüntetés", False), ("pályaelhagyásért.", True)])
 
 
 if __name__ == "__main__":

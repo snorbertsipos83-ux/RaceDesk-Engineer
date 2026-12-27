@@ -76,17 +76,31 @@ class Hang:
         """Szólhat-e az előre elkészített két hang (kikapcsolható: "ket_hang": false)."""
         return self.csomag is not None and self.beall.get("ket_hang", True) is not False
 
+    def elo(self):
+        """Készülhet-e élőben új hang? Kikapcsolva csak az előre elkészített és a már elmentett felvételek szólnak."""
+        return self.beall.get("elo_hang", True) is not False
+
+    def _torolt(self, v):
+        """A beállított hang már nincs a fiókban."""
+        return v in self.halott or bool(self.hangok) and not any(h["id"] == v for h in self.hangok)
+
+    def _csomag_hang(self, szerep):
+        """A csomag hangja, ha élőben is elérhető a fiókban, vagy ha úgysem generálunk."""
+        v = self.csomag.hangok.get(szerep, "") if self.ket_hang() else ""
+        if v and v not in self.halott and (not self.kulcs() or self.beall.get("radio_offline") or any(h["id"] == v for h in self.hangok)):
+            return v
+        return ""
+
     def hang_id(self, szerep="mernok"):
-        """A mérnök és a spotter külön hangot kaphat; ha a spotteré nincs megadva, a mérnökét használja."""
+        """A versenyigazgató és a versenymérnök (aki a spotter is) hangja. Ha az igazgatóé nincs meg, a mérnöké szól."""
+        if szerep == "igazgato":
+            v = (self.beall.get("elevenlabs_hang_igazgato") or "").strip()
+            return (v if v and not self._torolt(v) else "") or self._csomag_hang("igazgato") or self.hang_id()
         v = ""   # mint a valóságban (F1, WEC): minden a versenymérnök hangján szól, külön spotter-hang nincs
         v = v or (self.beall.get("elevenlabs_hang") or "").strip()
-        if v in self.halott:
+        if v and self.kulcs() and not self.beall.get("radio_offline") and self._torolt(v):
             v = ""
-        if not v and self.ket_hang():
-            # nincs (már) kiválasztott hang: a csomag mérnökhangja, ha élőben is elérhető, vagy ha úgysem generálunk
-            m = self.csomag.hangok.get("mernok", "")
-            if m and m not in self.halott and (not self.kulcs() or self.beall.get("radio_offline") or any(h["id"] == m for h in self.hangok)):
-                return m
+        v = v or self._csomag_hang("mernok")
         if not v and self.hangok:
             factory=next((k[2] for k in self.gyari if k[0]=="hu"),"")
             v = next((h["id"] for h in self.hangok if h["id"]==factory),self.hangok[0]["id"])
@@ -100,7 +114,7 @@ class Hang:
     def allapot(self):
         # ttsKulcs: van ElevenLabs-kulcs – ilyenkor a gépen csak az ElevenLabs beszél (gépi hang soha, tartaléknak sem)
         return {"tts": self.aktiv() and bool(self.hang_id()), "ttsKulcs": bool(self.kulcs()), "ttsErr": self.hiba,
-                "localRadio": bool(self.beall.get("radio_offline"))}
+                "localRadio": bool(self.beall.get("radio_offline")), "eloHang": self.elo()}
 
     # ---------------- hanglista ----------------
     def hangok_frissit(self):
@@ -147,7 +161,7 @@ class Hang:
         with self.lock:
             if os.path.isfile(ut):
                 return ut
-            if not self.kulcs() or self.beall.get("radio_offline") or time.monotonic() < self.szünet:
+            if not self.kulcs() or not self.elo() or self.beall.get("radio_offline") or time.monotonic() < self.szünet:
                 return None
             munka = self.folyamatban.get(ut)
             if not munka:
@@ -184,9 +198,10 @@ class Hang:
         priority = (message or {}).get("priority",2)
         paths = [self._kulcs_fajl(part,lang,voice) for part in parts]
         missing = {path:part for path,part in zip(paths,parts) if not os.path.isfile(path)}
-        if self.beall.get("radio_offline") and missing and os.path.isfile(whole):
+        helyi = self.beall.get("radio_offline") or not self.elo()
+        if helyi and missing and os.path.isfile(whole):
             return [whole]
-        if self.beall.get("radio_offline") and missing:
+        if helyi and missing:
             if self.library:
                 self.library.count("miss")
             return []
@@ -222,7 +237,7 @@ class Hang:
                     continue
                 munka["p"] = -1
             try:
-                if not self.kulcs() or self.beall.get("radio_offline") or not self.aktiv() or not self.szünet <= time.monotonic() < munka["hatar"]:
+                if not self.kulcs() or not self.elo() or self.beall.get("radio_offline") or not self.aktiv() or not self.szünet <= time.monotonic() < munka["hatar"]:
                     continue
                 test = {"text": kiejtes(szoveg, nyelv), "model_id": self.modell(), "language_code": nyelv,
                         "voice_settings": {"stability": 0.55, "similarity_boost": 0.75, "speed": 1.08}}

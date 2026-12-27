@@ -242,6 +242,7 @@ tr.sel td{background:rgba(255,255,255,.10)!important;box-shadow:inset 0 2px 0 #f
 .btns button:focus,#keyRow button:focus{outline:3px solid var(--me)}
 .btns button.prim{background:var(--me);color:#001;border-color:var(--me)}
 #keyRow,#elRow,#numRow{display:flex;gap:8px;padding:10px 12px 0}
+#elRow{flex-wrap:wrap}#elRow input{min-width:220px}#eloRow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px 0}
 #jatekRow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 12px 0}
 #jatekRow select,#jatekRow input{background:#0a0d11;color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:9px;font:inherit;font-size:16px}
 #jatekRow button{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:9px 16px;font:inherit;font-size:17px;font-weight:700;cursor:pointer}
@@ -249,7 +250,7 @@ tr.sel td{background:rgba(255,255,255,.10)!important;box-shadow:inset 0 2px 0 #f
 #numRow button{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:10px 16px;font:inherit;font-size:17px;font-weight:700;cursor:pointer}
 #elRow input{flex:1;background:#0a0d11;color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:10px;font:inherit;font-size:16px}
 #elRow select,#elVoiceSp{background:#0a0d11;color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:8px;font:inherit;font-size:15px;max-width:280px}
-#elRow button{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:10px 16px;font:inherit;font-size:17px;font-weight:700;cursor:pointer}
+#elRow button,#eloRow button{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:10px 16px;font:inherit;font-size:17px;font-weight:700;cursor:pointer}
 #keyRow input{flex:1;background:#0a0d11;color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:10px;font:inherit;font-size:16px}
 .deb{padding:6px 16px;overflow:auto;height:calc(100% - 32px);font-size:18px;line-height:1.5}
 .deb h4{color:var(--me);margin:12px 0 4px;font-size:18px;letter-spacing:1px}
@@ -502,7 +503,8 @@ footer{color:#c7d4e5;font-size:3vw;border-top:1px solid #2b4668}#dots{display:fl
         <div id="engStatus">–</div>
         <div class="btns"><button id="bDeb" class="prim">Kiértékelés most (OK)</button><button id="bLang">Nyelv: magyar</button><button id="bVoice">Hang ezen az eszközön: BE</button><button id="bVolDn">Hangerő −</button><button id="bVolUp">Hangerő +</button><button id="bVoiceTest">Hangpróba</button></div>
         <div id="keyRow"><input id="keyIn" type="password" autocomplete="off" placeholder="Anthropic API-kulcs (csak a gépről menthető)"><button id="bKey">Kulcs mentése</button></div>
-        <div id="elRow"><input id="elIn" type="password" autocomplete="off" placeholder="ElevenLabs API-kulcs (csak a gépről menthető)"><select id="elVoice" title="Mérnök hangja"><option value="">Mérnök hangja…</option></select><button id="bEl">Mentés</button></div>
+        <div id="elRow"><input id="elIn" type="password" autocomplete="off" placeholder="ElevenLabs API-kulcs (csak a gépről menthető)"><select id="elVoice" title="Mérnök hangja"><option value="">Mérnök hangja…</option></select><select id="elVoiceIg" title="Versenyigazgató hangja"><option value="">Versenyigazgató hangja…</option></select><button id="bEl">Mentés</button></div>
+        <div id="eloRow"><button id="bElo">Élő ElevenLabs-hang: BE</button> <span id="eloInfo" class="small"></span></div>
         <div id="whlRow"><span class="small">🎙 Kormány rádiógomb:</span> <b id="whlGomb">–</b> <button id="bWhl">Gomb beállítása</button><button id="bWhlDel">Törlés</button> <span id="whlInfo" class="small"></span></div>
         <div id="whlHangRow"><span class="small">🔇 Hang ki/be gomb (kormány / gombdoboz):</span> <b id="whlHang">–</b> <button id="bWhlH">Gomb beállítása</button><button id="bWhlHDel">Törlés</button> <span id="whlHInfo" class="small"></span></div>
         <div id="jatekRow"><span class="small">🎮 Játék:</span> <select id="jatekSel"><option value="lmu">Le Mans Ultimate</option><option value="iracing">iRacing</option><option value="gt7">Gran Turismo 7 (PlayStation)</option></select> <input id="gt7Ip" inputmode="decimal" autocomplete="off" placeholder="PlayStation IP-címe (pl. 192.168.1.50)"><button id="bJatek">Mentés</button> <span id="jatekInfo" class="small"></span></div>
@@ -2496,7 +2498,7 @@ function installDesk(profile){
     <div class="page" id="settingsPage"></div>`);
   const settings=[
     ['Hang és nyelv','Audio and language',['bLang','bVoice','bVolDn','bVolUp','bVoiceTest']],
-    ['AI és mérnöki hang','AI and voice',['keyRow','elRow']],
+    ['AI és mérnöki hang','AI and voice',['keyRow','elRow','eloRow']],
     ['Vezérlők','Controls',['whlRow','whlHangRow']],
     ['Játék és autó','Game and car',['jatekRow']]];
   for(const [hu,en,ids] of settings){
@@ -2671,7 +2673,13 @@ function kulcsAllapotFrissit(){ fetch('/helyi').then(r=>r.json()).then(j=>{ if(j
 function hangLista(){ fetch('/tts/hangok').then(r=>r.json()).then(j=>{ const v=j.voices||[];
     const tolt=(id,cim,valasztott)=>{ $(id).innerHTML='<option value="">'+(v.length?cim:(curLang==='en'?'(enter key first)':'(előbb a kulcs)'))+'</option>'+
       v.map(h=>`<option value="${h.id}"${h.id===valasztott?' selected':''}>${cim.replace('…','')}: ${h.name.replace(/</g,'&lt;')}</option>`).join(''); };
-    tolt('elVoice', curLang==='en'?'Engineer voice…':'Mérnök hangja…', j.voice); }).catch(()=>{}); }
+    tolt('elVoice', curLang==='en'?'Engineer voice…':'Mérnök hangja…', j.voice);
+    tolt('elVoiceIg', curLang==='en'?'Race director voice…':'Versenyigazgató hangja…', j.igazgato); eloJelzo(j.elo!==false); }).catch(()=>{}); }
+let ELO_HANG=true;
+function eloJelzo(be){ ELO_HANG=be; const en=curLang==='en';
+  $('bElo').textContent=(en?'Live ElevenLabs voice: ':'Élő ElevenLabs-hang: ')+(be?(en?'ON':'BE'):(en?'OFF':'KI'));
+  $('eloInfo').textContent=be?(en?'Prerecorded clips play first, only missing lines are generated with the selected voices (uses credits).':'Előbb a kész felvételek szólnak, csak a hiányzó mondatokat generálja a kiválasztott hangokkal (kreditet használ).')
+    :(en?'Only prerecorded clips play. Other messages appear on screen only.':'Csak a kész felvételek szólnak. A többi üzenet csak a képernyőn jelenik meg.'); }
 // ---------- első indítás: a saját API-kulcsok (csak a gépen) ----------
 function udvozles(j){
   if(j.udvozles_kesz || j.kulcs_anthropic || j.kulcs_eleven) return;
@@ -2812,7 +2820,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   // az API-kulcs mezőt csak a PC-n mutatjuk (tévén / telefonon nincs értelme, ott a szerver el sem fogadná)
   // csak a PC-n: API-kulcs, mérnök-állapot (tudásbázis, AI, szabály alapú rádió) és hangpróba
   // a telefon és a tévé csak követi az adatokat: a vezérlés, a hang és az archívum csak a gépen (fő program) van
-  const csakPC=['coachOpen','jatekRow','keyRow','elRow','teleMentRow','msgRow','whlRow','whlHangRow','engStatus','bVoiceTest','bDeb','bVoice','bVolDn','bVolUp','hVol']; csakPC.forEach(id=>$(id).style.display='none');
+  const csakPC=['coachOpen','jatekRow','keyRow','elRow','eloRow','teleMentRow','msgRow','whlRow','whlHangRow','engStatus','bVoiceTest','bDeb','bVoice','bVolDn','bVolUp','hVol']; csakPC.forEach(id=>$(id).style.display='none');
   fetch('/helyi').then(r=>r.json()).then(j=>{ if(j&&j.helyi){ udvozles(j); kulcsJelzo(j); frissitesFigyel(); csakPC.forEach(id=>$(id).style.display=''); window.HELYI=true; if(j.jatek) $('jatekSel').value=j.jatek; $('gt7Ip').value=j.gt7_ip||''; jatekIp(); hangGazdaLeszek(); hangLista();
     $('tabArch').style.display=''; installDesk(j); hangKijelzo(); } }).catch(()=>{});
   $('bTeleMent').onclick=()=>{ $('teleMentInfo').textContent='…'; post('/telemetria/ment',{}).then(r=>r&&r.json?r.json():r).then(j=>{
@@ -2871,7 +2879,8 @@ document.addEventListener('DOMContentLoaded',()=>{
   // hangválasztás: azonnal mentjük, és bemutatjuk a kiválasztott hangot
   const valaszt=(id,kulcs)=>{ $(id).onchange=()=>{ const v=$(id).value; if(!v) return; const b={}; b[kulcs]=v;
     post('/beallitas',b).then(()=>{ TTS_ON=true; setTimeout(()=>hangLejatsz(`/tts?proba=1&l=${curLang}&v=${encodeURIComponent(v)}&r=${Date.now()}`, null, true), 300); }); }; };
-  valaszt('elVoice','elevenlabs_hang');
+  valaszt('elVoice','elevenlabs_hang'); valaszt('elVoiceIg','elevenlabs_hang_igazgato');
+  $('bElo').onclick=()=>{ const be=!ELO_HANG; post('/beallitas',{elo_hang:be}).then(()=>eloJelzo(be)); };
   $('bEl').onclick=()=>{ const k=$('elIn').value.trim(), v=$('elVoice').value; const b={}; if(k) b.elevenlabs_api_kulcs=k; if(v) b.elevenlabs_hang=v;
     post('/beallitas',b).then(()=>{ $('elIn').value=''; kulcsAllapotFrissit(); setTimeout(hangLista,1500); setTimeout(hangLista,6000); }); };
   // a nyelv eszközönként külön; a PC-n átállítva az AI-mérnök is azon a nyelven ír
