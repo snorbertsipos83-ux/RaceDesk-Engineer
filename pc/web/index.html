@@ -2169,7 +2169,7 @@ function hangKov(){
       hangTorol(x,'superseded');
   }
   if(aktivHang && h.m.code==='sector_yellow' && h.m.sector!==eng.mySector &&
-      ['sp_spin','sp_off','rejoin_local','rejoin_rc'].includes(aktivHang.m.code))return;
+      (['pos','gaps','lap','pb','rc','spot','dmg'].includes(aktivHang.m.kind) || ['rejoin_local','rejoin_rc'].includes(aktivHang.m.code)))return;   // távoli sárga: megvárja a mondat végét
   if(aktivHang && ['sector_clear','yellow_passed'].includes(h.m.code) && ['pb','lap','traffic','spot'].includes(aktivHang.m.kind)) return;
   if(aktivHang){
     const old=aktivHang;
