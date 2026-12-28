@@ -311,3 +311,14 @@ const has=(id,status)=>events.some(e=>e.id===id&&e.status===status);
   run('stopSpeak()');
   console.log("Radio scheduler OK");
 })().catch(err=>{console.error(err); process.exitCode=1;});
+
+{
+  const start = html.indexOf("function wearHtml(");
+  const end = html.indexOf("return out.join(''); }", start);
+  assert(start > 0 && end > start);
+  const wear = vm.runInNewContext("("+html.slice(start,end+"return out.join(''); }".length)+")",{curLang:"hu"});
+  for(const [damage,color] of [[0,"green"],[.005,"green"],[.01,"orange"],[.4,"red"]]){
+    const result = wear({suspension:[damage,0,0,0],body:{aero:damage}});
+    assert.equal(result.split("var(--"+color+")").length,3);
+  }
+}

@@ -782,6 +782,7 @@ class Mernok:
             self._forgalom_utan = 0
             self._yellow_group = set()
             self._slow_calls = {}
+            self._tavoli_sarga = {}
             self.garage=edzo.Garage()
             self._erzes_ota_kor=0
             self._sarga_all, self.sarga_szektorok, self._sarga_autok = {}, [], {}
@@ -1300,8 +1301,11 @@ class Mernok:
         box = bool(me_car.get("inPit"))
         hang = self.beall.get("szektor_sarga_hang", True) and not box
         previous = getattr(self,"_yellow_group",set())
+        remaining = set()
         if previous and (not previous.issubset(aktiv) or sajat in previous):
-            for i in previous & aktiv:
+            # A queued group announcement becomes invalid when the group changes.
+            remaining = previous & aktiv
+            for i in remaining:
                 if i in allapot:
                     allapot[i]["jelzett"] = False
             self._yellow_group = set()
@@ -1329,9 +1333,9 @@ class Mernok:
                 a["jelzett"] = True
         # Távoli szektor villogó sárgája: ugyanazt a szektort 45 mp-en belül nem mondjuk újra (a sajátodat mindig).
         szolt = self.__dict__.setdefault("_tavoli_sarga", {})
-        remote = [i for i in remote if not 0 <= most - szolt.get(i, -100) < 45]
-        if len(remote) == 1:
-            szolt[remote[0]] = most
+        remote = [i for i in remote if i in remaining or not 0 <= most - szolt.get(i, -100) < 45]
+        for sector in remote:
+            szolt[sector] = most
         if len(remote)==1:
             self.mond(self.T("sector_yellow", s=remote[0]), "flag")
         elif remote:
@@ -1608,7 +1612,7 @@ class Mernok:
         last=calls.get(vehicle)
         # A kimondott mondat autónként azonos: ugyanarra az autóra 25, egy másikra 8 mp-en belül nem ismételjük
         # (a közvetlenül előtted lévő másik autóra viszont mindig szólunk).
-        if last and now-last[0]<25 or any(now-t<8 and (code!="sp_slow" or k=="sp_slow") for t,k in calls.values()):
+        if (last and now - last[0] < 25) or (code != "sp_slow" and any(now - t < 8 for t, _ in calls.values())):
             return False
         calls[vehicle]=(now,code)
         text=self.T(code,**kw)

@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
     private LinearLayout panel;
     private TextView status;
     private EditText ipField;
-    private volatile boolean searching = false;
+    private int connectionGeneration; // Only accessed on the UI thread.
     private String currentHost = null;
     private TextToSpeech tts;
     private volatile boolean ttsReady = false;
@@ -191,7 +191,10 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView v, WebResourceRequest req, WebResourceError err) {
                 if (req.isForMainFrame()) {
-                    ui.postDelayed(() -> showSearch("A kapcsolat megszakadt a géppel. Újrakeresés…", true), 1500);
+                    final int request = connectionGeneration;
+                    ui.postDelayed(() -> {
+                        if (request == connectionGeneration) showSearch("A kapcsolat megszakadt a géppel. Újrakeresés…", true);
+                    }, 1500);
                 }
             }
         });
@@ -285,6 +288,7 @@ public class MainActivity extends Activity {
     }
 
     private void open(String host) {
+        connectionGeneration++;
         currentHost = host;
         prefs().edit().putString("host", host).apply();
         panel.setVisibility(View.GONE);
@@ -295,10 +299,12 @@ public class MainActivity extends Activity {
     }
 
     private void tryManual(String ip) {
+        final int request = ++connectionGeneration;
         status.setText("Kapcsolódás: " + ip + " …");
         new Thread(() -> {
             boolean ok = ping(ip, 1500);
             ui.post(() -> {
+                if (request != connectionGeneration) return;
                 if (ok) open(ip);
                 else status.setText("Nem válaszol: " + ip + "\nFut a gépen a RaceDesk-Engineer? Engedélyezted a tűzfalon?");
             });
@@ -306,21 +312,20 @@ public class MainActivity extends Activity {
     }
 
     private void startSearch() {
-        if (searching) return;
-        searching = true;
+        final int request = ++connectionGeneration;
         new Thread(() -> {
             String found = null;
             String last = prefs().getString("host", "");
             if (!last.isEmpty() && ping(last, 800)) found = last;
             if (found == null) found = scan();
             final String f = found;
-            searching = false;
             ui.post(() -> {
+                if (request != connectionGeneration) return;
                 if (f != null) open(f);
                 else {
                     status.setText("Nem találom a gépet. 5 másodperc múlva újra keresem…");
                     ui.postDelayed(() -> {
-                        if (currentHost == null && panel.getVisibility() == View.VISIBLE) startSearch();
+                        if (request == connectionGeneration && currentHost == null && panel.getVisibility() == View.VISIBLE) startSearch();
                     }, 5000);
                 }
             });
@@ -414,6 +419,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        connectionGeneration++;
         if (tts != null) tts.shutdown();
         super.onDestroy();
     }

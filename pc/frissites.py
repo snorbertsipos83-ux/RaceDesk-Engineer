@@ -6,6 +6,7 @@ ha egy is eltér, az egész frissítést eldobjuk. A letöltés a frissites_var 
 újraindításkor (a futó program fájljait nem írjuk felül menet közben).
 """
 import hashlib
+import re
 import json
 import os
 import subprocess
@@ -78,30 +79,47 @@ class Frissito:
 
     def kulonbseg(self, jegyzek):
         """(letöltendő relatív utak, törlendők, összméret) – a helyi fájlok lenyomata alapján."""
+        files = jegyzek.get("fajlok")
+        required = {"pitwall.py", "mernok.py", "frissites.py", "web/index.html", "web/auto3d.js"}
+        if not isinstance(files, dict) or not required.issubset(files):
+            raise ValueError("Hiányos frissítési fájllista")
+        seen = set()
+        for rel, item in files.items():
+            if (not isinstance(rel, str) or not rel or rel.casefold() in seen
+                    or any(c in rel for c in ("\\", ":", "\x00"))
+                    or any(not part or part.endswith((".", " ")) for part in rel.split("/"))
+                    or not isinstance(item, dict)
+                    or not re.fullmatch("[a-f0-9]{64}", str(item.get("sha256", "")))
+                    or type(item.get("meret", 0)) is not int or item.get("meret", 0) < 0):
+                raise ValueError("Hibás fájl a frissítési jegyzékben")
+            seen.add(rel.casefold())
         kell, meret = [], 0
-        for rel, adat in jegyzek.get("fajlok", {}).items():
-            if ".." in rel.split("/") or rel.startswith("/"):
-                continue
+        for rel, adat in files.items():
             helyi = os.path.join(self.app, rel)
             if not os.path.isfile(helyi) or _lenyomat_fajl(helyi) != adat["sha256"]:
                 kell.append(rel)
                 meret += adat.get("meret", 0)
-        torol = []
-        for gyoker, mappak, fajlok in os.walk(self.app):
-            mappak[:] = [m for m in mappak if m != "__pycache__"]
-            for f in fajlok:
-                rel = os.path.relpath(os.path.join(gyoker, f), self.app).replace(os.sep, "/")
-                if rel not in jegyzek.get("fajlok", {}) and (rel.endswith(".py") or rel.startswith("web/")):
-                    torol.append(rel)
-        return kell, torol, meret
+        # Absence alone never authorizes deleting a locally installed file.
+        return kell, [], meret
 
     def ellenoriz(self):
         if not telepitett():
             return self.adatok()
-        j = json.loads(_letolt(JEGYZEK_URL))
-        uj = j.get("verzio")
-        teljes = int(j.get("indito_min", 1)) > int(os.environ.get("RACEDESK_INDITO", "1") or 1)
-        kell, torol, meret = self.kulonbseg(j) if not teljes else ([], [], 0)
+        try:
+            j = json.loads(_letolt(JEGYZEK_URL))
+            uj = j["verzio"]
+            if not isinstance(uj, str) or verzio_tuple(uj) == (0,) or not j.get("forras"):
+                raise ValueError("Hibás frissítési jegyzék")
+            teljes = int(j.get("indito_min", 1)) > int(os.environ.get("RACEDESK_INDITO", "1") or 1)
+            kell, torol, meret = self.kulonbseg(j)
+            if teljes:
+                kell, torol, meret = [], [], 0
+        except Exception as exc:
+            with self.lock:
+                self.jegyzek = self.terv = None
+                self.allapot.update(uj=None, fajlok=0, meret=0, teljes_kell=False, telepito=None,
+                                    hiba=f"Nem sikerült ellenőrizni: {exc}"[:200])
+            raise
         with self.lock:
             self.jegyzek = j
             self.terv = (kell, torol)

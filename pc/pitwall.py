@@ -59,7 +59,7 @@ from frissites import Frissito
 import lmu_telemetria
 
 import boxfal
-VERZIO = "4.0.16"
+VERZIO = "4.0.17"
 ALAP_PORT = 8765
 REST_ALAP = "http://127.0.0.1:6397"
 
@@ -741,39 +741,9 @@ class Feldolgozo:
         self._ment()
 
     def serules_friss(self, en, autok):
-        """A REST "wearables" a játék javító-menüjének adata, és javítás után nem mindig frissül.
-        Ha a boxban javítottak (a karosszéria-sérülés csökkent / a levált rész visszakerült), vagy a boxkiállás óta
-        a REST-érték változatlan, a régi (javítás előtti) futómű/aero sérülést nem mutatjuk tovább."""
-        w = self.serules_rest
-        if not isinstance(w, dict) or not en:
-            return w
-        sajat = next((a for a in autok if a.get("me")), {})
-        bent, kiall = bool(sajat.get("inPit")), sajat.get("pits", 0)
-        self.utolso_boxban = bent
-        d = en.get("damage") or {}
-        dent = sum(d.get("dent") or []) + (5 if d.get("detached") else 0)
-        lenyomat = json.dumps({k: w.get(k) for k in ("suspension", "body")}, sort_keys=True)
-        allapot = getattr(self, "_jav", None)
-        if allapot is None:
-            allapot = self._jav = {"pits": kiall, "dent": dent, "boxban": bent, "regi": None}
-        javitas = dent < allapot["dent"]                                  # a karosszéria-sérülés csak javítással csökken
-        if javitas or (dent == 0 and ((allapot["boxban"] and not bent) or kiall > allapot["pits"])):
-            # boxkiállás vége / javítás: az addigi REST-értéket "régi"-nek jelöljük, amíg a játék nem ad újat
-            allapot["regi"] = lenyomat
-        allapot.update(pits=kiall, dent=dent, boxban=bent)
-        if allapot["regi"] is not None and lenyomat != allapot["regi"]:
-            allapot["regi"] = None                                        # a játék frissítette: ismét megbízható
-        if allapot["regi"] is not None and lenyomat == allapot["regi"] and not bent:
-            w = dict(w)
-            # „Javítva” csak akkor, ha volt is mit javítani (sértetlen autóval kihajtva ne írja ki)
-            volt = any(type(x) in (int, float) and x > 0.005 for x in [*(w.get("suspension") if isinstance(w.get("suspension"), list) else []),
-                                                                       w["body"].get("aero") if isinstance(w.get("body"), dict) else 0])
-            w["suspension"] = [0.0, 0.0, 0.0, 0.0] if isinstance(w.get("suspension"), list) else w.get("suspension")
-            if isinstance(w.get("body"), dict):
-                w["body"] = dict(w["body"], aero=0.0)
-            w.pop("tires", None)
-            w["javitva"] = volt
-        return w
+        """A box elhagyása nem igazolja a javítást. A mért értékeket megőrizzük."""
+        self.utolso_boxban = any(a.get("me") and a.get("inPit") for a in autok)
+        return self.serules_rest
 
     def szarny_figyel(self, w, en):
         """Letört-e a hátsó szárny. A játék 18 alkatrészjelzőjéből a hatodik a hátsó szárny (élőben igazolva, 2026-12-23):
@@ -1250,7 +1220,7 @@ class Feldolgozo:
                 self.garazs_rest=self.idojaras_rest=None
                 self.allas_rest={}
                 self.serules_menet = menet
-                self.serules_rest = self._jav = None
+                self.serules_rest = None
                 self.serules_jel = None
             if jel != self.serules_jel:
                 self.serules_jel = jel
@@ -2916,6 +2886,8 @@ def main():
             threading.Thread(target=webapp_ablak, args=(port,), daemon=True).start()
         if os.environ.get("RACEDESK_TELEPITES"):     # telepített (konzol nélküli) változat: az ablak bezárása = kilépés
             threading.Thread(target=GEP_ABLAK.figyel, daemon=True).start()
+        if "_inditas_kesz" in globals():
+            _inditas_kesz()
         srv.serve_forever()
     except KeyboardInterrupt:
         pass

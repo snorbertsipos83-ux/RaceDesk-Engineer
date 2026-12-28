@@ -1443,7 +1443,7 @@ const DMG_POLY=[[[.56,1],[-.56,1],[-.56,2.32],[.56,2.32]],[[.56,1],[.98,1],[1,1.
 function dmgSzin(v){ return v>=2?'#ff4d4d':v>=1?'#ff9a3c':'#2a3a30'; }
 function wearHtml(w){ // REST "wearables" (RepairAndRefuel): suspension és body.aero = sérülés 0..1 (0 = ép), brakes = betét maradék (m)
   if(!w||typeof w!=='object') return '';
-  const pc=v=>Math.round(v*100)+'%', szin=v=>v>=0.4?'var(--red)':v>0.02?'var(--orange)':'var(--green)', out=[];
+  const pc=v=>Math.round(v*100)+'%', szin=v=>v>=0.4?'var(--red)':v>0.005?'var(--orange)':'var(--green)', out=[];
   if(Array.isArray(w.suspension)&&w.suspension.length===4){ const s=w.suspension; const ep=s.every(v=>v<=0.005);
     out.push(`<div>Futómű: <b style="color:${ep?'var(--green)':szin(Math.max(...s))}">${ep?'ép':(curLang==='en'?['FL','FR','RL','RR']:['BE','JE','BH','JH']).map((k,i)=>k+' '+pc(s[i])).join(' · ')+' sérült'}</b></div>`); }
   const aero=w.body&&typeof w.body.aero==='number'?w.body.aero:null;
@@ -1473,7 +1473,7 @@ function autoReszlet(){
     t=(en?['Front','Front left','Left side','Rear left','Rear','Rear right','Right side','Front right']:['Elöl','Bal elöl','Bal oldal','Bal hátul','Hátul','Jobb hátul','Jobb oldal','Jobb elöl'])[i]+': '+(en?['intact','light damage','heavy damage']:['ép','enyhe sérülés','erős sérülés'])[baj]; }
   else { const i=+k.slice(5), w=(d.wheels||[])[i]||{}, f=Array.isArray(r?.suspension)?r.suspension[i]:null; baj=w.detached?2:w.flat?1:0;
     t=(en?['Front left wheel','Front right wheel','Rear left wheel','Rear right wheel']:['Bal első kerék','Jobb első kerék','Bal hátsó kerék','Jobb hátsó kerék'])[i]+': '+(w.detached?(en?'lost':'levált'):w.flat?(en?'puncture':'defekt'):(en?'intact':'ép'));
-    if(typeof f==='number'){ t+=(en?' · suspension: ':' · futómű: ')+(f<=.005?(en?'intact':'ép'):Math.round(f*100)+(en?'% damage':'% sérült')); baj=Math.max(baj,f>=.4?2:f>.02?1:0); } }
+    if(typeof f==='number'){ t+=(en?' · suspension: ':' · futómű: ')+(f<=.005?(en?'intact':'ép'):Math.round(f*100)+(en?'% damage':'% sérült')); baj=Math.max(baj,f>=.4?2:f>.005?1:0); } }
   if(el.textContent!==t) el.textContent=t; el.style.color=!k?'':baj>1?'var(--red)':baj?'var(--orange)':'var(--txt)'; }
 function drawDamage(st){
   const d=(st.me||{}).damage; $('dmgBox').style.visibility=d?'':'hidden'; if(!d) return;

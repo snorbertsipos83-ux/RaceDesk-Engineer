@@ -190,7 +190,7 @@ class Archivum:
         try:
             with gzip.open(os.path.join(self.mappa, "nyom", str(int(sid)), f"{int(kor)}.json.gz"), "rt", encoding="utf-8") as f:
                 return json.load(f)
-        except (OSError, ValueError, TypeError):
+        except (OSError, EOFError, ValueError, TypeError):
             return None
 
     # ------------------------------------------------------------------ régi napló importja
@@ -399,7 +399,7 @@ class Archivum:
                 par.append(auto)
         with self.lock:
             sorok = self.db.execute(f"""SELECT k.szakasz_id, k.kor, k.ido, s.datum, s.szakasz FROM korok k JOIN szakaszok s ON s.id=k.szakasz_id
-                                       WHERE {' AND '.join(felt)} ORDER BY k.ido LIMIT 12""", par).fetchall()
+                                       WHERE {' AND '.join(felt)} ORDER BY k.ido, k.id""", par).fetchall()
         for r in sorok:
             if kiveve and (r["szakasz_id"], r["kor"]) == tuple(kiveve):
                 continue
@@ -412,7 +412,7 @@ class Archivum:
         """A szakasz utolsó tiszta, teljes köreinek nyomai (a vezetés egyenletességéhez)."""
         with self.lock:
             sorok = self.db.execute("""SELECT kor, ido FROM korok WHERE szakasz_id=? AND ervenyes=1 AND box=0 AND ido>0
-                                       ORDER BY kor DESC LIMIT ?""", (sid, db * 2)).fetchall()
+                                       ORDER BY kor DESC""", (sid,)).fetchall()
         ki = []
         for r in sorok:
             m = self.nyom_olvas(sid, r["kor"])

@@ -17,7 +17,7 @@ import sys
 import time
 import traceback
 
-INDITO_VERZIO = 3      # növelni kell, ha a futtatókörnyezet / külső csomagok változnak (akkor teljes telepítő kell)
+INDITO_VERZIO = 4      # növelni kell, ha a futtatókörnyezet / külső csomagok változnak (akkor teljes telepítő kell)
 
 import _fuggosegek  # noqa: F401,E402  – a PyInstaller ebből tudja, mely csomagokat kell becsomagolni
 
@@ -36,13 +36,17 @@ def adat_mappa():
 def regi_adatok_atvetele(cel):
     """Első induláskor, ha még üres az adatmappa: a korábbi, telepítő nélküli változat adatai (archívum, pályarajzok,
     beállítások) átkerülnek, hogy semmi ne vesszen el. Csak másolás – a régi mappa érintetlen marad."""
-    if os.listdir(cel):
+    if set(os.listdir(cel)) - {"naplo.txt"}:
         return
     jeloltek = [os.path.join(os.path.expanduser("~"), "Downloads", "RaceDesk-Engineer", "RaceDesk_adatok"),
                 os.path.join(os.path.expanduser("~"), "Letöltések", "RaceDesk-Engineer", "RaceDesk_adatok")]
+    if os.environ.get("RACEDESK_PREVIEW"):
+        return
     for forras in jeloltek:
         if os.path.isdir(forras) and os.listdir(forras):
             for nev in os.listdir(forras):
+                if nev == "naplo.txt":
+                    continue
                 f, c = os.path.join(forras, nev), os.path.join(cel, nev)
                 try:
                     if os.path.isdir(f):
@@ -55,7 +59,7 @@ def regi_adatok_atvetele(cel):
             return
 
 
-def frissites_alkalmaz(telep):
+def frissites_alkalmaz(telep, inditasig=None):
     """A letöltött (és ellenőrzött) fájlok áthelyezése az app mappába. Előbb a régieket félreteszi; ha bármi
     elromlik, mindent visszaállít, így a program sosem marad félig frissítve."""
     var = os.path.join(telep, "frissites_var")
@@ -89,21 +93,29 @@ def frissites_alkalmaz(telep):
                 elvegzett.append(rel)
     except Exception:
         traceback.print_exc()
-        for rel in elvegzett:                          # visszaállítás
-            regi, cel = os.path.join(tartalek, rel), os.path.join(app, rel)
-            if os.path.isfile(regi):
-                shutil.copy2(regi, cel)
-            elif os.path.isfile(cel):
-                os.remove(cel)
+        visszaallit(telep, elvegzett)
         print("  A frissítés nem sikerült, a korábbi változat fut tovább.")
         shutil.rmtree(var, ignore_errors=True)
         return None
     shutil.rmtree(var, ignore_errors=True)
-    shutil.rmtree(tartalek, ignore_errors=True)
+    if inditasig is not None:
+        inditasig.extend(elvegzett)
+    else:
+        shutil.rmtree(tartalek, ignore_errors=True)
     for gyoker, _, fajlok in os.walk(app):             # régi, lefordított fájlok ne zavarjanak
         if os.path.basename(gyoker) == "__pycache__":
             shutil.rmtree(gyoker, ignore_errors=True)
     return terv.get("verzio")
+
+
+def visszaallit(telep, modositott):
+    for rel in modositott:
+        regi = os.path.join(telep, "frissites_regi", rel)
+        cel = os.path.join(telep, "app", rel)
+        if os.path.isfile(regi):
+            shutil.copy2(regi, cel)
+        elif os.path.isfile(cel):
+            os.remove(cel)
 
 
 def naplo_beallit(adat):
@@ -146,7 +158,8 @@ def main():
     naplo_beallit(adat)
     os.environ["RACEDESK_ADAT"] = adat
     regi_adatok_atvetele(adat)
-    uj = frissites_alkalmaz(telep)
+    modositott = []
+    uj = frissites_alkalmaz(telep, modositott)
     if uj:
         print(f"  Frissítve: {uj}")
     if "--frissitve" in sys.argv:
@@ -161,7 +174,18 @@ def main():
         uzenet_ablak("Hiányzik a program (app\\pitwall.py). Telepítsd újra a RaceDesk Engineert.")
         return
     sys.argv[0] = belepo
-    runpy.run_path(belepo, run_name="__main__")
+    def kesz():
+        if modositott:
+            modositott.clear()
+            shutil.rmtree(os.path.join(telep, "frissites_regi"), ignore_errors=True)
+
+    try:
+        runpy.run_path(belepo, run_name="__main__", init_globals={"_inditas_kesz": kesz})
+    except BaseException:
+        if modositott:
+            visszaallit(telep, modositott)
+        raise
+    kesz()
 
 
 if __name__ == "__main__":

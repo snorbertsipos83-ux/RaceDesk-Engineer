@@ -71,6 +71,7 @@ final class Finder: ObservableObject {
     }
 
     func lost() {
+        Pulzus.shared.host = nil
         host = nil
         status = "A kapcsolat megszakadt a géppel. Újrakeresés…"
         Task { @MainActor in
