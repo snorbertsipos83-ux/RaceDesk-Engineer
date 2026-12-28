@@ -34,10 +34,10 @@ const has=(id,status)=>events.some(e=>e.id===id&&e.status===status);
   const lap=run("hangMost");
   push(2,"spot",0);
   await flush();
-  assert(has(1,"paused")&&has(2,"playing"));
+  assert(has(1,"interrupted")&&!has(1,"paused")&&has(2,"playing"));
   run("hangMost.onended()");
-  assert.equal(run("hangMost"),lap);
-  assert(has(1,"resumed"));
+  assert.notEqual(run("hangMost"),lap);          // a megszakított köridő nem kezdődik újra
+  assert(!has(1,"resumed"));
   push(3,"traffic",2,{target:2,t:98.9});
   assert(has(3,"expired"));
   push(4,"flag",1,{code:"sector_yellow",sector:3});
@@ -48,7 +48,6 @@ const has=(id,status)=>events.some(e=>e.id===id&&e.status===status);
   ctx.st.cars[0].lapDist=101;
   await flush();
   assert(has(5,"obsolete"));
-  run("hangMost.onended()");
   ctx.st.engineer.busy=true;
   push(6,"coach",4);
   await flush();
@@ -273,7 +272,7 @@ const has=(id,status)=>events.some(e=>e.id===id&&e.status===status);
   assert(has(46,'obsolete'));
   ctx.st.paused=true;push(47,'spot',-1,{code:'sp_left'});
   assert(has(47,'obsolete'));
-  // Megkezdett „Autó balról” végigmondva, utána jön a „Tiszta balra”; a megszakított köridő elölről indul.
+  // Megkezdett „Autó balról” végigmondva, utána jön a „Tiszta balra”; a megszakított köridő nem indul újra.
   run('stopSpeak()');
   ctx.st.paused=false;
   Object.assign(ctx.st.engineer,{yellowSectors:[],incident:false,localYellow:false,busy:false,spotState:{bal:true,jobb:false},mode:'race'});
@@ -290,10 +289,9 @@ const has=(id,status)=>events.some(e=>e.id===id&&e.status===status);
   run('hangMost.duration=4;hangMost.currentTime=2');
   ctx.st.engineer.spotState={bal:true,jobb:false};
   push(9004,'spot',-1,{code:'sp_left'}); await flush();
-  assert(has(9003,'paused')&&has(9004,'playing'));
+  assert(has(9003,'interrupted')&&has(9004,'playing'));
   run('hangMost.onended()');
-  assert(has(9003,'resumed'));
-  assert.equal(run('hangMost.currentTime'),0);
+  assert(!has(9003,'resumed'));
   run('stopSpeak()');
   // Három sárga autó három másodpercen belül: egyszer mondja, és csak a szünet letelte után újra.
   Object.assign(ctx.st.engineer,{localYellow:true,yellowSectors:[2],spotState:{bal:false,jobb:false}});
@@ -316,6 +314,30 @@ const has=(id,status)=>events.some(e=>e.id===id&&e.status===status);
   push(9202,'flag',-2,{code:'sector_yellow',sector:3,liveFlag:true});await flush();now+=300;run('hangKov()');
   assert(!has(9202,'playing')&&!has(9201,'interrupted'));
   run('hangMost.onended()');assert(has(9202,'playing'));
+  run('stopSpeak()');
+  // 4.0.19: a megkezdett sárga jelzés akkor is végigmegy, ha a játék közben visszavonja, utána jön a „tiszta”.
+  Object.assign(ctx.st.engineer,{localYellow:false,yellowSectors:[1],mySector:1,safety:{},phase:5,busy:false,spotState:{bal:false,jobb:false}});
+  push(9301,'flag',-3,{code:'sector_yellow_most',sector:1,liveFlag:true});await flush();
+  run('hangMost.duration=.95;hangMost.currentTime=.3');
+  ctx.st.engineer.yellowSectors=[];run('hangKov()');
+  assert(has(9301,'playing')&&!has(9301,'obsolete'));
+  push(9302,'flag',0,{code:'sector_clear',sector:1});await flush();
+  assert(!has(9302,'playing'));
+  run('hangMost.onended()');assert(has(9301,'ended')&&has(9302,'playing'));
+  run('stopSpeak()');
+  // Ütközés-ellenőrzés alatt a mérnök tanácsa vár (nem kér hangot), és utána elhangzik.
+  let kert=0;const regiFetch=ctx.fetch;ctx.fetch=async(...a)=>{kert++;return regiFetch(...a)};
+  ctx.st.engineer.context=7;ctx.st.engineer.safety={hold:true,check:true};
+  push(9401,'engineer',3,{context:7});await flush();
+  assert(kert===0&&!has(9401,'obsolete')&&!has(9401,'playing'));
+  ctx.st.engineer.safety={hold:false,check:false};run('hangKov()');await flush();
+  assert(kert===1&&has(9401,'playing'));
+  run('stopSpeak()');
+  // Valódi sérülésnél viszont eldobjuk.
+  ctx.st.engineer.safety={hold:true,check:false};
+  push(9402,'engineer',3,{context:7});await flush();
+  assert(has(9402,'obsolete')&&kert===1);
+  ctx.st.engineer.safety={};ctx.fetch=regiFetch;
   run('stopSpeak()');
   console.log("Radio scheduler OK");
 })().catch(err=>{console.error(err); process.exitCode=1;});

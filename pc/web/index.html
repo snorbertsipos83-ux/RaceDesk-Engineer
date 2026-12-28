@@ -1992,6 +1992,7 @@ function vegigmondhato(h){
   if(h!==aktivHang || !h.started || !h.audio || radioSt.engineer?.inPit) return false;
   const c=h.m.code||'', maradt=h.audio.duration-h.audio.currentTime;
   if(!(maradt>=0)) return false;
+  if(/^(sector_yellow|game_yellow)/.test(c)) return maradt<=4 && radioSt.engineer?.phase===5;   // a megkezdett sárga jelzés ne maradjon félbe
   return /^sp_(left|right|three|clear)/.test(c) ? maradt<=1.5 : h.m.kind==='blue' ? maradt<=6 : c==='yellow_car' && maradt<=2.5;
 }
 function ervenyes(h){
@@ -2026,7 +2027,7 @@ function ervenyes(h){
   if(c==='impact' && (e.inPit||performance.now()-h.added>6500)) return false;
   if(m.kind==='engineer' && m.context!==e.context) return false;
   if(safety.critical && m.kind==='fuel') return false;
-  if(safety.hold && (safety.critical||!(['strat_last','strat_window','window_only'].includes(c)||c.startsWith('query_'))) && (['engineer','coach','pos','gaps','rival','strat','info'].includes(m.kind)||c.startsWith('strat_'))) return false;
+  if(safety.hold && !safety.check && (safety.critical||!(['strat_last','strat_window','window_only'].includes(c)||c.startsWith('query_'))) && (['engineer','coach','pos','gaps','rival','strat','info'].includes(m.kind)||c.startsWith('strat_'))) return false;
   if(m.kind==='pos' && (e.position!==m.position||e.inPit)) return false;
   if(m.lap!=null && st.me?.lap!==m.lap) return false;
   if(m.kind==='rival' && (e.inPit||![5,6].includes(e.phase))) return false;
@@ -2171,7 +2172,7 @@ function hangKov(){
   else if(clearSince===0)clearSince=now||.001;
   const hazardSector=x=>radioSt.cars?.find(car=>car.id===x.m.target)?.sector ??
       (eng.yellowSectors?.length===1?eng.yellowSectors[0]:null);
-  const waitForClear=x=>(busy && !(eng.garageMenu&&x.m.code==='erzes_kerdes') && (x.m.kind==='coach'||x.m.kind==='engineer')) ||
+  const waitForClear=x=>(eng.safety?.check && !x.manual && ['engineer','strat','info','pos','gaps','rival'].includes(x.m.kind)) || (busy && !(eng.garageMenu&&x.m.code==='erzes_kerdes') && (x.m.kind==='coach'||x.m.kind==='engineer')) ||
     (x.m.kind==='coach' && !x.run && ((clearSince!=null && now-clearSince<700) || now<coachAfter || hangSor.some(y=>['lap','pb'].includes(y.m.kind))));
   for(const h of [...hangSor]){
     if(!ervenyes(h)){ hangTorol(h,'obsolete'); continue; }
@@ -2199,7 +2200,9 @@ function hangKov(){
       if(now-(h.freeAt??h.added)>4500){hangTorol(h,'expired');continue;}
     }
     if(now>=h.until){ hangTorol(h,'expired'); continue; }
-    if(h.url && !h.abort && (TTS_ON||h.manual||csakEleven())) hangBetolt(h);
+    // A mérnök élőben készülő mondatát csak akkor kérjük el (kredit), amikor rögtön el is hangozhat.
+    if(h.url && !h.abort && (TTS_ON||h.manual||csakEleven()) &&
+       !(h.m.kind==='engineer' && !h.manual && (waitForClear(h) || aktivHang))) hangBetolt(h);
     if(!h.started && h.url && !h.blob && h.p<=0 && now-h.added>=800 && now<h.until)
       safetyFallback(h,'timeout');
   }
@@ -2219,13 +2222,13 @@ function hangKov(){
   if(aktivHang){
     const old=aktivHang;
     hangSzünet();
-    if(h.m.code==='yellow_car' && (['game_yellow','game_yellow_0','sector_yellow_here'].includes(old.m.code) ||
+    if(h.m.code==='yellow_car' && (['game_yellow','game_yellow_0','sector_yellow_here','sector_yellow_most'].includes(old.m.code) ||
         (old.m.code==='sector_yellow' && hazardSector(h)===old.m.sector))) hangTorol(old,'superseded');
     else if(old.m.code==='impact' && hangSor.some(x=>x.m.code==='dmg')) hangTorol(old,'superseded');
     else if(!['spot','traffic','pos','gaps'].includes(old.m.kind)){
-      // A köridőt megszakítás után elölről mondja, ne a szám közepétől.
-      if(['lap','pb'].includes(old.m.kind) && old.audio) old.audio.currentTime=0;
-      hangEsemeny(old,'paused');
+      // A megszakított köridőt nem kezdi újra: a képernyőn ott van, és addig a fontosabb üzenetek várnának.
+      if(['lap','pb'].includes(old.m.kind)) hangTorol(old,'interrupted');
+      else hangEsemeny(old,'paused');
     }
     else hangTorol(old,'interrupted');
   }
@@ -2275,7 +2278,7 @@ function hangFelvesz(m,lang,url,gepi,manual=false){
   if(!window.HELYI) return;
   const now=performance.now(), st=radioSt;
   const ttl=m.code==='sp_spin'?4:m.code==='pit_cancel'?5:m.liveFlag || m.kind==='critical' ? Infinity :
-    ({traffic:1,spot:1.5,flag:6,blue:3,coach:25,engineer:(st.engineer?.garageMenu?75:20),pos:4,gaps:5,lap:90,pb:90,rival:8})[m.kind]||20;
+    ({traffic:1,spot:1.5,flag:6,blue:3,coach:25,engineer:(st.engineer?.garageMenu?75:40),pos:12,gaps:5,lap:90,pb:90,rival:8})[m.kind]||20;
   const age=m.t&&st.now?Math.max(0,st.now-m.t):0;
   const sides=st.engineer?.spotState;
   const alongside=sides && ({sp_left:sides.bal,sp_right:sides.jobb,sp_three:sides.bal&&sides.jobb})[m.code];

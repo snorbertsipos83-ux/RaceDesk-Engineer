@@ -47,7 +47,7 @@ class Regression4017(unittest.TestCase):
                 self.m._sarga({"cars":[]},{},[0,0,0] if t in (103,106) else [0,1,1],
                               2 if t==110 else 1,lambda i:i+1)
         self.assertEqual([x.args[0].code for x in self.m.mond.call_args_list],
-                         ["multi_yellow","sector_yellow_here"])
+                         ["multi_yellow","sector_yellow_most"])
 
     def test_full_trace_outside_first_page(self):
         a = archivum.Archivum(self.root)

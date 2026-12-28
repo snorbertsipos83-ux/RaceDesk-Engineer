@@ -27,7 +27,7 @@ class Radio120(unittest.TestCase):
                 if t == 102:
                     self.m.mond(self.m.T("yellow_passed"), "flag", "sargaelhagy", 10)
                 self.m._sarga({}, {}, [0, 0, f], 3, lambda i: i+1)
-        self.assertEqual([x["code"] for x in self.m.uzenetek], ["sector_yellow_here", "yellow_passed"])
+        self.assertEqual([x["code"] for x in self.m.uzenetek], ["sector_yellow_most", "yellow_passed"])
         self.assertEqual(self.m.uzenetek[0]["sector"], 3)
 
     def test_elore(self):

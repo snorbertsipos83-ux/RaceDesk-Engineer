@@ -60,7 +60,7 @@ from frissites import Frissito
 import lmu_telemetria
 
 import boxfal
-VERZIO = "4.0.18"
+VERZIO = "4.0.19"
 ALAP_PORT = 8765
 REST_ALAP = "http://127.0.0.1:6397"
 
@@ -2455,12 +2455,12 @@ def cached_alert(engine,message,lang,voice,spoken):
     if not voice or not engine.aktiv():
         return []
     code=message.get("code")
-    if code not in ("sp_spin","impact","sector_yellow_here","game_yellow","yellow_car","fenyszoro","lights_required"):
+    if code not in ("sp_spin","impact","sector_yellow_here","sector_yellow_most","game_yellow","yellow_car","fenyszoro","lights_required"):
         return []
     choices=[spoken,message.get(lang)]
     if code in ("sp_spin","impact"):
         choices.append(MERNOK_SZOVEG[lang][code])
-    if code in ("sector_yellow_here","game_yellow","yellow_car"):
+    if code in ("sector_yellow_here","sector_yellow_most","game_yellow","yellow_car"):
         choices.append(MERNOK_SZOVEG[lang]["game_yellow_0"])
     for phrase in filter(None,choices):
         path=engine._kulcs_fajl(phrase,lang,voice)

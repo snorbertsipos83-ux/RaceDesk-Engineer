@@ -8372,6 +8372,32 @@
     8717518,
     18017
    ]
+  },
+  {
+   "szoveg": "Sárga zászló!",
+   "nyelv": "hu",
+   "hang": "iZlNbxveo9H9OcF37cr7",
+   "modell": "eleven_v4",
+   "szerep": "igazgato",
+   "csoport": "racedesk",
+   "kulcs": "sector_yellow_most",
+   "hely": [
+    8735535,
+    8986
+   ]
+  },
+  {
+   "szoveg": "Rendben vagyunk.",
+   "nyelv": "hu",
+   "hang": "rWEUENUk71xJTuJRU07a",
+   "modell": "eleven_v4",
+   "szerep": "mernok",
+   "csoport": "elo_adat",
+   "kulcs": "impact_ok",
+   "hely": [
+    8744521,
+    7523
+   ]
   }
  ]
 }

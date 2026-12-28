@@ -262,6 +262,8 @@ class Csomag:
             return [("Rajtszám", 30)] + self._egesz(x[1]) + [(f"kijött a boxból, {x[2]}.", MONDAT)] if x else None
         if t.startswith("Vettem, de most nem érem el"):
             return [("Vettem, de most nem tudok rá válaszolni.", MONDAT)]
+        if kod == "impact_ok":
+            return [("Rendben vagyunk.", MONDAT)]
         if kod == "tyre_wear":
             x = re.fullmatch(r"(A .+ gumi már csak) (\d+) százalékos\.", t)
             return [(x[1], 40)] + self._egesz(x[2]) + [("százalékos.", MONDAT)] if x else None
@@ -283,7 +285,7 @@ class Csomag:
     def szerep(self, m):
         """Ki mondja az üzenetet, ha élőben kell elkészíteni?"""
         kod = m.get("code") or ""
-        if kod in KODOK and kod != "game_yellow_0" or kod in ("sector_yellow", "sector_yellow_here", "game_yellow", "sector_clear", "multi_yellow"):
+        if kod in KODOK and kod != "game_yellow_0" or kod in ("sector_yellow", "sector_yellow_here", "sector_yellow_most", "game_yellow", "sector_clear", "multi_yellow"):
             return IGAZGATO
         if m.get("kind") == "rc" and m.get("rc"):
             return self.kulcsok.get(_norm(self._cel_nelkul(m["rc"])), (IGAZGATO,))[0]
@@ -306,6 +308,8 @@ class Csomag:
         szektor = m.get("sector")
         if kod == "sector_yellow_here" and szektor in (1, 2, 3):
             ki = self._igazgato([f"Sárga a te szektorodban, {'az' if szektor == 1 else 'a'} {szektor}. szektorban! Ne előzz!"], szamom)
+        elif kod == "sector_yellow_most":
+            ki = self._igazgato(["Sárga zászló!"], szamom)
         elif kod in ("sector_yellow", "game_yellow", "sector_clear") and szektor in (1, 2, 3):
             az = "az" if szektor == 1 else "a"
             ki = self._igazgato([f"{az.capitalize()} {szektor}. szektor tiszta." if kod == "sector_clear"
@@ -322,6 +326,9 @@ class Csomag:
             ki = self._igazgato((["Elkezdődött az időmérő."] if "időmérő" in t else []) + ["Nyitva a boxutca."], szamom)
         elif KODOK.get(kod):
             ki = self._igazgato(KODOK[kod], szamom)
+            hely = re.search(r"Helyezés: P(\d+)\.$", t) if kod == "lmu_finished" else None
+            if hely:
+                ki += [(MERNOK, "Helyezés,", KIS), (MERNOK, f"P{hely[1]}.", MONDAT)]
             if kod == "chk":
                 ki += [(MERNOK, a, g) for a, g in self._mernok_szamos(m) or []]
         elif m.get("rc"):

@@ -58,10 +58,11 @@ class RadioTeszt(unittest.TestCase):
         self.m._kiad.assert_called_once()
 
     def test_sarga_belepes(self):
-        for t,sz in [(100,2),(101,2),(102,3),(103,3)]:
+        for t,sz in [(100,2),(101,2),(102,3),(103,3),(104,3)]:
             with patch("mernok.time.time",return_value=t):
                 self.m._sarga(self.st,self.me,[11,11,1],sz,lambda i:i+1)
-        self.assertEqual(self.m._kiad.call_count,2)
+        # távoli sárga, belépéskor azonnal „Sárga zászló!”, és ha megmarad, a részlet
+        self.assertEqual([h.args[0].code for h in self.m._kiad.call_args_list],["sector_yellow","sector_yellow_most","sector_yellow_here"])
         self.assertIn("te szektorodban",self.m._kiad.call_args.args[0].hu)
 
     def test_sarga_szures(self):
