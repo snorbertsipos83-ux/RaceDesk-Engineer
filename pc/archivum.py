@@ -71,7 +71,10 @@ class Archivum:
                     os.replace(os.path.join(self.mappa, nev), os.path.join(self.mappa, jel + "-" + nev))
             os.makedirs(os.path.join(self.mappa, "nyom"), exist_ok=True)
             self.serult = jel
-            print(f"  A köridő-archívum sérült volt. Félretettem ({jel}), és új archívumot kezdtem.")
+            try:
+                print(f"  A köridő-archívum sérült volt. Félretettem ({jel}), és új archívumot kezdtem.")
+            except (UnicodeError, OSError):      # a konzol kódolása nem akaszthatja meg a helyreállítást
+                pass
             self.db = sqlite3.connect(ut, check_same_thread=False, timeout=1)
         self.db.row_factory = sqlite3.Row
         with self.lock:
