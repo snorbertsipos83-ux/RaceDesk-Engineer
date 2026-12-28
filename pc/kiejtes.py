@@ -13,6 +13,8 @@ def sorszam(n):
     """1 → első, 2 → második, 13 → tizenharmadik, 21 → huszonegyedik, 100 → századik."""
     if n == 100:
         return "századik"
+    if 100 < n < 1000:
+        return szam(n // 100 * 100, True) + (_EGY_OSSZ[n % 100] if n % 100 < 10 else sorszam(n % 100)) if n % 100 else szam(n // 100, True).replace("egy", "", 1) + "századik"
     if not 0 < n < 100:
         return f"{n}."
     t, e = divmod(n, 10)

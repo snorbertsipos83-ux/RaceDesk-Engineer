@@ -44,7 +44,10 @@ _SEB = [
 def felismer(szoveg):
     """{"jelleg", "fazis", "sebesseg"} ha a szöveg az autó viselkedéséről szól, különben None."""
     t = _norm(szoveg)
-    jelleg = next((j for m, j in _JELLEG if re.search(m, t)), None)
+    # „már nem csúszik”, „nincs alulkormányzottság”: ez javulás, nem hiba (a „nem fordul” viszont maga a panasz)
+    tagadott = re.sub(r"\b(?:mar |most |egyaltalan )?(?:nem|sem|nincs|nincsen|megszunt|elmult|no longer|no more|not|no)\b(?: is| mar| annyira| a| az| any)? "
+                      r"(?!(?:akar )?fordul|kanyarod|reagal|turn|front)[^,.;!?]*", " ", t)
+    jelleg = next((j for m, j in _JELLEG if re.search(m, tagadott)), None)
     if not jelleg:
         return None
     fazis = next((f for m, f in _FAZIS if re.search(m, t)), None)

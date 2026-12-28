@@ -20,6 +20,8 @@ import urllib.request
 from kiejtes import kiejtes
 
 API = os.environ.get("RACEDESK_EL_API", "https://api.elevenlabs.io/v1")   # teszthez felülírható
+# a 4.0.17-ig használt két hang: helyettük új készült, a beállításokban maradt régi azonosító sosem szólalhat meg harmadik hangként
+REGI_HANGOK = {"ksVQQfTFzAeU9NdPYEiJ", "mQaconZLT409sWICDfCF"}
 ALAP_MODELL = "eleven_flash_v2_5"   # ~100 ms, magyarul is beszél
 
 
@@ -57,12 +59,19 @@ class Hang:
         self.lock = threading.Lock()
         self.gyari = gyari_hangtar()
         self.csomag = ket_hang.betolt()      # versenyigazgató + versenymérnök, előre elkészítve
+        self._keszek = None
         self.halott = set()                  # a fiókból már törölt hangok: ezekkel nem próbálkozunk tovább
         if self.csomag:
             for nyelv, szoveg, hang, adat in self.csomag.sorok:
                 self.gyari.setdefault((nyelv, szoveg, hang), adat)
         for _ in range(2):
             threading.Thread(target=self._szal, daemon=True).start()
+
+    def kesz_felvetel(self, adat):
+        """A csomag kész felvétele-e: abban már benne van a rádióeffekt, a többire lejátszáskor kerül rá."""
+        if self._keszek is None:
+            self._keszek = frozenset(self.csomag.fajlok.values()) if self.csomag else frozenset()
+        return adat in self._keszek
 
     # ---------------- beállítások ----------------
     def kulcs(self):
@@ -82,7 +91,7 @@ class Hang:
 
     def _torolt(self, v):
         """A beállított hang már nincs a fiókban."""
-        return v in self.halott or bool(self.hangok) and not any(h["id"] == v for h in self.hangok)
+        return v in self.halott or v in REGI_HANGOK or bool(self.hangok) and not any(h["id"] == v for h in self.hangok)
 
     def _csomag_hang(self, szerep):
         """A csomag hangja, ha élőben is elérhető a fiókban, vagy ha úgysem generálunk."""
@@ -95,15 +104,20 @@ class Hang:
         """A versenyigazgató és a versenymérnök (aki a spotter is) hangja. Ha az igazgatóé nincs meg, a mérnöké szól."""
         if szerep == "igazgato":
             v = (self.beall.get("elevenlabs_hang_igazgato") or "").strip()
-            return (v if v and not self._torolt(v) else "") or self._csomag_hang("igazgato") or self.hang_id()
+            return (v if v and not self._torolt(v) else "") or self._csomag_hang("igazgato") \
+                or (self.csomag.hangok.get("igazgato", "") if self.ket_hang() and not self.hangok else "") or self.hang_id()
         v = ""   # mint a valóságban (F1, WEC): minden a versenymérnök hangján szól, külön spotter-hang nincs
         v = v or (self.beall.get("elevenlabs_hang") or "").strip()
+        if v in REGI_HANGOK:
+            v = ""
         if v and self.kulcs() and not self.beall.get("radio_offline") and self._torolt(v):
             v = ""
         v = v or self._csomag_hang("mernok")
         if not v and self.hangok:
             factory=next((k[2] for k in self.gyari if k[0]=="hu"),"")
             v = next((h["id"] for h in self.hangok if h["id"]==factory),self.hangok[0]["id"])
+        if not v and self.ket_hang():
+            v = self.csomag.hangok.get("mernok", "")      # a hanglista még nem töltődött be
         if not v:
             v=next((k[2] for k in self.gyari if k[0]=="hu"),"")
         return v
@@ -153,13 +167,29 @@ class Hang:
                     pass
         return ut
 
+    @staticmethod
+    def _ep(ut):
+        """Ép-e a mentett felvétel. A sérültet töröljük, hogy újra elkészülhessen, különben a mondat végleg néma maradna."""
+        try:
+            with open(ut, "rb") as f:
+                eleje = f.read(501)
+        except OSError:
+            return False
+        if len(eleje) > 500 and (eleje.startswith(b"ID3") or eleje[0] == 255 and eleje[1] & 224 == 224):
+            return True
+        try:
+            os.remove(ut)
+        except OSError:
+            pass
+        return False
+
     def _ker(self, szoveg, nyelv, hang, prioritas, varj, deadline=None):
         hang = hang or self.hang_id()
         if not self.aktiv() or not hang or not szoveg:
             return None
         ut = self._kulcs_fajl(szoveg, nyelv, hang)
         with self.lock:
-            if os.path.isfile(ut):
+            if self._ep(ut):
                 return ut
             if not self.kulcs() or not self.elo() or self.beall.get("radio_offline") or time.monotonic() < self.szünet:
                 return None

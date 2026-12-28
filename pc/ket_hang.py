@@ -29,7 +29,7 @@ def betolt():
                 lista = json.load(f)["hangok"]
             with open(os.path.join(mappa, "hangok.dat"), "rb") as f:
                 adat = f.read()
-            fajlok, hangok, sorok, kulcsok = {}, {}, [], {}
+            fajlok, hangok, sorok, kulcsok, alnevek = {}, {}, [], {}, {}
             for h in lista:
                 kezdet, hossz = h["hely"]
                 hangja = adat[kezdet:kezdet + hossz]
@@ -37,9 +37,12 @@ def betolt():
                     fajlok[(h["szerep"], h["szoveg"])] = hangja
                     hangok[h["szerep"]] = h["hang"]
                     sorok.append((h["nyelv"], h["szoveg"], h["hang"], hangja))
-                    kulcsok.setdefault(_norm(h.get("kulcs")), (h["szerep"], h["szoveg"]))
+                    for k in h.get("alnev") or []:
+                        alnevek[(h["szerep"], _norm(k))] = h["szoveg"]
+                    for k in [h.get("kulcs")] + list(h.get("alnev") or []):      # alnév: a játék több, azonos értelmű szövege egy felvételt kap
+                        kulcsok.setdefault(_norm(k), (h["szerep"], h["szoveg"]))
             if fajlok:
-                return Csomag(fajlok, hangok, sorok, kulcsok)
+                return Csomag(fajlok, hangok, sorok, kulcsok, alnevek)
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return None
@@ -75,13 +78,13 @@ SAJAT = re.compile(r"figyelmen kívül hagy|kaptál|vezetés\.$|szabálytalan el
 
 
 # a játék szövege, ha a csomagban rövidebb néven szerepel
-ALNEV = {"entered closed pitlane (cannot make pitstop)": "entered closed pitlane", "formation lap": "begin formation lap",
+ALNEV = {"penalty served": "letoltve", "entered closed pitlane (cannot make pitstop)": "entered closed pitlane", "formation lap": "begin formation lap",
          "wrong way": "You are driving the wrong way. Please turn around immediately.",
          "driving too slow": "warning: driving too slow"}
 
 
 class Csomag:
-    def __init__(self, fajlok, hangok, sorok, kulcsok=None):
+    def __init__(self, fajlok, hangok, sorok, kulcsok=None, alnevek=None):
         self.fajlok, self.hangok, self.sorok = fajlok, hangok, sorok
         self.kulcsok = dict(kulcsok or {})        # a játék angol szövege -> (szerep, magyar mondat)
         if (IGAZGATO, "Kizárva a versenyből.") in fajlok:
@@ -89,7 +92,7 @@ class Csomag:
         for a, b in ALNEV.items():
             if _norm(b) in self.kulcsok:
                 self.kulcsok.setdefault(_norm(a), self.kulcsok[_norm(b)])
-        self.norm = {(sz, _norm(t)): t for sz, t in fajlok}
+        self.norm = {**(alnevek or {}), **{(sz, _norm(t)): t for sz, t in fajlok}}
 
     # ---- darabok ----
     def _van(self, szerep, szoveg):
@@ -241,11 +244,24 @@ class Csomag:
             d = self._tizedes(x[0], veg) if x else None
             return [(fej, 40)] + d if d else None
         if kod in ("time_left", "half_time"):
-            x = re.fullmatch(r"(Féltáv! )?Még (\d+) (perc|óra|kör)( van (?:a futamból|az időmérőből|az edzésből))?\.( Az első (\d+) másodperccel van előtted\.)?", t)
-            if not x:
+            x = re.fullmatch(r"(Féltáv! )?Még (\d+)( és fél)? (perc|óra|kör)( van (?:a futamból|az időmérőből|az edzésből))?\.( Az első (\d+) másodperccel van előtted\.)?", t)
+            if not x or x[3] and (x[4] != "perc" or x[5]):
                 return None
             ki = [("Féltáv!", MONDAT)] if x[1] else []
-            return ki + [("Még", 30)] + self._egesz(x[2]) + [(f"{x[3]}{x[4] or ''}.", MONDAT)]
+            ki += [("Még", 30)] + self._egesz(x[2]) + [("és fél perc." if x[3] else f"{x[4]}{x[5] or ''}.", MONDAT)]
+            return ki + ([("Az első helyezett előnye", 40)] + self._egesz(x[7]) + [("másodperc.", MONDAT)] if x[6] else [])
+        if kod == "dmg" and t.startswith("Kontakt! Sérülés:") and "," in t:
+            return [("Kontakt! Több helyen is megsérült az autó.", MONDAT)]     # a pontos lista a képernyőn látszik
+        if kod in ("slow_ahead", "stopped_ahead", "yellow_car") and t.startswith("Álló autó"):
+            return [("Álló autó előtted, vigyázz!", MONDAT)]
+        if m.get("kind") == "rival" and "kiállt a boxba" in t:
+            x = re.match(r"(Az előtted|A mögötted) lévő ", t)
+            return [(f"{x[1]} lévő autó kiállt a boxba.", MONDAT)] if x else None
+        if m.get("kind") == "rival" and "kijött a boxból" in t:
+            x = re.match(r"Az? (\d{1,3})-\w+ kijött a boxból, .*?(előtted|mögötted)\.$", t)
+            return [("Rajtszám", 30)] + self._egesz(x[1]) + [(f"kijött a boxból, {x[2]}.", MONDAT)] if x else None
+        if t.startswith("Vettem, de most nem érem el"):
+            return [("Vettem, de most nem tudok rá válaszolni.", MONDAT)]
         if kod == "tyre_wear":
             x = re.fullmatch(r"(A .+ gumi már csak) (\d+) százalékos\.", t)
             return [(x[1], 40)] + self._egesz(x[2]) + [("százalékos.", MONDAT)] if x else None
@@ -271,7 +287,8 @@ class Csomag:
             return IGAZGATO
         if m.get("kind") == "rc" and m.get("rc"):
             return self.kulcsok.get(_norm(self._cel_nelkul(m["rc"])), (IGAZGATO,))[0]
-        return MERNOK
+        t = m.get("hu") or m.get("text") or ""
+        return IGAZGATO if self._van(IGAZGATO, t) and not self._van(MERNOK, t) else MERNOK
 
     @staticmethod
     def _cel_nelkul(rc):
@@ -287,7 +304,9 @@ class Csomag:
         kod, t = m.get("code") or "", m.get("hu") or m.get("text") or ""
         ki = None
         szektor = m.get("sector")
-        if kod in ("sector_yellow", "sector_yellow_here", "game_yellow", "sector_clear") and szektor in (1, 2, 3):
+        if kod == "sector_yellow_here" and szektor in (1, 2, 3):
+            ki = self._igazgato([f"Sárga a te szektorodban, {'az' if szektor == 1 else 'a'} {szektor}. szektorban! Ne előzz!"], szamom)
+        elif kod in ("sector_yellow", "game_yellow", "sector_clear") and szektor in (1, 2, 3):
             az = "az" if szektor == 1 else "a"
             ki = self._igazgato([f"{az.capitalize()} {szektor}. szektor tiszta." if kod == "sector_clear"
                                  else f"Sárga zászló {az} {szektor}. szektorban!"], szamom)
@@ -297,6 +316,8 @@ class Csomag:
             n = kod.rsplit("_", 1)[1]
             if "indulásig" in t and n in ("10", "30", "60"):
                 ki = self._igazgato(["Egy perc múlva indul a felvezető kör." if n == "60" else f"{n} másodperc múlva indul a felvezető kör."], szamom)
+        elif (kod == "lmu_flag_end" and "vége a" in t) or (m.get("rc") and "Kockás zászló" in t and "futam" not in t):
+            ki = self._igazgato(["Kockás zászló."], szamom)      # edzés vagy időmérő vége, nem a futamé
         elif kod == "session_open":
             ki = self._igazgato((["Elkezdődött az időmérő."] if "időmérő" in t else []) + ["Nyitva a boxutca."], szamom)
         elif KODOK.get(kod):
@@ -331,6 +352,12 @@ class Csomag:
                 kesz = jelolt and self._van(MERNOK, jelolt)
                 if kesz:
                     ki = [(MERNOK, kesz, MONDAT)]
+                    break
+        if ki is None:
+            for jelolt in (szoveg, t):
+                kesz = jelolt and self._van(IGAZGATO, jelolt)      # hivatalos mondat (zászló, törölt kör): mindig az igazgató hangján
+                if kesz:
+                    ki = [(IGAZGATO, kesz, MONDAT)]
                     break
         if not ki:
             return []

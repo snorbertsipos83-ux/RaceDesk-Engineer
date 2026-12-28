@@ -45,7 +45,7 @@ html{background:var(--bg)} body{width:1920px;height:1080px;background:var(--bg);
 #p2{grid-template-columns:1fr 600px}
 #p2r{display:grid;grid-template-rows:440px 1fr;gap:8px;min-height:0}
 #p3{grid-template-columns:760px 1fr}
-#dmgBox{display:grid;grid-template-columns:minmax(150px,1.15fr) 1fr 1fr;gap:14px;padding:4px 14px;align-items:start}
+#dmgBox{display:grid;grid-template-columns:minmax(150px,1.15fr) 1fr 1fr;gap:14px;padding:4px 14px;align-items:start;overflow:auto;max-height:100%}
 #autoBox{position:relative;height:204px;text-align:center} #autoBox canvas{width:100%;height:186px;display:block;cursor:grab;touch-action:none} #autoBox canvas:active{cursor:grabbing}
 #autoFor{position:absolute;left:0;right:0;bottom:-3px;font-size:13px;white-space:nowrap;color:#8b98a7;pointer-events:none;text-align:center}
 #autoGomb{position:absolute;right:0;top:0;display:none;flex-direction:column;gap:4px} #autoGomb button{min-width:0;padding:3px 8px;font-size:12px;background:#10161d;color:#9fb0c0;border:1px solid #2b3540;border-radius:4px;cursor:pointer}
@@ -818,12 +818,17 @@ function paintHud(){
  case 6:
    row(['','KÖZÉP','NYOMÁS','ÁLLAPOT','FÉK'],'tyre legend');
    (m.tyres||[]).forEach((t,i)=>row([['BE','JE','BH','JH'][i],num(t.temps?.[1],0,'°'),num(t.press,0,' kPa'),pct(t.wear),num(t.brake,0,'°')],'tyre'));break;
- case 7:grid([['Üzemanyag',num(m.fuel,1,' L')],['Fogyasztás',num(m.fuelPerLap,2,' L/kör')],['Energia',m.ve>=0?pct(m.ve):'—'],['Hatótáv',$('pilotValues').children[4]?.querySelector('b').textContent],['Boxablak',$('pilotValues').children[5]?.querySelector('b').textContent],['Kiállás',!eng.strategyError&&plan?.now===me.laps+1&&!me.inPit?plan.stops:'—']]);{const b=boxSzerviz(st),g=st.tyreStock,t=[];if(b&&st.pitEstimate.total>0)t.push('Szerviz '+b.ossz);if(g)t.push('új abroncs '+g.new+(g.max?'/'+g.max:''));if(t.length){note(t.join('   ·   '));body.lastElementChild.style.gridColumn='1/-1'}}break;
+ case 7:grid([['Üzemanyag',num(m.fuel,1,' L')],['Fogyasztás',m.fuelPerLap>0?num(m.fuelPerLap,2,' L/kör'):'—'],['Energia',m.ve>=0?pct(m.ve):'—'],['Hatótáv',$('pilotValues').children[4]?.querySelector('b').textContent],['Boxablak',$('pilotValues').children[5]?.querySelector('b').textContent],['Kiállás',!eng.strategyError&&plan?.now===me.laps+1&&!me.inPit?plan.stops:'—']]);{const b=boxSzerviz(st),g=st.tyreStock,t=[];if(b&&st.pitEstimate.total>0)t.push('Szerviz '+b.ossz);if(g)t.push('új abroncs '+g.new+(g.max?'/'+g.max:''));if(t.length){note(t.join('   ·   '));body.lastElementChild.style.gridColumn='1/-1'}}break;
  case 8:grid([['Sebesség',num(m.speed,0,' km/h')],['Fokozat',m.gear<0?'R':m.gear===0?'N':m.gear],['Fordulat',num(m.rpm)],['Víz',num(m.water,1,'°C')],['Olaj',num(m.oil,1,'°C')],['Kör',m.lap]]);break;
  case 9:{
    const a=m.damage;if(!a){note('Nincs sérülésadat.');break}
    const zones=(a.dent||[]).map((v,i)=>v>0?DMG_ZONA[i]+(v>=2?' • erős':' • enyhe'):null).filter(Boolean);
-   note(zones.join('   /   ')||'Nincs jelzett horpadás.');
+   note(zones.join('   /   ')||(mert(a.dent,8)?'Nincs jelzett horpadás.':'A karosszériáról nincs adat.'));
+   {const r=st.damageRest||{},f=(Array.isArray(r.suspension)?r.suspension:[]).map((v,i)=>typeof v==='number'&&v>.005?['BE','JE','BH','JH'][i]+' '+Math.round(v*100)+'%':null).filter(Boolean);
+    if(f.length)note('Futómű: '+f.join(' · '),'bad');
+    if(r.szarnyLetort)note('Hátsó szárny letört','bad');
+    else if(typeof r.body?.aero==='number'&&r.body.aero>.02)note('Aerodinamikai sérülés'+(r.body.aero<=1?': '+Math.round(r.body.aero*100)+'%':': súlyos'),'bad');
+    if(a.overheat)note('Motor túlmelegedés','bad');}
    if(a.detached)note('Levált alkatrész');
    (a.wheels||[]).forEach((v,i)=>{if(v.flat||v.detached)note(['Bal első','Jobb első','Bal hátsó','Jobb hátsó'][i]+(v.detached?' • levált kerék':' • defekt'))});break}
  case 10:grid([['Levegő',num(s.air,1,'°C')],['Pálya',num(s.trackTemp,1,'°C')],['Eső',pct(s.rain)],['Felhőzet',pct(s.cloud)],['Nedvesség',pct(s.wetAvg)],['Szél',num(s.windSpeed,1,' m/s')]]);break;
@@ -937,7 +942,7 @@ function drawTower(st, rj){
       ${s('s1')}${s('s2')}${s('s3')}<td class="c">${stint}</td></tr>`);
   }
   if(rj && !rj.beforeId) rows.push(`<tr class="ghost"><td colspan="13" class="l">▸ ide állnál vissza boxkiállás után (P${rj.pos}, ${rj.cls} P${rj.cpos})</td></tr>`);
-  const tw=$('tower'), fent=tw.scrollTop; $('tbody').innerHTML=rows.join(''); tw.scrollTop=fent;
+  const tw=$('tower'), fent=tw.scrollTop; if(!lenyomva) $('tbody').innerHTML=rows.join(''); tw.scrollTop=fent;
   const cel=selId!=null?selId:(cars.find(c=>c.me)||{}).id;
   if(cel!=null && toronyKovet!==cel){ const tr=document.querySelector('#tbody tr[data-id="'+cel+'"]');
     if(tr){ const fej=tw.querySelector('thead').offsetHeight, y=tr.offsetTop, h=tr.offsetHeight;
@@ -1358,7 +1363,7 @@ document.addEventListener('click',e=>{ const td=e.target.closest&&e.target.close
   inp.addEventListener('blur',()=>{ if(td.contains(inp)) kesz(false); }); });
 function drawPalya(p){ const en=curLang==='en'; const tb=document.querySelector('#palyaT tbody');
   if(!p){ tb.innerHTML=`<tr><td colspan="6" class="l small" style="height:60px">${en?'The corner map appears after your first full, clean lap on this track (from your best lap).':'A pálya kanyartérképe az első teljes, tiszta kör után jelenik meg (a legjobb körödből).'}</td></tr>`; $('palyaInfo').textContent=''; return; }
-  if(document.querySelector('#palyaT td.knev input')) return;          // épp átnevezés közben ne rajzoljuk újra
+  if(lenyomva||document.querySelector('#palyaT td.knev input')) return;          // épp átnevezés közben ne rajzoljuk újra
   tb.innerHTML=p.kanyarok.map(k=>`<tr>${knevCella(k)}<td>${k.fek_tav_m!=null?k.fek_tav_m+' m':(en?'lift':'gázelvétel')}</td><td>${Math.round(k.min_seb)}</td><td>${k.fokozat??'–'}</td><td>${k.gaz_tav_m!=null?'+'+k.gaz_tav_m+' m':'–'}</td><td>${Math.round(k.kijarati_seb)}</td></tr>`).join('');
   $('palyaInfo').textContent=(en?'From your best lap ':'A legjobb körödből ')+fmtKorido(p.ref_ido)+' ('+p.ref+') · '+(en?'braking: metres before the apex, full throttle: metres after the apex':'fékezés: méter az apex előtt, teljes gáz: méter az apex után')+(window.HELYI?(en?' · click a corner to name it':' · a kanyar nevére kattintva elnevezheted'):'');
   if(window.HELYI){ $('palyaRajz').style.display=''; $('bRajzUjra').textContent=en?'Restart track map':'Pályarajz újrakezdése'; } }
@@ -1444,7 +1449,8 @@ function dmgSzin(v){ return v>=2?'#ff4d4d':v>=1?'#ff9a3c':'#2a3a30'; }
 function wearHtml(w){ // REST "wearables" (RepairAndRefuel): suspension és body.aero = sérülés 0..1 (0 = ép), brakes = betét maradék (m)
   if(!w||typeof w!=='object') return '';
   const pc=v=>Math.round(v*100)+'%', szin=v=>v>=0.4?'var(--red)':v>0.005?'var(--orange)':'var(--green)', out=[];
-  if(Array.isArray(w.suspension)&&w.suspension.length===4){ const s=w.suspension; const ep=s.every(v=>v<=0.005);
+  if(Array.isArray(w.suspension)&&w.suspension.length===4){ const s=w.suspension; const ep=s.every(v=>typeof v==='number'&&v<=0.005);
+    if(!s.every(v=>typeof v==='number')) out.push('<div>Futómű: <b>nincs adat</b></div>'); else
     out.push(`<div>Futómű: <b style="color:${ep?'var(--green)':szin(Math.max(...s))}">${ep?'ép':(curLang==='en'?['FL','FR','RL','RR']:['BE','JE','BH','JH']).map((k,i)=>k+' '+pc(s[i])).join(' · ')+' sérült'}</b></div>`); }
   const aero=w.body&&typeof w.body.aero==='number'?w.body.aero:null;
   if(aero!=null && aero>1) out.push(curLang==='en'?'Severe aerodynamic damage':'Súlyos aerodinamikai sérülés');
@@ -1464,11 +1470,17 @@ function auto3d(){
       document.querySelectorAll('#autoGomb button').forEach(b=>b.onclick=()=>o.nezet(...N[b.dataset.n])); if(page===2) tick(); }).catch(hiba); };
   document.head.appendChild(s); return null; }
 // a megkoppintott zóna vagy elem neve és állapota az autó alatt
+// Amíg az egérgomb vagy az ujj lent van, a táblázatokat nem cseréljük ki alóla, különben a kattintás elveszne.
+let lenyomva=false;
+addEventListener('pointerdown',()=>{lenyomva=true;},true);
+for(const n of ['pointerup','pointercancel','blur']) addEventListener(n,()=>setTimeout(()=>{lenyomva=false;},0),true);
+const mert=(t,n)=>Array.isArray(t)&&t.length===n&&t.every(v=>typeof v==='number'&&isFinite(v));
 function autoReszlet(){
   const en=curLang==='en', k=A3.kiv, st=A3.st||{}, d=(st.me||{}).damage||{}, r=st.damageRest, el=$('autoFor'); if(A3.all!==2) return; let t, baj=0;
   if(!k) t=en?'Tap a part to see its condition':'Koppints egy részre az állapotáért';
   else if(k==='teto') t=en?'Roof and centre: no data from the game':'Tető, középrész: a játék nem ad róla adatot';
   else if(k==='szarny'){ baj=r?.szarnyLetort?2:0; t=(en?'Rear wing: ':'Hátsó szárny: ')+(baj?(en?'broken off':'letört'):(en?'no loss reported':'nincs jelzett hiba')); }
+  else if((k.startsWith('zona')&&!mert(d.dent,8))||(!k.startsWith('zona')&&!(d.wheels||[])[+k.slice(5)])) t=en?'No damage data from the game':'Nincs sérülésadat a játéktól';
   else if(k.startsWith('zona')){ const i=+k.slice(4); baj=Math.min(2,(d.dent||[])[i]||0);
     t=(en?['Front','Front left','Left side','Rear left','Rear','Rear right','Right side','Front right']:['Elöl','Bal elöl','Bal oldal','Bal hátul','Hátul','Jobb hátul','Jobb oldal','Jobb elöl'])[i]+': '+(en?['intact','light damage','heavy damage']:['ép','enyhe sérülés','erős sérülés'])[baj]; }
   else { const i=+k.slice(5), w=(d.wheels||[])[i]||{}, f=Array.isArray(r?.suspension)?r.suspension[i]:null; baj=w.detached?2:w.flat?1:0;
@@ -1491,7 +1503,7 @@ function drawDamage(st){
   const defekt=w.map((x,i)=>x.flat?KN[i]:null).filter(Boolean), levalt=w.map((x,i)=>x.detached?KN[i]:null).filter(Boolean);
   const ut=d.impactAgo!=null&&d.impactAgo>=0&&d.impactMag>0 ? `${fmtClock(d.impactAgo)} ezelőtt · erősség ${Math.round(d.impactMag)}` : 'nem volt';
   $('dmgA').innerHTML = `
-    <div>Karosszéria: <b style="color:${ossz?'var(--orange)':'var(--green)'}">${ossz? ossz+'% sérült':'ép'}</b></div>
+    <div>Karosszéria: <b style="color:${ossz?'var(--orange)':mert(d.dent,8)?'var(--green)':'var(--txt)'}">${ossz? ossz+'% sérült':mert(d.dent,8)?'ép':'nincs adat'}</b></div>
     ${zonak.length?`<div>Sérült részek: <b>${zonak.join(', ')}</b></div>`:''}
     <div>Levált alkatrész: <b style="color:${d.detached?'var(--red)':'var(--txt)'}">${szarny?(curLang==='en'?'REAR WING':'HÁTSÓ SZÁRNY'):d.detached?'IGEN (a játék nem mondja meg, melyik)':'nincs'}</b></div>
     ${defekt.length?`<div style="color:var(--orange)">Defekt: <b>${defekt.join(', ')}</b></div>`:''}
@@ -2014,7 +2026,7 @@ function ervenyes(h){
   if(c==='impact' && (e.inPit||performance.now()-h.added>6500)) return false;
   if(m.kind==='engineer' && m.context!==e.context) return false;
   if(safety.critical && m.kind==='fuel') return false;
-  if(safety.hold && (['engineer','coach','pos','gaps','rival','strat','info'].includes(m.kind)||c.startsWith('strat_'))) return false;
+  if(safety.hold && (safety.critical||!(['strat_last','strat_window','window_only'].includes(c)||c.startsWith('query_'))) && (['engineer','coach','pos','gaps','rival','strat','info'].includes(m.kind)||c.startsWith('strat_'))) return false;
   if(m.kind==='pos' && (e.position!==m.position||e.inPit)) return false;
   if(m.lap!=null && st.me?.lap!==m.lap) return false;
   if(m.kind==='rival' && (e.inPit||![5,6].includes(e.phase))) return false;
@@ -2073,13 +2085,40 @@ function ervenyes(h){
   if(c==='red'||c==='green'||c==='fcy') return e.phase===({green:5,fcy:6,red:7})[c];
   return true;
 }
+// Rádióeffekt az élőben készült mondatokra: ugyanaz a lánc, mint amivel a kész felvételek készültek
+// (250–5000 Hz-es sáv, enyhe tömörítés és torzítás, halk sistergés), végül −18 dB-es beszédszint.
+function radioEffekt(be,sr){
+  const n=be.length, x=Float32Array.from(be);
+  const szint=(y,csucs)=>{ const W=Math.round(sr/100), r=[]; let top=0, m=0;
+    for(let i=0;i+W<=y.length;i+=W){ let e=0; for(let j=i;j<i+W;j++) e+=y[j]*y[j]; r.push(e/W); }
+    for(const v of y) m=Math.max(m,Math.abs(v)); for(const v of r) top=Math.max(top,v);
+    const a=r.filter(v=>v>top*.01); if(!m||!a.length) return;
+    const g=Math.min(.126/Math.sqrt(a.reduce((s,v)=>s+v,0)/a.length),csucs/m); for(let i=0;i<y.length;i++) y[i]*=g; };
+  const szuro=(y,tipus,f,q=Math.SQRT1_2,db=0)=>{ const w=2*Math.PI*f/sr, c=Math.cos(w), al=Math.sin(w)/(2*q), A=10**(db/40);
+    const [b0,b1,b2,a0,a1,a2]=tipus==='hp'?[(1+c)/2,-1-c,(1+c)/2,1+al,-2*c,1-al]:tipus==='lp'?[(1-c)/2,1-c,(1-c)/2,1+al,-2*c,1-al]
+      :[1+al*A,-2*c,1-al*A,1+al/A,-2*c,1-al/A];
+    const ki=new Float32Array(y.length); let x1=0,x2=0,y1=0,y2=0;
+    for(let i=0;i<y.length;i++){ const v=(b0*y[i]+b1*x1+b2*x2-a1*y1-a2*y2)/a0; x2=x1; x1=y[i]; y2=y1; y1=v; ki[i]=v; } return ki; };
+  szint(x,.8);
+  const t=szuro(szuro(szuro(x,'hp',250),'lp',5000),'eq',1800,1,3), at=1-Math.exp(-1/(sr*.005)), re=1-Math.exp(-1/(sr*.08));
+  let e=0; for(let i=0;i<n;i++){ const p=t[i]*t[i]; e+=(p-e)*(p>e?at:re); const db=10*Math.log10(e+1e-12)+22;
+    t[i]*=2*(db>0?10**(-db*(1-1/3.5)/20):1); }
+  const d=szuro(szuro(x,'hp',350),'lp',3400);
+  const zaj=new Float32Array(n); let p0=0,p1=0,p2=0;
+  for(let i=0;i<n;i++){ const w=Math.random()*2-1; p0=.99765*p0+w*.099046; p1=.963*p1+w*.2965164; p2=.57*p2+w*1.0526913; zaj[i]=(p0+p1+p2+w*.1848)*.0017; }
+  const z=szuro(szuro(zaj,'hp',500),'lp',4000), el=Math.min(n>>1,Math.round(sr*.008));
+  for(let i=0;i<n;i++) x[i]=t[i]+.45*.22*Math.tanh(4*d[i])+z[i];
+  for(let i=0;i<el;i++){ x[i]*=i/el; x[n-1-i]*=i/el; }
+  szint(x,.89);
+  return x;
+}
 // Decode each MP3 separately. A single PCM buffer keeps pause/resume and priority handling intact.
 async function radioWav(clips,shortLap=false){
-  const gaps=clips?.gaps;
-  if(gaps)clips=clips.audio;
+  const gaps=clips?.gaps, fx=clips?.fx||[];
+  if(clips?.audio)clips=clips.audio;
   const ac=acGet();
   if(!ac||!Array.isArray(clips)||!clips.length) throw Error('audio');
-  const chunks=await Promise.all(clips.map(async value=>{
+  const chunks=await Promise.all(clips.map(async (value,sorszam)=>{
     const bytes=Uint8Array.from(atob(value),c=>c.charCodeAt(0));
     const buffer=await ac.decodeAudioData(bytes.buffer);
     const channel=buffer.getChannelData(0);
@@ -2088,7 +2127,9 @@ async function radioWav(clips,shortLap=false){
     while(b>a && Math.abs(channel[b-1])<.003)b--;
     if(b<=a)throw Error('empty clip');
     const pad=Math.round(ac.sampleRate*(gaps?.length ? .005 : .018));
-    return channel.slice(Math.max(0,a-pad),b+pad);
+    const vagott=channel.slice(Math.max(0,a-pad),b+pad);
+    if(fx[sorszam]) try{ return radioEffekt(vagott,ac.sampleRate); }catch(e){}      // hiba esetén inkább effekt nélkül szóljon
+    return vagott;
   }));
   const gap=i=>i===chunks.length-1?0:Math.round(ac.sampleRate*(gaps?gaps[i]/1000:shortLap?(i===0 && chunks.length===3 ? .06 : .26) : .045));
   const n=chunks.reduce((total,x,i)=>total+x.length+gap(i),0);
@@ -2135,6 +2176,10 @@ function hangKov(){
   for(const h of [...hangSor]){
     if(!ervenyes(h)){ hangTorol(h,'obsolete'); continue; }
     if(h.pausedSince!=null && ['coach','strat','info','rival'].includes(h.m.kind) && now-h.pausedSince>2500){
+      hangTorol(h,'expired');continue;
+    }
+    // Félbevágott köridőt nem darabolunk tovább: a képernyőn ott van.
+    if(h.pausedSince!=null && ['lap','pb'].includes(h.m.kind) && now-h.pausedSince>1200){
       hangTorol(h,'expired');continue;
     }
     if(h!==aktivHang && h.m.code?.startsWith('query_') && now-h.added>6000){hangTorol(h,'expired');continue;}
@@ -2282,7 +2327,7 @@ function speakMsg(m){
     return;
   }
   const lang=m[curLang]?curLang:(m.lang||curLang);
-  if(csakEleven()||TTS_ON) hangFelvesz(m,lang,'/tts?id='+m.id+'&clips=1&l='+lang,null);
+  if(csakEleven()||TTS_ON) hangFelvesz(m,lang,'/tts?id='+m.id+'&clips=1'+(acGet()?'&fx=1':'')+'&l='+lang,null);
   else hangFelvesz(m,lang,null,m.spoken?.[lang]||radioSzoveg(m));
 }
 setInterval(()=>{ if(hangSor.length) hangKov(); },100);
@@ -2640,7 +2685,7 @@ function drawEngineer(st){
   $('engStatus').innerHTML = (en?'Rule-based radio (flags, blue flag, fuel, gaps): <b>active</b><br>':'Szabály alapú rádió (zászlók, kék zászló, üzemanyag, hátrányok): <b>működik</b><br>') +
     (eng.localRadio ? (en?'<b>Local radio only</b>':'<b>Csak helyi rádió</b>') : eng.hasKey ? (en?'AI engineer (Claude): <b>active</b>':'AI-mérnök (Claude): <b>működik</b>') + (eng.llm&&eng.llm!=='ok'?` · <span style="color:var(--red)">${eng.llm}</span>`:'')
                 : (en?'AI engineer: <b style="color:var(--yellow)">no API key</b> – enter it in Settings':'AI-mérnök: <b style="color:var(--yellow)">nincs API-kulcs</b> – add meg a Beállításokban')) +
-    '<br>' + (en?'ElevenLabs voice: ':'ElevenLabs hang: ') + (eng.localRadio && eng.tts ? (en?'saved clips':'mentett hangok') : eng.tts? `<b>${en?'active':'működik'}</b>` : `<b style="color:var(--yellow)">${en?'off (no key) – device voice is used':'nincs kulcs – az eszköz saját hangja szól'}</b>`) + (eng.ttsErr?` · <span style="color:var(--red)">${eng.ttsErr}</span>`:'') +
+    '<br>' + (en?'ElevenLabs voice: ':'ElevenLabs hang: ') + (eng.localRadio && eng.tts ? (en?'saved clips':'mentett hangok') : eng.tts&&eng.ttsKulcs===false ? (en?'saved clips (no key)':'kész felvételek (nincs kulcs)') : eng.tts? `<b>${en?'active':'működik'}</b>` : `<b style="color:var(--yellow)">${en?'off (no key) – device voice is used':'nincs kulcs – az eszköz saját hangja szól'}</b>`) + (eng.ttsErr?` · <span style="color:var(--red)">${eng.ttsErr}</span>`:'') +
     '<br>' + (en?'Knowledge base: ':'Tudásbázis: ') + (eng.kb? `<b>${Math.round(eng.kb/1000)} k ${en?'characters':'karakter'}</b>` : `<b style="color:var(--yellow)">${en?'missing':'hiányzik'}</b>`);
   if(st.me?.identity){
     const title=document.createElement('div');
@@ -2895,7 +2940,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     post('/beallitas',adat).then(()=>{ $('jatekInfo').textContent=(curLang==='en'?'Saved – switching to ':'Elmentve – átváltás: ')+$('jatekSel').selectedOptions[0].textContent; }); };
   // hangválasztás: azonnal mentjük, és bemutatjuk a kiválasztott hangot
   const valaszt=(id,kulcs)=>{ $(id).onchange=()=>{ const v=$(id).value; if(!v) return; const b={}; b[kulcs]=v;
-    post('/beallitas',b).then(()=>{ TTS_ON=true; setTimeout(()=>hangLejatsz(`/tts?proba=1&l=${curLang}&v=${encodeURIComponent(v)}&r=${Date.now()}`, null, true), 300); }); }; };
+    post('/beallitas',b).then(()=>{ TTS_ON=true; setTimeout(()=>hangLejatsz(`/tts?proba=1&fx=1&l=${curLang}&v=${encodeURIComponent(v)}&r=${Date.now()}`, null, true), 300); }); }; };
   valaszt('elVoice','elevenlabs_hang'); valaszt('elVoiceIg','elevenlabs_hang_igazgato');
   $('bElo').onclick=()=>{ const be=!ELO_HANG; post('/beallitas',{elo_hang:be}).then(()=>eloJelzo(be)); };
   $('bEl').onclick=()=>{ const k=$('elIn').value.trim(), v=$('elVoice').value; const b={}; if(k) b.elevenlabs_api_kulcs=k; if(v) b.elevenlabs_hang=v;
@@ -2905,7 +2950,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   $('bDeb').onclick=kerKiertekeles;
   $('bLang').onclick=()=>{ const l=curLang==='en'?'hu':'en'; try{ localStorage.setItem('rdLang',l); }catch(e){} applyLang(l); if(window.HELYI) post('/beallitas',{nyelv:l}); if(lastSt) drawEngineer(lastSt); };
   $('bVoice').onclick=hangKiBe; $('hVol').onclick=hangKiBe; $('bVolDn').onclick=()=>hangero(-10); $('bVolUp').onclick=()=>hangero(10); hangKijelzo();
-  $('bVoiceTest').onclick=()=>{ const t=curLang==='en'?'Radio check. Loud and clear.':'Rádiópróba. Tisztán hallak.'; if(TTS_ON) hangLejatsz(`/tts?proba=1&l=${curLang}`, csakEleven()?null:(kesz=>speak(t,curLang,kesz)), true); else if(!csakEleven()) gepiSorba(t, curLang, true); };
+  $('bVoiceTest').onclick=()=>{ const t=curLang==='en'?'Radio check. Loud and clear.':'Rádiópróba. Tisztán hallak.'; if(TTS_ON) hangLejatsz(`/tts?proba=1&fx=1&l=${curLang}`, csakEleven()?null:(kesz=>speak(t,curLang,kesz)), true); else if(!csakEleven()) gepiSorba(t, curLang, true); };
   $('bKey').onclick=()=>{ const v=$('keyIn').value.trim(); if(v) post('/beallitas',{anthropic_api_kulcs:v}).then(()=>{ $('keyIn').value=''; kulcsAllapotFrissit(); }); };
 });
 

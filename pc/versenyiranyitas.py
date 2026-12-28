@@ -68,6 +68,7 @@ PONTOS = {
     "be careful when rejoining the circuit": "Óvatosan térj vissza a pályára.",
     "track is now wet": "A pálya most már vizes.",
     "excessive flashing of headlights is not permitted": "Ne villogtass ennyit, nem megengedett.",
+    "penalty served": "Letöltötted a büntetést, rendben vagyunk.",
     "last lap": "Utolsó kör.",
     "leader has entered the last lap": "Az első helyen álló autó megkezdte az utolsó kört.",
     "minimum drive time achieved": "Megvan a minimális vezetési idő.",
@@ -387,6 +388,8 @@ def radio_kulcs(nyers, kulcs):
         _, _, partner = b[2].casefold().partition(") with ")
         if partner:
             return "kontakt:" + partner.strip(), 2
+    if b and b[0] == "TrackLimits" and "no further action" in b[2].casefold():
+        return "rc:palyaelhagyas-kovetkezmeny-nelkul", 180      # nincs teendő vele: elég ritkán hallani
     return "rc:" + kulcs, 5
 
 

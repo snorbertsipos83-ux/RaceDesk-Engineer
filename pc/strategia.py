@@ -101,6 +101,8 @@ def boxveszteseg(korok):
     ki = []
     for a, b in zip(korok, korok[1:]):
         if a.get("box") and b.get("box") and a.get("ido") and b.get("ido"):
+            if a.get("zavart") or b.get("zavart"):       # sárga alatt lassú a mezőny: abból nem tanulunk
+                continue
             v = a["ido"] + b["ido"] - 2 * ref - (a.get("allas") or 0) - (b.get("allas") or 0)
             if 8 < v < 60:
                 ki.append(v)

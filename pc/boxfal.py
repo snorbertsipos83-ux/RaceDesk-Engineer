@@ -263,7 +263,7 @@ def brief(code, data, names):
         obs=data["observations"][0]
         names_hu,names_en=names(obs["corner"])
         hu,en={"entry":("bejárat","entry"),"mid":("kanyarközép","mid-corner"),"exit":("kijárat","exit")}[obs["phase"]]
-        text=[f"{names_hu}, {hu}. Ellenőrizd az ívet a következő körön.",f"{names_en}, {en}. Check the line next lap."]
+        text=[f"{names_hu[:1].upper()}{names_hu[1:]}, {hu}. Ellenőrizd az ívet a következő körön.",f"{names_en}, {en}. Check the line next lap."]
     elif code=="drive":
         x=data["drills"][0]
         title=names(x["corner"])

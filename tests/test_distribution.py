@@ -44,7 +44,7 @@ class Distribution(unittest.TestCase):
 
     def test_pack(self):
         with tempfile.TemporaryDirectory() as d,patch("hang.urllib.request.urlopen") as url:
-            h=hang.Hang(dict(elevenlabs_api_kulcs="fake"),d)
+            h=hang.Hang(dict(elevenlabs_api_kulcs="fake",ket_hang=False),d)
             self.assertGreaterEqual(len(h.gyari),47)
             self.assertTrue(h.hang_id())
             url.return_value.__enter__.return_value.read.return_value=Path(next(iter(h.gyari.values()))).read_bytes()

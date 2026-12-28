@@ -51,5 +51,10 @@ def snapshot(profile, dest):
         settings=json.loads((src/"beallitasok.json").read_text(encoding="utf-8-sig"))
     except (OSError,ValueError):
         return {}
-    return {k:settings[k] for k in ("elevenlabs_hang","elevenlabs_modell","nyelv")
-            if isinstance(settings,dict) and isinstance(settings.get(k),str) and settings[k]}
+    if not isinstance(settings,dict):
+        return {}
+    # A működést érintő saját beállítások átjönnek, a kulcsok soha.
+    text=("elevenlabs_hang","elevenlabs_hang_igazgato","elevenlabs_modell","nyelv","szektor_zaszlo_sorrend","szektor_zaszlo_forras")
+    other=("ket_hang","hang_gomb","radio_gomb","spotter","lights_ocr","boxveszteseg_mp","boxveszteseg_palyankent","fek_kelvin",
+           "jatek_sarga_jelzes","szektor_sarga_hang","serules_rest","sajat_rajtszam","teljes_kepernyo","udvozles_kesz")
+    return {k:v for k,v in settings.items() if (k in text and isinstance(v,str) and v) or (k in other and v is not None)}

@@ -171,15 +171,25 @@ class Frissito:
                     if os.path.isfile(os.path.join(root,rel)):
                         a=sqlite3.connect(os.path.join(root,rel))
                         b=sqlite3.connect(os.path.join(backup,rel))
+                        ep=False
                         try:
                             a.backup(b)
-                            if b.execute("pragma integrity_check").fetchone()[0]!="ok":
-                                raise ValueError("Adatmentési hiba")
+                            ep=b.execute("pragma integrity_check").fetchone()[0]=="ok"
+                        except sqlite3.OperationalError:
+                            raise                        # zárolt: most ne frissítsünk
+                        except sqlite3.DatabaseError:
+                            pass
                         finally:
                             b.close()
                             a.close()
-            with open(os.path.join(var, "kesz.json"), "w", encoding="utf-8") as f:   # ez jelzi: minden megvan
+                        if not ep:                       # sérült eredeti: változatlanul elmentjük, a (javító) frissítés mehet
+                            shutil.copy2(os.path.join(root,rel),os.path.join(backup,rel))
+            jel = os.path.join(var, "kesz.json")
+            with open(jel + ".tmp", "w", encoding="utf-8") as f:
                 json.dump({"verzio": j["verzio"], "fajlok": kell, "torol": torol}, f, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(jel + ".tmp", jel)            # ez jelzi: minden megvan (félbeírt jelzőfájl nem maradhat)
         except Exception as e:
             import shutil
             shutil.rmtree(var, ignore_errors=True)

@@ -29,7 +29,7 @@ class KetHang(unittest.TestCase):
         self.assertNotEqual(*self.c.hangok.values())
         for f in self.c.fajlok.values():
             self.assertTrue(f[:3] == b"ID3" or f[0] == 255)
-        self.assertGreaterEqual(len(self.c.fajlok), 660)
+        self.assertGreaterEqual(len(self.c.norm), 660)      # felvételek és az azonos értelmű, összevont mondatok
 
     def test_a_jatek_minden_ismert_szovege_osszerakhato(self):
         for k in vi.PONTOS:
@@ -99,6 +99,25 @@ class KetHang(unittest.TestCase):
             if v and "{" not in v and k not in ("radio_sys", "lang_name", "pilot_nokey", "pilot_err"):
                 self.assertTrue(self.r(kind="info", code=k, hu=v), k)
 
+    def test_uj_mondatok(self):
+        for m, v in ((dict(kind="dmg", code="dmg", hu="Kontakt! Sérülés: bal elöl."), ["Kontakt! Sérülés: bal elöl."]),
+                     (dict(kind="dmg", code="dmg", hu="Kontakt! Sérülés: elöl, bal elöl."), ["Kontakt! Több helyen is megsérült az autó."]),
+                     (dict(kind="flag", code="stopped_ahead", hu="Álló autó előtted, kb. 200 méterre! (X)"), ["Álló autó előtted, vigyázz!"]),
+                     (dict(kind="rival", code="", hu="Az előtted lévő 51-es kiállt a boxba."), ["Az előtted lévő autó kiállt a boxba."]),
+                     (dict(kind="rival", code="", hu="A 7-es kijött a boxból, kb. 3,2 másodperccel mögötted."), ["Rajtszám", "hét", "kijött a boxból, mögötted."]),
+                     (dict(kind="rc", code="half_time", hu="Féltáv! Még 7 és fél perc. Az első 12 másodperccel van előtted."),
+                      ["Féltáv!", "Még", "hét", "és fél perc.", "Az első helyezett előnye", "tizenkét", "másodperc."]),
+                     (dict(kind="info", code="warmup", hu="Még hidegek a gumik."), ["Még hidegek a gumik."])):
+            r = self.r(**m)
+            self.assertEqual([t for _, t, _ in r], v)
+            self.assertTrue(all(s == "mernok" for s, _, _ in r))
+
+    def test_hivatalos_mondat_az_igazgato_hangjan(self):
+        for t in ("Érvénytelen kör.", "Nincs büntetés.", "Sárga zászló! Lassíts, ne előzz!", "Ez a kör érvénytelen."):
+            for kind in ("rc", "flag"):
+                self.assertEqual([(s, x) for s, x, _ in self.r(kind=kind, hu=t)], [("igazgato", t)])
+        self.assertEqual(self.szovegek(kind="flag", code="sector_yellow_here", sector=2, hu=""), ["Sárga a te szektorodban, a 2. szektorban! Ne előzz!"])
+
     def test_szabad_szoveg_elo_marad(self):
         self.assertEqual(self.r(kind="engineer", code="", hu="A mögötted lévő autó gyorsabb a második szektorban."), [])
 
@@ -129,6 +148,15 @@ class HangValasztas(unittest.TestCase):
         self.assertEqual(h.hang_id(), h.csomag.hangok["mernok"])
         h.hangok = [{"id": "masik", "name": "M"}]
         self.assertEqual(h.hang_id(), "masik")       # akinek nincs meg ez a hang, annál a sajátja generál
+
+    def test_regi_beallitott_hang_nem_lesz_harmadik(self):
+        """A 4.0.17-ben beállított, azóta törölt hangok helyett az új csomag hangja szól, hanglista nélkül is."""
+        h = self.hang(elevenlabs_api_kulcs="x", elevenlabs_hang="mQaconZLT409sWICDfCF", elevenlabs_hang_igazgato="ksVQQfTFzAeU9NdPYEiJ")
+        c = h.csomag.hangok
+        self.assertFalse(set(c.values()) & hang.REGI_HANGOK)
+        self.assertEqual((h.hang_id(), h.hang_id("igazgato")), (c["mernok"], c["igazgato"]))
+        h.hangok = [{"id": x, "name": x} for x in c.values()]
+        self.assertEqual((h.hang_id(), h.hang_id("igazgato")), (c["mernok"], c["igazgato"]))
 
     def test_kulon_igazgato_hang(self):
         h = self.hang(elevenlabs_api_kulcs="x", elevenlabs_hang="m", elevenlabs_hang_igazgato="i")

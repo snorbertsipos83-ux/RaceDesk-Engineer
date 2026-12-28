@@ -20,6 +20,14 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
 const push=(id,kind,priority,fields={})=>run("speakMsg("+JSON.stringify({id,kind,priority,text:String(id),...fields})+");hangKov()");
 const has=(id,status)=>events.some(e=>e.id===id&&e.status===status);
 (async()=>{
+  // Rádióeffekt: beszédszint, sávszűrés, nincs túlvezérlés vagy hibás minta
+  {
+    const fx=vm.runInContext("("+html.slice(html.indexOf("function radioEffekt"),html.indexOf("// Decode each MP3 separately. A"))+")",vm.createContext({}));
+    const sr=48000, tone=f=>{ const y=fx(Float32Array.from({length:sr},(_,i)=>.3*Math.sin(2*Math.PI*f*i/sr)+.05*Math.sin(2*Math.PI*1000*i/sr)),sr);
+      const p=g=>{ let a=0,b=0; for(let i=sr/4;i<sr*3/4;i++){ a+=y[i]*Math.cos(2*Math.PI*g*i/sr); b+=y[i]*Math.sin(2*Math.PI*g*i/sr); } return Math.hypot(a,b); };
+      assert(y.length===sr&&y.every(v=>Number.isFinite(v)&&Math.abs(v)<=.9)); return p(f)/p(1000); };
+    assert(tone(80)<1.5 && tone(12000)<1.5 && tone(1500)>4);
+  }
   run(code+"\nTTS_ON=TTS_KULCS=true;radioSt=st;");
   push(1,"lap",3);
   await flush();
@@ -321,4 +329,12 @@ const has=(id,status)=>events.some(e=>e.id===id&&e.status===status);
     const result = wear({suspension:[damage,0,0,0],body:{aero:damage}});
     assert.equal(result.split("var(--"+color+")").length,3);
   }
+}
+
+{
+  // 4.0.18: hiányzó sérülésadat nem „ép”; a táblázatot lenyomott gombnál nem cseréljük
+  const start = html.indexOf("function wearHtml("), end = html.indexOf("return out.join(''); }", start);
+  const wear = vm.runInNewContext("("+html.slice(start,end+"return out.join(''); }".length)+")",{curLang:"hu"});
+  assert(wear({suspension:[null,null,null,null]}).includes('nincs adat'));
+  assert(html.includes("if(!lenyomva) $('tbody').innerHTML"));
 }

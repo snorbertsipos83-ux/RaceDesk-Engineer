@@ -32,6 +32,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # A portable preview must never run with the installed driver's settings.
@@ -59,7 +60,7 @@ from frissites import Frissito
 import lmu_telemetria
 
 import boxfal
-VERZIO = "4.0.17"
+VERZIO = "4.0.18"
 ALAP_PORT = 8765
 REST_ALAP = "http://127.0.0.1:6397"
 
@@ -133,12 +134,46 @@ def beallitasok():
     alap = {"port": ALAP_PORT, "boxveszteseg_mp": 32, "frissites_hz": 10, "mintavetel_hz": 30, "nyelv": "hu",
             "anthropic_api_kulcs": "", "mernok_hang": True, "mernok_modell_radio": "claude-haiku-5-5",
             "mernok_modell_elemzes": "claude-sonnet-5-5", "szektor_zaszlo_sorrend": "rf2"}
-    try:
-        with open(ut, encoding="utf-8") as f:
-            alap.update(json.load(f))
-    except (OSError, ValueError):
-        with open(ut, "w", encoding="utf-8") as f:
-            json.dump(alap, f, indent=2, ensure_ascii=False)
+    jo = hibas = zarolt = None
+    for _ in range(10):
+        try:
+            with open(ut, encoding="utf-8-sig") as f:          # a Jegyzettömb BOM-ja sem hiba
+                jo = json.load(f)
+            if not isinstance(jo, dict):
+                raise ValueError("nem objektum")
+            break
+        except FileNotFoundError:
+            break
+        except ValueError:                                   # sérült fájl: félretesszük, soha nem írjuk felül
+            jo, hibas = None, True
+            break
+        except OSError:                                      # pillanatnyi zárolás (vírusirtó, mentés)
+            hibas = zarolt = True
+            time.sleep(.2)
+    if jo is None and hibas:
+        import shutil
+        try:
+            shutil.copyfile(ut, ut[:-5] + time.strftime(".serult-%Y%m%d-%H%M%S.json"))
+        except OSError:
+            pass
+        try:
+            with open(ut + ".bak", encoding="utf-8") as f:
+                jo = json.load(f)
+            print("  A beállításfájl sérült: a legutóbbi jó mentést használom.")
+        except (OSError, ValueError):
+            print("  A beállításfájl sérült, és nincs korábbi mentés: alapbeállításokkal indulok.")
+    alap.update(jo if isinstance(jo, dict) else {})
+    for kulcs, also, felso, ertek in (("port", 1, 65535, ALAP_PORT), ("frissites_hz", 1, 30, 10), ("mintavetel_hz", 5, 60, 30)):
+        v = alap.get(kulcs)
+        if type(v) not in (int, float) or not also <= v <= felso:
+            alap[kulcs] = ertek
+    if (jo is not None or not zarolt) and beallitas_ment(alap):
+        try:
+            with open(ut + ".bak.tmp", "w", encoding="utf-8") as f:
+                json.dump(alap, f, indent=2, ensure_ascii=False)
+            os.replace(ut + ".bak.tmp", ut + ".bak")
+        except OSError:
+            pass
     return alap
 
 
@@ -206,6 +241,17 @@ def serules_pillanat(dmg):
     return {"zonak": list(dmg.get("dent") or []), "alkatresz_levalt": bool(dmg.get("detached")),
             "kerek_levalt": [bool(k.get("detached")) for k in dmg.get("wheels") or []],
             "kerek_defekt": [bool(k.get("flat")) for k in dmg.get("wheels") or []]}
+
+
+def kor_tomorit(kor):
+    minta = kor.get("minta")
+    if minta:
+        kor["csomag"] = zlib.compress(json.dumps(minta, separators=(",", ":")).encode(), 1)
+        kor.pop("minta", None)
+
+
+def kor_minta(kor):
+    return kor.get("minta") or (json.loads(zlib.decompress(kor["csomag"])) if kor.get("csomag") else None)
 
 
 def pulzus_allapot():
@@ -691,9 +737,10 @@ class Feldolgozo:
 
     def _ment(self):
         try:
-            with open(self._fajl(), "w", encoding="utf-8") as f:
+            with open(self._fajl() + ".tmp", "w", encoding="utf-8") as f:
                 json.dump({"legjobb": self.legjobb, "palya": self.palya, "szektorhatar": self.szektorhatar,
                            "palya_minta": {str(k): v for k, v in self.racs_minta.items()}}, f)
+            os.replace(self._fajl() + ".tmp", self._fajl())
         except OSError:
             pass
 
@@ -770,6 +817,10 @@ class Feldolgozo:
         """Féktárcsa-hőmérséklet °C-ban. Az rF2 Celsiusban adja, az LMU (az 1.4-es fékhő-átdolgozás óta) Kelvinben:
         a játék 24 °C-ot mutatott, a program 297-et. Az egységet a hideg féken döntjük el (a levegő hőmérsékletéhez
         közel van: ha ehhez +273 kell, Kelvin), és a döntést megjegyezzük."""
+        if (self.beall.get("jatek") or "lmu") != "lmu":
+            return ertek if ertek > 0 else 0.0               # az iRacing és a GT7 olvasója Celsiust ad, vagy semmit
+        if ertek <= 0:
+            return 0.0                                       # nincs adat: ne legyen belőle −273 °C
         mod = self.beall.get("fek_kelvin")
         if mod is None and ertek > 0:
             if abs(ertek - (levego + 273.15)) < 40:
@@ -910,7 +961,7 @@ class Feldolgozo:
         if jv is None:
             return {"waiting": "Nem találom a saját autódat (nézőként vagy?)."}
         kulcs = f"{szoveg(si.mTrackName)}__{szoveg(jv.mVehicleName)}"
-        sequence = (self.beall.get("jatek"), si.mSession, si.mCurrentET, jv.mTotalLaps)
+        sequence = (self.beall.get("jatek") or "lmu", si.mSession, si.mCurrentET, jv.mTotalLaps)
         restart = boxfal.new_session(getattr(self,"_sequence",None), sequence)
         self._sequence = sequence
         if kulcs != self.kulcs or restart:
@@ -1134,7 +1185,7 @@ class Feldolgozo:
                   "damage": {"dent": [int(t.mDentSeverity[k]) for k in range(8)], "detached": bool(t.mDetached),
                              "overheat": bool(t.mOverheating), "impactMag": round(t.mLastImpactMagnitude, 1),
                              "impactAgo": round(t.mElapsedTime - t.mLastImpactET, 1) if t.mLastImpactET > 0 else None,
-                             "wheels": [{"flat": bool(t.mWheels[k].mFlat), "detached": bool(t.mWheels[k].mDetached)} for k in range(4)]},
+                             "wheels": [{"flat": bool(t.mWheels[k].mFlat), "detached": bool(t.mWheels[k].mDetached)} for k in range(4)]} if (self.beall.get("jatek") or "lmu") == "lmu" else None,     # más játék nem ad sérülésadatot: ne írjunk „ép”-et
                   "mech": {"brakeBiasF": round((1 - t.mRearBrakeBias) * 100, 1) if t.mRearBrakeBias > 0 else None,
                            "rideF": round(t.mFrontRideHeight * 1000, 1), "rideR": round(t.mRearRideHeight * 1000, 1),
                            "dfF": round(t.mFrontDownforce), "dfR": round(t.mRearDownforce), "drag": round(t.mDrag),
@@ -1390,6 +1441,8 @@ class Feldolgozo:
                                     "ora": time.strftime("%H:%M"), "ts": time.time(),
                                     "minta": ritkit([{k: v for k, v in m.items() if k != "dlt"} for m in minta], 4000)})
             self.kor_archiv = self.kor_archiv[-80:]
+            if len(self.kor_archiv) > 2:             # a régebbi körök tömörítve maradnak a memóriában
+                threading.Thread(target=kor_tomorit, args=(self.kor_archiv[-3],), daemon=True).start()
             self.kor_utolag = (self.kor_archiv[-1], time.time())    # körszám a hivatalos adat megérkezése után
         self.palya_gyujt = []
         self.kor_minta = []
@@ -1797,7 +1850,7 @@ class Kezelo(BaseHTTPRequestHandler):
             fd = FD
             ki = {"korok": [], "legjobb": None}
             if fd is not None:
-                ki["korok"] = [{k: v for k, v in a.items() if k != "minta"} for a in fd.kor_archiv]
+                ki["korok"] = [{k: v for k, v in a.items() if k not in ("minta", "csomag")} for a in list(fd.kor_archiv)]
                 if fd.legjobb:
                     ki["legjobb"] = {"ido": fd.legjobb["ido"]}
             return self._kuld(200, "application/json", json.dumps(ki).encode())
@@ -1809,7 +1862,7 @@ class Kezelo(BaseHTTPRequestHandler):
                 if n == "best" and fd.legjobb:
                     minta = ritkit(fd.legjobb["minta"], 2500)
                 else:
-                    minta = next((a["minta"] for a in reversed(fd.kor_archiv) if str(a["n"]) == n), None)
+                    minta = next((kor_minta(a) for a in reversed(fd.kor_archiv) if str(a["n"]) == n), None)
             if minta is None:
                 return self._kuld(404, "application/json", b'{"minta":null}')
             return self._kuld(200, "application/json", json.dumps({"minta": minta}, separators=(",", ":")).encode())
@@ -1859,8 +1912,9 @@ class Kezelo(BaseHTTPRequestHandler):
                 except Exception:
                     darabok = []
                 hatar = time.monotonic()+varj
-                audio = []
+                audio, effekt = [], []
                 for szerep, resz, _, kesz in darabok:
+                    effekt.append(kesz is None)          # az élőben készült darabra a lejátszó teszi rá a rádióeffektet
                     if kesz is None:
                         marad = hatar-time.monotonic()
                         f = HANG.fajl(resz, ny, HANG.hang_id(szerep), marad, m.get("priority",2)) if marad>0 else None
@@ -1870,7 +1924,7 @@ class Kezelo(BaseHTTPRequestHandler):
                             kesz = fajl_.read()
                     audio.append(base64.b64encode(kesz).decode("ascii"))
                 if audio and len(audio)==len(darabok):
-                    return self._kuld(200,"application/json",json.dumps(dict(audio=audio,gaps=[d[2] for d in darabok])).encode())
+                    return self._kuld(200,"application/json",json.dumps(dict(audio=audio,gaps=[d[2] for d in darabok],fx=effekt)).encode())
             if q.get("clips") and m:
                 if ny=="hu" and m.get("code") in ("lap","pb") and hang:
                     import korhang, radiotar
@@ -1884,11 +1938,13 @@ class Kezelo(BaseHTTPRequestHandler):
                         paths=[HANG._kulcs_fajl(word,ny,hang) for word,_ in pieces]
                         if not paths or not all(os.path.isfile(f) and os.path.getsize(f)>500 for f in paths):
                             continue
-                        audio=[]
+                        audio,effekt=[],[]
                         for path in paths:
                             with open(path,"rb") as f:
-                                audio.append(base64.b64encode(f.read()).decode("ascii"))
-                        payload=dict(audio=audio,gaps=[gap for _,gap in pieces])
+                                adat=f.read()
+                            audio.append(base64.b64encode(adat).decode("ascii"))
+                            effekt.append(not HANG.kesz_felvetel(adat))
+                        payload=dict(audio=audio,gaps=[gap for _,gap in pieces],fx=effekt)
                         return self._kuld(200,"application/json",json.dumps(payload).encode())
                 if m.get("code")=="multi_yellow":
                     # Use already available sector clips. No delay waiting for a new combination.
@@ -1898,18 +1954,23 @@ class Kezelo(BaseHTTPRequestHandler):
                 if not paths:
                     paths = HANG.clips(m,szoveg,ny,hang,varj)
                 if len(paths)>1:
-                    clips = []
+                    clips,effekt = [],[]
                     for path in paths:
                         with open(path,"rb") as f:
-                            clips.append(base64.b64encode(f.read()).decode("ascii"))
-                    return self._kuld(200,"application/json",json.dumps(clips).encode())
+                            adat = f.read()
+                        clips.append(base64.b64encode(adat).decode("ascii"))
+                        effekt.append(not HANG.kesz_felvetel(adat))
+                    return self._kuld(200,"application/json",json.dumps(dict(audio=clips,fx=effekt)).encode())
                 fajl = paths[0] if paths else None
             else:
                 fajl = HANG.fajl(szoveg, ny, hang, varj, (m or {}).get("priority", 2)) if szoveg and varj > 0 else None
             if not fajl:
                 return self._kuld(503, "text/plain", b"nincs hang")
             with open(fajl, "rb") as f:
-                return self._kuld(200, "audio/mpeg", f.read())
+                adat = f.read()
+            if q.get("fx") and not HANG.kesz_felvetel(adat):
+                return self._kuld(200, "application/json", json.dumps(dict(audio=[base64.b64encode(adat).decode("ascii")], gaps=[0], fx=[True])).encode())
+            return self._kuld(200, "audio/mpeg", adat)
         if (ut.startswith("/muhold/") or ut.startswith("/terkep/")) and MUHOLD is not None:
             try:
                 fajta = "terkep" if ut.startswith("/terkep/") else "muhold"
@@ -1967,8 +2028,16 @@ class Kezelo(BaseHTTPRequestHandler):
             return self._kuld(204, "image/x-icon", b"")
         self._kuld(404, "text/plain", b"nincs ilyen")
 
+    def _idegen_oldal(self):
+        """Igaz, ha a kérést egy másik weboldal küldi a pilóta böngészőjéből (a saját felület és az appok nem ilyenek)."""
+        o = self.headers.get("Origin")
+        return bool(o) and o.split("//", 1)[-1].casefold() != (self.headers.get("Host") or "").casefold()
+
     def do_POST(self):
         ut = self.path.split("?", 1)[0]
+        if self._idegen_oldal():
+            self.close_connection = True
+            return self._kuld(403, "application/json", b'{"ok":false}')
         try:
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -2467,6 +2536,7 @@ def fo_ciklus(mem, fd, hz, minta_hz=30):
     lepes = 1.0 / minta_hz
     samples=0
     frame=None
+    el=False                    # láttunk-e már változó adatot: a játék bezárása után ott maradt, álló adatból nem dolgozunk
     measured=0
     since=time.monotonic()
     elapsed=[]
@@ -2477,6 +2547,7 @@ def fo_ciklus(mem, fd, hz, minta_hz=30):
         uzenet = None
         if not mem.csatlakozas():
             fd.rest_beat=-100
+            frame,el=None,False
             nincs_jatek_ota += 1
             uzenet = {"waiting": mem.varakozas() if hasattr(mem, "varakozas") else
                       "Nem fut a Le Mans Ultimate, vagy nincs bekapcsolva az rF2 Shared Memory plugin."}
@@ -2508,6 +2579,7 @@ def fo_ciklus(mem, fd, hz, minta_hz=30):
                 if "waiting" not in uzenet:
                     stamp=getattr(fd,"_stamp",None)
                     if stamp!=frame:
+                        el=frame is not None and stamp is not None or el
                         frame=stamp
                         samples+=1
                     elapsed.append((time.time()-t0)*1000)
@@ -2550,7 +2622,8 @@ def fo_ciklus(mem, fd, hz, minta_hz=30):
                     teljes_allapot.update({k: v for k, v in uzenet.items()})
                     MERNOK.utolso_allapot = teljes_allapot
                     try:
-                        MERNOK.lepes(teljes_allapot, extra)
+                        if el or (fd.beall.get("jatek") or "lmu")!="lmu":
+                            MERNOK.lepes(teljes_allapot, extra)
                         uzenet["lights"]=teljes_allapot.get("lights")
                         box=(getattr(MERNOK,"terv",None) or {}).get("box") or {}
                         if box.get("target") and box.get("now") and box["target"]<=box["now"]+1:

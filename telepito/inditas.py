@@ -64,15 +64,32 @@ def frissites_alkalmaz(telep, inditasig=None):
     elromlik, mindent visszaállít, így a program sosem marad félig frissítve."""
     var = os.path.join(telep, "frissites_var")
     jel = os.path.join(var, "kesz.json")
+    app = os.path.join(telep, "app")
+    tartalek = os.path.join(telep, "frissites_regi")
+    # Ha az előző fájlcsere közben leállt a gép, előbb mindent visszateszünk, hogy sose keveredjen a régi és az új.
+    folyt = os.path.join(telep, "frissites_csere.json")
+    if os.path.isfile(folyt):
+        try:
+            with open(folyt, encoding="utf-8") as f:
+                visszaallit(telep, json.load(f))
+        except ValueError:
+            pass                                        # a napló írása közben állt le: fájlcsere még nem történt
+        os.remove(folyt)
+        shutil.rmtree(var, ignore_errors=True)
     if not os.path.isfile(jel):
         if os.path.isdir(var):
             shutil.rmtree(var, ignore_errors=True)      # félbehagyott letöltés: eldobjuk
         return None
-    app = os.path.join(telep, "app")
-    tartalek = os.path.join(telep, "frissites_regi")
+    try:
+        with open(jel, encoding="utf-8") as f:
+            terv = json.load(f)
+        if not isinstance(terv, dict):
+            raise ValueError
+    except (OSError, ValueError):
+        print("  A letöltött frissítés sérült, a korábbi változat fut tovább.")
+        shutil.rmtree(var, ignore_errors=True)
+        return None
     shutil.rmtree(tartalek, ignore_errors=True)
-    with open(jel, encoding="utf-8") as f:
-        terv = json.load(f)
     elvegzett = []
     try:
         for rel in terv.get("fajlok", []) + terv.get("torol", []):
@@ -81,6 +98,10 @@ def frissites_alkalmaz(telep, inditasig=None):
                 hova = os.path.join(tartalek, rel)
                 os.makedirs(os.path.dirname(hova), exist_ok=True)
                 shutil.copy2(cel, hova)
+        with open(folyt, "w", encoding="utf-8") as f:
+            json.dump(terv.get("fajlok", []) + terv.get("torol", []), f)
+            f.flush()
+            os.fsync(f.fileno())
         for rel in terv.get("fajlok", []):
             cel = os.path.join(app, rel)
             os.makedirs(os.path.dirname(cel), exist_ok=True)
@@ -94,9 +115,12 @@ def frissites_alkalmaz(telep, inditasig=None):
     except Exception:
         traceback.print_exc()
         visszaallit(telep, elvegzett)
+        if os.path.isfile(folyt):
+            os.remove(folyt)
         print("  A frissítés nem sikerült, a korábbi változat fut tovább.")
         shutil.rmtree(var, ignore_errors=True)
         return None
+    os.remove(folyt)
     shutil.rmtree(var, ignore_errors=True)
     if inditasig is not None:
         inditasig.extend(elvegzett)

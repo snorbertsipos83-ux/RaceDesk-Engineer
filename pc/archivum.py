@@ -5,6 +5,7 @@ Tárolás: RaceDesk_adatok/archivum/archivum.db (SQLite) – kereshető; a kör�
 (sebesség, gáz, fék, kormány, fokozat a pálya mentén) külön, tömörítve: archivum/nyom/<szakasz>/<kor>.json.gz.
 A mérnök kérdésekre válaszolva és a kiértékelésnél ebből dolgozik; a boxfal Archívum fülén vissza lehet nézni."""
 import gzip
+import zlib
 import hashlib
 import json
 import os
@@ -53,7 +54,25 @@ class Archivum:
         self.mappa = os.path.join(adatmappa, "archivum")
         os.makedirs(os.path.join(self.mappa, "nyom"), exist_ok=True)
         self.lock = threading.RLock()
-        self.db = sqlite3.connect(os.path.join(self.mappa, "archivum.db"), check_same_thread=False)
+        self.serult = None           # ha az adatbázis sérült volt: a félretett példány neve
+        self._fuggo = []             # zárolás miatt még be nem írt körök
+        ut = os.path.join(self.mappa, "archivum.db")
+        try:
+            self.db = sqlite3.connect(ut, check_same_thread=False, timeout=1)
+            if self.db.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok":
+                raise sqlite3.DatabaseError("quick_check")
+        except sqlite3.OperationalError:
+            pass                      # zárolt, de nem sérült
+        except sqlite3.DatabaseError:
+            self.db.close()
+            jel = time.strftime("serult-%Y%m%d-%H%M%S")
+            for nev in ("archivum.db", "archivum.db-wal", "archivum.db-shm", "nyom"):     # a környomok is vele mennek: az új számozás ne írja felül őket
+                if os.path.exists(os.path.join(self.mappa, nev)):
+                    os.replace(os.path.join(self.mappa, nev), os.path.join(self.mappa, jel + "-" + nev))
+            os.makedirs(os.path.join(self.mappa, "nyom"), exist_ok=True)
+            self.serult = jel
+            print(f"  A köridő-archívum sérült volt. Félretettem ({jel}), és új archívumot kezdtem.")
+            self.db = sqlite3.connect(ut, check_same_thread=False, timeout=1)
         self.db.row_factory = sqlite3.Row
         with self.lock:
             self.db.executescript(SEMA)
@@ -123,6 +142,25 @@ class Archivum:
             return cur.lastrowid
 
     def kor(self, k, idojaras=None, setup=None, szakasz_id=None):
+        """Kör mentése. Ha az adatbázist más program zárolja, a kört megjegyezzük, és a következő mentésnél pótoljuk."""
+        fuggo, self._fuggo = self._fuggo, []
+        for x in fuggo:
+            try:
+                self._kor(*x)
+            except sqlite3.OperationalError:
+                self.db.rollback()
+                self._fuggo.append(x)
+        try:
+            return self._kor(k, idojaras, setup, szakasz_id)
+        except sqlite3.OperationalError as e:
+            if "locked" not in str(e) and "busy" not in str(e):
+                raise
+            self.db.rollback()
+            if szakasz_id or self.akt:
+                self._fuggo.append((dict(k), idojaras, setup, szakasz_id or self.akt))
+            return None
+
+    def _kor(self, k, idojaras=None, setup=None, szakasz_id=None):
         """Egy befejezett kör. k: kor, ido_s, s1, s2, uzemanyag_L, hely, box, kopas/nyomas/gumi hők/fék, pulzus…"""
         sid = szakasz_id or self.akt
         if not sid:
@@ -176,8 +214,10 @@ class Archivum:
         mappa = os.path.join(self.mappa, "nyom", str(sid))
         try:
             os.makedirs(mappa, exist_ok=True)
-            with gzip.open(os.path.join(mappa, f"{int(kor)}.json.gz"), "wt", encoding="utf-8") as f:
+            ut = os.path.join(mappa, f"{int(kor)}.json.gz")
+            with gzip.open(ut + ".tmp", "wt", encoding="utf-8") as f:
                 json.dump(minta, f, separators=(",", ":"))
+            os.replace(ut + ".tmp", ut)
         except OSError:
             return
         if minta:
@@ -190,7 +230,7 @@ class Archivum:
         try:
             with gzip.open(os.path.join(self.mappa, "nyom", str(int(sid)), f"{int(kor)}.json.gz"), "rt", encoding="utf-8") as f:
                 return json.load(f)
-        except (OSError, EOFError, ValueError, TypeError):
+        except (OSError, EOFError, ValueError, TypeError, zlib.error):
             return None
 
     # ------------------------------------------------------------------ régi napló importja

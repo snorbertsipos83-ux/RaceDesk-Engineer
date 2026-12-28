@@ -6,6 +6,20 @@ import strategia
 import taktika
 
 
+def leintes(st, auto, ido, tempo):
+    """Hány másodperc múlva intik le a futamot: az első helyen álló autó az idő lejárta után még befejezi a körét.
+    Ha te vezetsz, vagy az első autó tempója nem ismert, a hátralévő idő marad."""
+    elso = next((c for c in st.get("cars") or [] if c.get("pos") == 1), None)
+    if not elso or elso.get("me") or elso.get("id") is not None and elso.get("id") == auto.get("id") or elso.get("inPit"):
+        return ido
+    L, d = st.get("trackLen") or 0, elso.get("lapDist")
+    k = [v for v in (elso.get("last"), elso.get("best")) if isinstance(v, (int, float)) and math.isfinite(v) and .6 * tempo < v < 1.15 * tempo]
+    if not L or not k or not isinstance(d, (int, float)) or not math.isfinite(d):
+        return ido
+    t = min(1, max(0, d / L))
+    return max(ido, (math.ceil(ido / k[0] + t) - t) * k[0])
+
+
 def boxterv(st, auto, tempo, ve_kor, gumi_kor=None):
     """A legkevesebb megállással számol, majd egyenletes etapokat keres."""
     ses, me = st["session"], st["me"]
@@ -24,7 +38,7 @@ def boxterv(st, auto, tempo, ve_kor, gumi_kor=None):
     if ido == 0 or (ido and ido > 0 and not (tempo and tempo > 0)):
         return None
     if ido and ido > 0:
-        kor = max(1, math.ceil(ido / tempo + tort))
+        kor = max(1, math.ceil(leintes(st, auto, ido, tempo) / tempo + tort - 1e-9))
     elif ses.get("maxLaps"):
         kor = ses["maxLaps"] - akt + 1
     else:
