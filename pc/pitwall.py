@@ -882,12 +882,13 @@ class Feldolgozo:
         return {"cars": kozel, "spd": round(math.sqrt(t.mLocalVel.x ** 2 + t.mLocalVel.z ** 2) * 3.6, 1),
                 "yaw": round(t.mLocalRot.y, 3), "surf": felulet, "t": round(t.mElapsedTime, 2)}
 
-    def rest_szam(self, vid, nev):
+    def rest_szam(self, vid, nev, grid=None):
         """Futamhoz rendelt szám, névütközésnél az egyező slot dönt."""
         # elsőként név szerint (biztos egyezés); slot szerint csak akkor, ha a név nem mond ellent
-        a = self.allas_rest.get(("nev", nev))
+        grid = self.allas_rest if grid is None else grid
+        a = grid.get(("nev", nev))
         if a is None:
-            a = self.allas_rest.get(("slot", str(vid))) or {}
+            a = grid.get(("slot", str(vid))) or {}
             if a.get("nev") and nev and a["nev"] != nev:
                 return ""
         return a.get("num", "")
@@ -896,14 +897,16 @@ class Feldolgozo:
         if getattr(self,"demo",False) or (self.beall.get("jatek") or "lmu") != "lmu":
             return rajtszam(m) or self.rest_szam(v.mID, szoveg(v.mDriverName))
         if v.mIsPlayer:
-            generation, override = getattr(self, "number_override", (None, ""))
-            if override and generation == getattr(self, "grid_generation", 0):
-                return override
             # Festésen lévő szám eltérhet a szerver által kiosztott számtól.
-            player = self.allas_rest.get(("player", True))
+            grid = self.allas_rest
+            if "generation" in grid and grid["generation"] != self.grid_generation:
+                return ""
+            if "received" in grid and time.monotonic() - grid["received"] > 15:
+                return ""
+            player = grid.get(("player", True))
             if player and player["num"]:
                 return player["num"]
-            return self.rest_szam(v.mID, szoveg(v.mDriverName)) or str(self.beall.get("sajat_rajtszam") or "")
+            return self.rest_szam(v.mID, szoveg(v.mDriverName), grid)
         return self.rest_szam(v.mID, szoveg(v.mDriverName)) or rajtszam(m)
 
     def jatek_uzenetek(self, ext):
@@ -1174,9 +1177,7 @@ class Feldolgozo:
                     ve,self.ve_source=self.ve,"REST"
                 elif getattr(self,"ve_backup",None) and self.ve_backup[0]==session and time.monotonic()-self.ve_backup[1]<2:
                     ve,self.ve_source=self.ve_backup[2],"REST · box"
-            en = {"numberSession": self.grid_generation,
-                  "numberManual": getattr(self, "number_override", None) == (self.grid_generation, sajat.get("num")) and bool(sajat.get("num")),
-                  "num": sajat.get("num", ""), "team": sajat.get("team", ""), "model": tipus,
+            en = {"num": sajat.get("num", ""), "team": sajat.get("team", ""), "model": tipus,
                   "identity": vehicle_identity(self.garazs_rest,szoveg(jv.mVehicleName),sajat.get("cls")),
                   "carName": ((sajat.get("team") + (" · " + tipus if tipus else "")) if sajat.get("team") else jnev)[:48],
                   "lap": jv.mTotalLaps + 1, "lapDist": d, "gear": t.mGear, "speed": sp, "rpm": t.mEngineRPM,
@@ -1734,7 +1735,7 @@ def rest_tick(fd):
     if now - poll.last.get("grid", -100) > 15:
         fd.allas_rest = {}
     if grid:
-        fd.allas_rest=allas_feldolgoz(grid)
+        fd.allas_rest=dict(allas_feldolgoz(grid), generation=generation, received=time.monotonic())
         fd.allas_minta=[{k:e.get(k) for k in ("slotID","carNumber","driverName","fullTeamName","vehicleName","vehicleFilename","player")}
                         for e in grid if isinstance(e,dict)] if isinstance(grid,list) else grid
     if active() and garage and grid and getattr(fd,"minta_mentve",None)!=session:
@@ -2114,15 +2115,6 @@ class Kezelo(BaseHTTPRequestHandler):
             adat = {}
         if not isinstance(adat, dict):   # minden végpont objektumot vár; a lista/null eddig megszakította a kapcsolatot
             adat = {}
-        if ut == "/race-number" and self._helyi() and FD:
-            generation, number = adat.get("session"), adat.get("number")
-            if (self.headers.get("Sec-Fetch-Site") != "same-origin" or type(generation) is not int
-                    or generation != getattr(FD, "grid_generation", None) or getattr(FD, "demo", False)
-                    or (FD.beall.get("jatek") or "lmu") != "lmu" or not isinstance(number, str)
-                    or (number and (not re.fullmatch("[0-9]{1,3}",number) or not int(number)))):
-                return self._kuld(400,"application/json",b'{"ok":false}')
-            FD.number_override = (generation, number)
-            return self._kuld(200,"application/json",b'{"ok":true}')
         if ut=="/radio/prepare" and self._helyi() and MERNOK and HANG:
             if (self.headers.get("Sec-Fetch-Site")!="same-origin" or not isinstance(adat,dict)
                     or getattr(FD,"demo",True) or MERNOK.beall.get("radio_offline")
@@ -2291,8 +2283,6 @@ class Kezelo(BaseHTTPRequestHandler):
                     b["elevenlabs_api_kulcs"] = str(adat["elevenlabs_api_kulcs"]).strip()
                 if "elevenlabs_hang" in adat:
                     b["elevenlabs_hang"] = str(adat["elevenlabs_hang"]).strip()
-            if "sajat_rajtszam" in adat and self._helyi():
-                b["sajat_rajtszam"] = re.sub(r"\D", "", str(adat["sajat_rajtszam"]))[:4]
             if "udvozles_kesz" in adat and self._helyi():
                 b["udvozles_kesz"] = bool(adat["udvozles_kesz"])
             if "jatek" in adat and self._helyi() and adat["jatek"] in JATEKOK:     # játékválasztás csak a gépről

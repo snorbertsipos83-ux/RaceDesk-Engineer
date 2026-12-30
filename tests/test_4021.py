@@ -41,13 +41,19 @@ class RaceNumbers(unittest.TestCase):
                 self.assertEqual(archive.szakasz(*args, rajtszam="15"), sid)
                 self.assertEqual(archive.db.execute("SELECT rajtszam FROM szakaszok WHERE id=?", (sid,)).fetchone()[0], "15")
 
-    def test_manual_number_expires(self):
-        self.fd.allas_rest = pitwall.allas_feldolgoz([dict(player=True, carNumber=8)])
+    def test_live_only(self):
+        self.fd.beall["sajat_rajtszam"] = "8"
         self.fd.grid_generation = 1
-        self.fd.number_override = (1,"16")
+        self.fd.allas_rest = {}
+        self.assertEqual(self.fd.verseny_szam(self.car, self.paint), "")
+        self.fd.allas_rest = dict(pitwall.allas_feldolgoz([dict(isPlayer=True, vehicleNumber=16)]), generation=1)
         self.assertEqual(self.fd.verseny_szam(self.car, self.paint), "16")
         self.fd.grid_generation += 1
-        self.assertEqual(self.fd.verseny_szam(self.car, self.paint), "8")
+        self.assertEqual(self.fd.verseny_szam(self.car, self.paint), "")
+
+    def test_stale_standings(self):
+        self.fd.allas_rest = dict(pitwall.allas_feldolgoz([dict(player=True, carNumber=8)]), received=-100)
+        self.assertEqual(self.fd.verseny_szam(self.car, self.paint), "")
 
     def test_name_and_slot(self):
         self.fd.allas_rest = pitwall.allas_feldolgoz([
