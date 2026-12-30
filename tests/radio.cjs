@@ -360,3 +360,17 @@ const has=(id,status)=>events.some(e=>e.id===id&&e.status===status);
   assert(wear({suspension:[null,null,null,null]}).includes('nincs adat'));
   assert(html.includes("if(!lenyomva) $('tbody').innerHTML"));
 }
+
+// Rejoin predictions require a measured service duration and green conditions.
+{
+  const strategy = vm.runInNewContext(html.slice(html.indexOf("function strategy(st)"), html.indexOf("function drawStrategy("))+"\nstrategy", {clsName:x=>x});
+  const box={now:11,service:null};
+  const st={me:{fuel:15,fuelPerLap:3},cars:[{me:true,total:50000,laps:10,last:100,cls:"GT3"},
+    {total:48000,cls:"GT3"}],pitLoss:32,trackLen:5000,session:{flag:"GREEN"},engineer:{plan:{box}}};
+  assert.equal(strategy(st).rejoin,null);
+  box.service=20;
+  assert.equal(strategy(st).pitLoss,52);
+  assert.equal(strategy(st).rejoin.pos,2);
+  st.session.flag="FCY";
+  assert.equal(strategy(st).rejoin,null);
+}

@@ -10,6 +10,14 @@ Windowsos PC-program:
 Letöltés (mindig a legfrissebb): **Releases → app**
 - `https://github.com/snorbertsipos83-ux/RaceDesk-Engineer/releases/download/app/RaceDesk-Engineer.exe`
 
+## Rajtszám és stratégia (4.0.21)
+
+- Az LMU élő rajtlistája adja a saját rajtszámot. Ha nincs biztos adat, a rádió kihagyja a festésen szereplő számot. Régi kézi beállítás esetén a `sajat_rajtszam` tartalékérték marad.
+- Ha a szerver is hibás számot küld, a **Beállítások → Játék és autó → Rajtszám erre a menetre** mezőben adj meg egy számot 1 és 999 között, majd válaszd a **Mentés** gombot. Az **Automatikus** gomb vagy egy új menet törli ezt a felülbírálást.
+- Az **Edző → Verseny és setup** oldalon adhatod meg a hátralévő kötelező kiállásokat. Egy teljesített kötelező kiállás után csökkentsd a számot.
+- A visszaállási hely becsléséhez zöld zászló, köridő, boxveszteség és mért kiszolgálás kell. Ismeretlen tankméretnél az újratöltést igénylő terv bizonytalan.
+- A guminyomás-próba három összevethető, száraz kör adataira épül. A megfelelő kerék mért nyomásának mediánja kPa-ban jelenik meg, ha rendelkezésre áll.
+
 ## Oldalak (◀ ▶ billentyű vagy kattintás a fülre)
 1. **VERSENY** – időmérő táblázat (szektorok lila/zöld), versenytörténet-grafikon, boxablak és üzemanyag-stratégia, „ha most kiállsz” visszaállási becslés a térképen, eseménynapló.
 2. **TELEMETRIA** – sebesség, gáz, fék, kormány, fokozat és delta a legjobb körödhöz képest, kanyarszegmensek nyereség/veszteség táblázattal és színezett pályatérképpel.

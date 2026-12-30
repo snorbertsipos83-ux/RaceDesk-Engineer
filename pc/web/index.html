@@ -871,6 +871,7 @@ function drawPilot(st,flag,color){
   $('pilotStatus').textContent=st.engineer?.strategyError?(en?'Strategy unavailable':'Stratégiai számítási hiba'):
     plan?.rulesConflict?(en?'Check mandatory stops':'Ellenőrizd a kötelező kiállásokat'):
     plan?.urgent?(en?'Check range now':'Ellenőrizd a hatótávot!'):
+    plan?.unknown?(en?'Tank capacity unavailable':'Ismeretlen tankméret'):
     plan?.vePending?(en?'Waiting for energy data':'Virtuális energia mérése folyamatban'):
     plan?.ve?(en?'Limited by virtual energy':'A virtuális energia fogy el előbb'):
     (!st.engineer?.busy && !st.engineer?.localYellow && st.engineer?.brief?.[curLang] || (en?'RaceDesk · Driver':'RaceDesk · Pilóta'));
@@ -981,20 +982,23 @@ function drawGap(st){
 // stratégia (RaceWatch elv): üzemanyag, hátralévő körök, kiállások, boxablak, visszaállás
 function strategy(st){
   const m=st.me, me=st.cars.find(c=>c.me); if(!m||!me) return null;
-  const lapT = me.best>0? me.best*1.01 : (me.last||120);
+  const lapT = st.engineer?.plan?.pace?.pace || me.last || me.best;
   const fuelLaps = m.fuelPerLap>0 ? m.fuel/m.fuelPerLap : null;
   const box=st.engineer?.plan?.box;
   const plan=box?.now===me.laps+1 && !me.inPit && !st.engineer?.strategyError ? box : null;
   const lapsLeft=plan?.left??null, stops=plan?.vePending&&plan.stops===0?null:plan?.stops??null;
   const winA=plan?.start??null, winB=plan?.end??null;
-  const tankLaps=m.fuelPerLap>0 ? m.fuelCap/m.fuelPerLap : null;
+  const tankLaps=m.fuelPerLap>0 && m.fuelCap>0 ? m.fuelCap/m.fuelPerLap : null;
   // visszaállási becslés
-  const pl=st.pitLoss+(plan?.service||0); const order=[...st.cars].sort((a,b)=>b.total-a.total);
+  const base={urgent:plan?.urgent,fuelLaps,lapsLeft,stops,winA,winB,cur:me.laps+1,tankLaps,unknown:plan?.unknown};
+  if(!(plan?.service>0 && st.pitLoss>0 && lapT>0 && st.trackLen>0 && st.session?.flag==='GREEN') || st.paused)
+    return {...base,rejoin:null,pitLoss:null};
+  const pl=st.pitLoss+plan.service; const order=[...st.cars].sort((a,b)=>b.total-a.total);
   const myT=me.total - pl/lapT*st.trackLen; // "virtuális" távolság a kiállás után
   let pos=1, cpos=1, beforeId=null, ahead=null, behind=null;
   for(const c of order){ if(c.me) continue; if(c.total>myT){ pos++; if(c.cls===me.cls) cpos++; ahead=c; } else if(!behind){ behind=c; beforeId=c.id; } }
   const gapA = ahead? (ahead.total-myT)/st.trackLen*lapT : null, gapB = behind? (myT-behind.total)/st.trackLen*lapT : null;
-  return {pitLoss:pl,urgent:plan?.urgent,fuelLaps,lapsLeft,stops,winA,winB,cur:me.laps+1,tankLaps,rejoin:{pos,cpos,cls:clsName(me.cls),beforeId,ahead,behind,gapA,gapB,dist:((myT%st.trackLen)+st.trackLen)%st.trackLen}};
+  return {...base,pitLoss:pl,rejoin:{pos,cpos,cls:clsName(me.cls),beforeId,ahead,behind,gapA,gapB,dist:((myT%st.trackLen)+st.trackLen)%st.trackLen}};
 }
 function drawStrategy(st,S){
   const m=st.me, me=st.cars.find(c=>c.me);
@@ -1016,6 +1020,13 @@ function drawStrategy(st,S){
     lbl.innerHTML=`<span>most: ${a}.</span><span style="color:var(--green)">nyitva: ${S.winA}.–${S.winB}. kör</span><span>${b}.</span>`;
   } else { bar.innerHTML='<i style="left:0;right:0;background:rgba(37,211,102,.35)"></i>'; lbl.innerHTML='<span>Nem kell több tankolás a végéig.</span>'; }
   // visszaállás
+  if(!S.rejoin){
+    $('rPl').textContent='–';
+    $('rTxt').textContent=curLang==='en'?'Rejoin unavailable · need green flag, pace and measured service time':'Visszaállás · zöld zászló, köridő és mért kiszolgálási idő szükséges';
+    const [g,w,h]=cv('rejC');
+    drawTrack(g,w,h-58,st,{labels:true,corners:segments(st),sel:selId,nezet:TK});
+    return;
+  }
   const r=S.rejoin; $('rPl').textContent=S.pitLoss.toFixed(0)+' mp';
   const nm=c=>c?`${nt(c)}${c.name.split(' ').pop()}`:'';
   $('rTxt').innerHTML = `Visszaállás: <b>P${r.pos}</b> (${r.cls} P${r.cpos})<br>`+
@@ -1430,8 +1441,8 @@ function drawCar(st){
   $('sysGrid').innerHTML = nb('Víz',Math.round(m.water)+' °C',thr(m.water,100,110))+nb('Olaj',Math.round(m.oil)+' °C',thr(m.oil,115,125))
     + nb('Fokozat / seb.', (m.gear<0?'R':m.gear===0?'N':m.gear)+' · '+Math.round(m.speed))+nb('Delta', m.delta==null?'–':sgn(m.delta), m.delta==null?'var(--dim)':m.delta>0?'var(--red)':'var(--green)');
   const hb=(l,v,txt,col)=>`<div class="hb"><div class="top"><span>${l}</span><b>${txt}</b></div><div class="track"><i style="width:${Math.max(0,Math.min(100,v*100))}%;background:${col}"></i></div></div>`;
-  const fr=m.fuel/Math.max(1,m.fuelCap);
-  $('sysBars').innerHTML = hb('ÜZEMANYAG',fr,m.fuel.toFixed(1)+' / '+m.fuelCap+' L · '+(m.fuelPerLap>0?m.fuelPerLap.toFixed(2)+' L/kör':''),fr<0.1?'var(--red)':fr<0.25?'var(--yellow)':'var(--green)')
+  const fr=m.fuelCap>0?m.fuel/m.fuelCap:0;
+  $('sysBars').innerHTML = hb('ÜZEMANYAG',fr,m.fuel.toFixed(1)+' / '+(m.fuelCap||'–')+' L · '+(m.fuelPerLap>0?m.fuelPerLap.toFixed(2)+' L/kör':''),!m.fuelCap?'var(--dim)':fr<0.1?'var(--red)':fr<0.25?'var(--yellow)':'var(--green)')
     + (m.ve>=0? hb('VIRTUÁLIS ENERGIA',m.ve,Math.round(m.ve*100)+' %','#2f7df6') : hb('VIRTUÁLIS ENERGIA',0,'nincs ebben az autóban','#2f7df6'))
     + hb('FORDULATSZÁM',m.rpm/m.maxRpm,Math.round(m.rpm)+' / '+Math.round(m.maxRpm),'linear-gradient(90deg,#25d366 70%,#f5d000 85%,#ff4d4d)');
   drawDamage(st);
@@ -2036,6 +2047,9 @@ function ervenyes(h){
   // A megkezdett rövid jelzést végigmondja: a félbevágott „Autó…” + „Tiszta balra” félreérthető.
   if(vegigmondhato(h) && !safety.critical) return true;
   if(c==='urgent_range'&&(e.inPit||e.phase===8||!e.plan?.box?.urgent||e.plan.box.now!==st.me?.lap))return false;
+  if(c==='strat_save' && (e.inPit||e.strategyError||st.session?.flag!=='GREEN'||!e.plan?.box?.savePct||
+      e.plan.box.vePending||e.plan.box.mandatory||e.plan.box.now!==st.me?.lap||e.phase===8))return false;
+  if(c==='strat_window' && (st.session?.flag!=='GREEN'||!(e.plan?.box?.service>0)))return false;
   if(['window_only','required_last','strat_last','strat_window','fuel_box','fuel_low','strat_fcy_box','query_finish','query_window','query_pit'].includes(c)){
     const plan=e.plan?.box;
     if(e.inPit||e.strategyError||!plan||plan.now!==st.me?.lap||e.phase===8)return false;
@@ -2505,6 +2519,7 @@ function drawPlan(t){
     if(p.n<3) setup=tr('Legalább három tiszta kör szükséges.','At least three clean laps required.');
     if(s?.tc) setup=tr('Késői gázadás és lassabb kijárat ismétlődik. Ha kipörög a kerék, próbálj egy fokkal erősebb kipörgésgátlót.','Repeated late throttle and slow exits. If wheels spin, try one step more traction control.');
     else if(s) setup=wheel(s.wheel)+' · '+tr('közép a vállakhoz képest ','centre vs shoulders ')+num(s.delta)+' °C. '+(s.delta>0?tr('Próbálj egy lépéssel kisebb nyomást.','Try one step less pressure.'):tr('Próbálj egy lépéssel nagyobb nyomást.','Try one step more pressure.'));
+    if(s?.pressureKPa) setup+=tr(' Mért nyomás (3 kör mediánja) ',' Measured pressure (3-lap median) ')+num(s.pressureKPa)+' kPa.';
     if(s) setup+=tr(' Hasonlíts össze három tiszta kört.',' Compare three clean laps.');
     line(tr('Setuppróba','Setup test'),setup);
     const issues=en?{fuel:'consumption',tyres:'tyres',track:'track length',pace:'lap time',archive:'archive'}:{fuel:'fogyasztás',tyres:'gumik',track:'pályahossz',pace:'köridő',archive:'archívum'};
@@ -2573,6 +2588,23 @@ function installDesk(profile){
     for(const id of ids)(group.parentNode?group:card).append($(id));
     $('settingsPage').append(card);
   }
+  $('jatekRow').insertAdjacentHTML('afterend',`<div id="numberRow">
+    <label for="raceNumber" data-hu-label="Rajtszám erre a menetre" data-en-label="Number for this session"></label>
+    <input id="raceNumber" inputmode="numeric" maxlength="3" placeholder="1–999">
+    <button id="numberSave" data-hu-label="Mentés" data-en-label="Save"></button>
+    <button id="numberAuto" data-hu-label="Automatikus" data-en-label="Automatic"></button>
+    <span id="numberState" class="small" role="status"></span></div>`);
+  const saveNumber=async auto=>{
+    const number=auto?'':$('raceNumber').value.trim();
+    if(!auto && (!/^[0-9]{1,3}$/.test(number)||Number(number)===0)){
+      alert(localText('Adj meg egy rajtszámot 1 és 999 között.','Enter a number from 1 to 999.'));return;
+    }
+    const result=await post('/race-number',{session:lastSt?.me?.numberSession,number});
+    if(!result.ok)alert(localText('A mentéshez élő LMU-menet szükséges.','An active LMU session is required.'));
+    else $('raceNumber').value='';
+  };
+  $('numberSave').onclick=()=>saveNumber(false);
+  $('numberAuto').onclick=()=>saveNumber(true);
   $('bDeb').insertAdjacentHTML('afterend','<button id="settingsLink" data-dest="9" data-hu-label="Beállítások ↗" data-en-label="Settings ↗"></button>');
   document.querySelectorAll('[data-dest]').forEach(b=>b.onclick=()=>setPage(+b.dataset.dest));
   if(document.fullscreenEnabled){
@@ -3042,6 +3074,12 @@ window.pitwallSel = d => vert(d);
 document.addEventListener('click',e=>{ const tr=e.target.closest&&e.target.closest('#tbody tr[data-id]'); if(tr){ selId=+tr.dataset.id; tick(); } });
 
 function render(st){
+  if($('numberState')){
+    if(lastSt?.me?.numberSession!==st.me?.numberSession)$('raceNumber').value='';
+    const mode=st.me?.numberManual?localText('Kézi','Manual'):localText('Automatikus','Automatic');
+    const label=mode+' · '+(st.me?.num?'#'+st.me.num:'—');
+    if($('numberState').textContent!==label)$('numberState').textContent=label;
+  }
   lastSt=st;
   hudWheel(st.engineer?.kormany);
   process(st);
