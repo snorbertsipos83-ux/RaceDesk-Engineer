@@ -69,7 +69,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          gh release view app >/dev/null 2>&1 || gh release create app --title "RaceDesk Engineer" --notes "A legfrissebb változatok: PC (RaceDesk-Engineer.exe), Android/tévé (RaceDesk-Engineer.apk), iPhone (RaceDesk-Engineer.ipa)." --latest || true
+          gh release view app >/dev/null 2>&1 || gh release create app --title "RaceDesk Engineer" --notes "A legfrissebb Windowsos változat." --latest || true
           gh release upload app RaceDesk-Engineer.exe --clobber
 
   telepito:

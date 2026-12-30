@@ -4,8 +4,8 @@ Műholdkép a pálya alá (Időjárás fül).
 1) A pálya valódi körvonalát az OpenStreetMap-ből kérjük le (Overpass API, highway=raceway).
 2) A játék pályarajzát (méterben) merev transzformációval (forgatás + eltolás, szükség esetén tükrözés)
    ráillesztjük (ICP: iteratív legközelebbi pont), mert a játék koordinátái valódi méterek.
-3) Az Esri World Imagery csempéket a PC tölti le és adja tovább (/muhold/z/x/y), így a tévének és a
-   telefonnak nem kell külön internet, és a gyorsítótár miatt csak egyszer kell letölteni.
+3) Az Esri World Imagery csempéket a PC tölti le és adja tovább (/muhold/z/x/y);
+   a gyorsítótár miatt csak egyszer kell letölteni.
 Az eredményt pályánként elmentjük (RaceDesk_adatok/muhold_<pálya>.json).
 """
 import json

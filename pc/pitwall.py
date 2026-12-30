@@ -1,16 +1,16 @@
 # -*- coding: utf-8 -*-
 """
-RACEDESK ENGINEER – PC-s adatküldő a Le Mans Ultimate-hez
+RACEDESK ENGINEER – PC-s program a Le Mans Ultimate-hez
 ==========================================================
 
 A játék adatait ugyanonnan olvassa, mint az LMU Adatolvasó 1.0:
   * rF2 Shared Memory plugin (telemetria + futamállás),
   * az LMU helyi REST API-ja (virtuális energia, ha elérhető).
 
-Az adatokat a helyi hálózaton küldi tovább:
-  * http://<gép-ip>:8765/      – a Pit Wall képernyő (böngészőből is megnyitható)
-  * ws://<gép-ip>:8765/ws      – élő adatfolyam a tévés / telefonos appnak
-  * http://<gép-ip>:8765/ping  – az appok ezzel keresik meg a gépet
+A képernyő csak ezen a gépen érhető el:
+  * http://127.0.0.1:8765/      – a Pit Wall képernyő (böngészőből is megnyitható)
+  * ws://127.0.0.1:8765/ws      – élő adatfolyam a képernyőnek
+  * http://127.0.0.1:8765/ping  – ebből látszik, hogy fut-e már a program
 
 Indítás:  RaceDesk-Engineer.exe            (vagy: python pitwall.py)
           RaceDesk-Engineer.exe --demo     – kitalált adatokkal, játék nélkül (kipróbáláshoz)
@@ -231,7 +231,6 @@ PUFFEREK = {"telemetria": ("$rFactor2SMMP_Telemetry$", rF2Telemetry),
 PUFFEREK_OPC = {"kiegeszito": ("$rFactor2SMMP_Extended$", rF2Extended)}
 
 
-PULZUS = {"bpm": None, "t": 0.0, "forras": ""}
 
 
 def serules_pillanat(dmg):
@@ -252,13 +251,6 @@ def kor_tomorit(kor):
 
 def kor_minta(kor):
     return kor.get("minta") or (json.loads(zlib.decompress(kor["csomag"])) if kor.get("csomag") else None)
-
-
-def pulzus_allapot():
-    """Az Apple Watch pulzusa (az iPhone-os app küldi); 90 mp-nél régebbi mérést nem mutatunk."""
-    if PULZUS["bpm"] and time.time() - PULZUS["t"] < 90:
-        return {"bpm": PULZUS["bpm"], "kor": round(time.time() - PULZUS["t"])}
-    return None
 
 
 class MegosztottMemoria:
@@ -2191,7 +2183,7 @@ class Kezelo(BaseHTTPRequestHandler):
             MERNOK.hang_gazda = str(adat.get("id") or "")[:40]
             return self._kuld(200, "application/json", b'{"ok":true}')
         if ut == "/radio/nemit" and RADIO is not None and self._helyi():
-            # a kormánygombbal elnémított hang visszakapcsolása (csak a gépről: a telefon és a tévé csak néző)
+            # a kormánygombbal elnémított hang visszakapcsolása (csak a gépről)
             RADIO.nemit = bool(adat.get("nemit"))
             return self._kuld(200, "application/json", b'{"ok":true}')
         if ut == "/mernok/uzenet" and self._helyi():
@@ -2200,16 +2192,6 @@ class Kezelo(BaseHTTPRequestHandler):
             if not szoveg_ or MERNOK is None:
                 return self._kuld(400, "application/json", b'{"ok":false}')
             MERNOK.pilota_uzenet(szoveg_, "irasos")
-            return self._kuld(200, "application/json", b'{"ok":true}')
-        if ut == "/pulzus":
-            # az iPhone-os app küldi az Apple Watch pulzusát: {"bpm": 92, "kor": 3} (kor = a mérés óta eltelt mp)
-            try:
-                bpm = int(round(float(adat.get("bpm"))))
-                kor = max(0.0, min(600.0, float(adat.get("kor", 0))))
-            except (TypeError, ValueError):
-                return self._kuld(400, "application/json", b'{"ok":false}')
-            if 25 <= bpm <= 240:
-                PULZUS.update(bpm=bpm, t=time.time() - kor, forras=str(adat.get("forras", "Apple Watch"))[:40])
             return self._kuld(200, "application/json", b'{"ok":true}')
         if ut == "/telemetria/ment" and self._helyi():
             # a legjobb kör telemetriája CSV-be és JSON-ba (csak a PC-ről): RaceDesk_adatok/telemetria
@@ -2339,7 +2321,7 @@ class Kezelo(BaseHTTPRequestHandler):
 class GepAblak:
     """A telepített változat ablak nélkül (fekete konzol nélkül) fut: akkor lép ki, ha a gépen megnyitott boxfal-ablakot
     bezárják. Ha volt már a gépről kapcsolódó ablak, és 20 másodpercig egy sincs (újratöltésnél csak egy pillanatra
-    szakad meg), a program leáll. A telefon és a tévé ebbe nem számít bele."""
+    szakad meg), a program leáll."""
     def __init__(self):
         self.lock = threading.Lock()
         self.db = 0
@@ -2530,7 +2512,7 @@ def hang_elokeszit(laps=False):
 
 def fo_ciklus(mem, fd, hz, minta_hz=30):
     """A játék adatait minta_hz-cel olvassuk (a telemetria-nyom és a coach pontossága miatt), a kijelzőknek és a
-    mérnöknek viszont csak hz-cel küldünk tovább (a telefon / tévé terhelése ne nőjön)."""
+    mérnöknek viszont csak hz-cel küldünk tovább (a képernyő terhelése ne nőjön)."""
     minta_hz = max(hz, min(60,int(minta_hz or hz)))
     per = max(1, round(minta_hz / hz))
     lepes = 1.0 / minta_hz
@@ -2598,7 +2580,6 @@ def fo_ciklus(mem, fd, hz, minta_hz=30):
                     uzenet["radar"] = [{"x":c["x"],"z":c["z"]} for c in extra["spot"]["cars"]
                                        if abs(c["x"])<=18 and abs(c["z"])<=18]
                 if MERNOK is not None and extra is not None and "waiting" not in uzenet:
-                    uzenet["hr"] = pulzus_allapot()
                     diag=fd.poll.stats()
                     diag["source"]=getattr(fd,"ve_source",None)
                     extra["setups"]=fd.setup_names
@@ -2642,7 +2623,6 @@ def fo_ciklus(mem, fd, hz, minta_hz=30):
                         uzenet["engineer"].update(HANG.allapot())
                     if RADIO is not None:
                         uzenet["engineer"]["kormany"] = RADIO.allapot()
-                uzenet["hr"] = pulzus_allapot()
                 if "waiting" not in uzenet and kuld:
                     teljes = json.dumps(uzenet, separators=(",", ":"))
                     with ALLAPOT.lock:
@@ -2675,7 +2655,7 @@ def fo_ciklus(mem, fd, hz, minta_hz=30):
 
 
 class CsendesSzerver(ThreadingHTTPServer):
-    """Ha egy telefon / tévé menet közben bontja a kapcsolatot (app bezárva, képernyő lezárva, wifi-szakadás),
+    """Ha egy ablak menet közben bontja a kapcsolatot (bezárás, újratöltés),
     az ártalmatlan: nem írunk ki miatta hibaüzenetet a konzolra.
     Windowson a SO_REUSEADDR (amit a HTTPServer alapból bekapcsol) engedi, hogy két program ugyanazt a portot
     foglalja: így futhatott két példány egyszerre. Ezért ott kizárólagos foglalást kérünk (SO_EXCLUSIVEADDRUSE)."""
@@ -2724,7 +2704,7 @@ def szerver_inditas(port, args, beall):
     hatarido = time.time() + (20 if os.environ.get("RACEDESK_FRISSITVE") else 0)
     while True:
         try:
-            srv = CsendesSzerver(("127.0.0.1" if os.environ.get("RACEDESK_PREVIEW") else "0.0.0.0", port), Kezelo)
+            srv = CsendesSzerver(("127.0.0.1", port), Kezelo)      # csak ezen a gépen érhető el
             srv.daemon_threads = True
             return srv
         except OSError as e:
@@ -2946,12 +2926,9 @@ def main():
     print("=" * 56)
     print(f"  RACEDESK ENGINEER {VERZIO}  –  {'DEMÓ mód' if args.demo else JATEKOK.get(beall.get('jatek'), 'Le Mans Ultimate')}")
     print("=" * 56)
-    print("  A tévés / telefonos app magától megtalálja ezt a gépet.")
     print("  Böngészőből is megnyitható:")
-    for ip in helyi_ipk() or ["127.0.0.1"]:
-        print(f"     http://{ip}:{port}/")
+    print(f"     http://127.0.0.1:{port}/")
     print(f"  Beállítások: {os.path.join(adatmappa(), 'beallitasok.json')}")
-    print("  Ha a Windows tűzfal rákérdez, engedélyezd (Magánhálózat).")
     print("  Kilépés: zárd be a boxfal ablakát." if os.environ.get("RACEDESK_TELEPITES") else "  Kilépés: zárd be ezt az ablakot.")
     print("=" * 56)
     try:

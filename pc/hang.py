@@ -2,7 +2,7 @@
 ElevenLabs hang a versenymérnökhöz és a spotterhez.
 
 A PC-n futó szerver kéri le a hangot az ElevenLabs-tól (a kulcs csak a gépen van), és fájlba menti
-(RaceDesk_adatok/hang). Az eszközök (tévé, telefon, PC böngésző) a /tts címről játsszák le.
+(RaceDesk_adatok/hang). A képernyő a /tts címről játssza le.
 Ugyanazt a mondatot csak egyszer kell legenerálni, a spotter rövid mondatai előre elkészülnek,
 így azok azonnal szólnak.
 """

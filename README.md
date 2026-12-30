@@ -16,7 +16,7 @@ Letöltés (mindig a legfrissebb): **Releases → app**
 3. **AUTÓ** – gumik (3 pontos hőmérséklet, állapot, nyomás, fék), rendszerek, stint-trend, köri összesítő.
 
 ## Használat
-1. A gépen: indítsd el a `RaceDesk-Engineer.exe`-t (az első indításnál a Windows tűzfal rákérdez → **Engedélyezés, Magánhálózat**).
+1. A gépen: indítsd el a `RaceDesk-Engineer.exe`-t.
 2. Menj ki a pályára. A pályarajz és a referencia (legjobb) kör az első teljes körök után jelenik meg, és pályánként/autónként elmentődik.
 
 Beállítások: `RaceDesk_adatok\beallitasok.json` (port, boxveszteség másodpercben).
