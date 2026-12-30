@@ -4,7 +4,7 @@ RACEDESK ENGINEER – PC-s program a Le Mans Ultimate-hez
 ==========================================================
 
 A játék adatait ugyanonnan olvassa, mint az LMU Adatolvasó 1.0:
-  * rF2 Shared Memory plugin (telemetria + futamállás),
+  * rF2 Shared Memory plugin vagy LMU_Data (telemetria + futamállás),
   * az LMU helyi REST API-ja (virtuális energia, ha elérhető).
 
 A képernyő csak ezen a gépen érhető el:
@@ -14,7 +14,7 @@ A képernyő csak ezen a gépen érhető el:
 
 Indítás:  RaceDesk-Engineer.exe            (vagy: python pitwall.py)
           RaceDesk-Engineer.exe --demo     – kitalált adatokkal, játék nélkül (kipróbáláshoz)
-Csak olvas, a játékba semmit nem ír.
+A memóriát csak olvassa. A telepített Shared Memory plugint szükség esetén mentés után engedélyezi.
 """
 import argparse
 import base64
@@ -58,9 +58,10 @@ from muhold import Muhold
 from jatekok import JATEKOK, JatekValaszto
 from frissites import Frissito
 import lmu_telemetria
+import lmu_nativ
 
 import boxfal
-VERZIO = "4.0.20"
+VERZIO = "4.0.21"
 ALAP_PORT = 8765
 REST_ALAP = "http://127.0.0.1:6397"
 
@@ -256,7 +257,9 @@ def kor_minta(kor):
 class MegosztottMemoria:
     FILE_MAP_READ = 0x0004
 
-    def __init__(self):
+    def __init__(self, beall=None):
+        self.nativ = None
+        self.uzenet = lmu_nativ.konfiguracio(lmu_telemetria.lmu_mappa(beall))
         k32 = ctypes.WinDLL("kernel32", use_last_error=True)
         self.Open = k32.OpenFileMappingW
         self.Open.argtypes = [ctypes.c_uint32, ctypes.c_bool, ctypes.c_wchar_p]
@@ -290,11 +293,23 @@ class MegosztottMemoria:
             self.Close(h)
             if cim:
                 self.nezetek[nev] = (cim, tipus)
-        return all(n in self.nezetek for n in PUFFEREK)
+        self.nativ = None
+        if all(n in self.nezetek for n in PUFFEREK):
+            self.uzenet = ""
+            return True
+        # A játék újraindítása után ne tartsunk életben régi nézeteket.
+        self.leall()
+        if not self.lmu_stream_kesz():
+            return False
+        self.nativ = lmu_nativ.olvas(self.lmu_cim)
+        return self.nativ is not None
+
+    def varakozas(self):
+        return self.uzenet or "Várakozás az LMU adataira. Ellenőrizd az Enable Plugins beállítást a játékban."
 
     # Az LMU saját megosztott memóriája ("LMU_Data", plugin nélkül): ebben van a játék eseménynaplója
     # (results stream: büntetések, incidensek…). Eltolások a játék SharedMemoryInterface.hpp-jából (V1.5).
-    LMU_MERET, LMU_STREAM_HOSSZ, LMU_STREAM = 324824, 2184, 62928
+    LMU_MERET, LMU_STREAM_HOSSZ, LMU_STREAM = lmu_nativ.SIZE, 2184, 62928
 
     def lmu_stream(self):
         if not self.lmu_stream_kesz():
@@ -337,6 +352,8 @@ class MegosztottMemoria:
         return bool(self.lmu_cim)
 
     def olvas(self, nev):
+        if self.nativ is not None:
+            return self.nativ.get(nev)
         if nev not in self.nezetek:
             return None
         cim, tipus = self.nezetek[nev]
@@ -2869,7 +2886,7 @@ def main():
         def lmu_gyar():
             if os.name != "nt":
                 raise RuntimeError("a Le Mans Ultimate adatai csak Windowson érhetők el")
-            return MegosztottMemoria()
+            return MegosztottMemoria(beall)
         mem = JatekValaszto(beall, lmu_gyar)
     global FD, RADIO
     fd = FD = Feldolgozo(beall)

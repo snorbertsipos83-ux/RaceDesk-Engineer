@@ -5,7 +5,7 @@ Windowsos PC-program:
 
 | Rész | Fájl | Mit csinál |
 |---|---|---|
-| **PC** | `RaceDesk-Engineer.exe` | Kiolvassa a játék adatait (rF2 Shared Memory plugin + LMU REST API, ugyanúgy, mint az LMU Adatolvasó), és a gépen megjeleníti. |
+| **PC** | `RaceDesk-Engineer.exe` | Kiolvassa a játék adatait (LMU_Data vagy rF2 Shared Memory plugin + LMU REST API, ugyanúgy, mint az LMU Adatolvasó), és a gépen megjeleníti. |
 
 Letöltés (mindig a legfrissebb): **Releases → app**
 - `https://github.com/snorbertsipos83-ux/RaceDesk-Engineer/releases/download/app/RaceDesk-Engineer.exe`
@@ -22,4 +22,4 @@ Letöltés (mindig a legfrissebb): **Releases → app**
 Beállítások: `RaceDesk_adatok\beallitasok.json` (port, boxveszteség másodpercben).
 Kipróbálás játék nélkül: `RaceDesk-Engineer.exe --demo`.
 
-Előfeltétel: az LMU `Plugins` mappájában az `rFactor2SharedMemoryMapPlugin64.dll` legyen bekapcsolva (a SimHub általában felteszi; az LMU Adatolvasó 1-es menüpontja ellenőrzi és be is kapcsolja).
+SimHub nélkül is használható az LMU_Data megosztott memóriával. Indítsd az Engineert a játék előtt. Ha az rFactor2SharedMemoryMapPlugin64.dll már telepítve van, a program szükség esetén engedélyezi, és módosítás előtt .bak mentést készít a meglévő CustomPluginVariables.JSON fájlról. Ha már fut a játék, indítsd újra. A működő plugin elsőbbséget élvez.
