@@ -255,6 +255,8 @@ def kor_minta(kor):
 
 
 class MegosztottMemoria:
+    nativ = None
+    uzenet = ""
     FILE_MAP_READ = 0x0004
 
     def __init__(self, beall=None):
