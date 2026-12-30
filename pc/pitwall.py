@@ -901,7 +901,7 @@ class Feldolgozo:
             grid = self.allas_rest
             if "generation" in grid and grid["generation"] != self.grid_generation:
                 return ""
-            if "received" in grid and time.monotonic() - grid["received"] > 15:
+            if "received" in grid and time.monotonic() - grid["received"] > 35:
                 return ""
             player = grid.get(("player", True))
             if player and player["num"]:
@@ -1729,10 +1729,10 @@ def rest_tick(fd):
     if getattr(poll, "grid_generation", None) != generation:
         poll.grid_generation = generation
         poll.due.pop("grid", None)
-    grid=get("grid","watch/standings",5)
+    grid=get("grid","watch/standings",30)
     if generation != getattr(fd, "grid_generation", 0) or not active():
         return
-    if now - poll.last.get("grid", -100) > 15:
+    if now - poll.last.get("grid", -100) > 35:
         fd.allas_rest = {}
     if grid:
         fd.allas_rest=dict(allas_feldolgoz(grid), generation=generation, received=time.monotonic())
