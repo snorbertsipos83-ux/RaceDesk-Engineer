@@ -1994,7 +1994,12 @@ class Mernok:
         ervenyes=ervenyes and not me.get("previousInvalid")
         utolso, legjobb = (me.get("lastLap", 0) if ervenyes else 0), me.get("best", 0)
         tyres = me.get("tyres") or []
-        self.korok.append({"game":st.get("game"), "length":st.get("trackLen"),
+        setup_sample = setup_kivonat(st.get("garageRest"))
+        session = st.get("session") or {}
+        self.korok.append({"setupKey": hash(tuple(sorted(setup_nevek.azonosito_resz(setup_sample).items()))) if isinstance(setup_sample,dict) else None,
+                           "setupTrack": session.get("trackTemp"),
+                           "wetSetup": (session.get("rain") or 0) > .01 or (session.get("wetAvg") or 0) > .01,
+                           "game":st.get("game"), "length":st.get("trackLen"),
                            "compound":[t.get("compound") for t in tyres],
                            "kor": kor if kor is not None else me["lap"] - 1,
                            "ido": fmt_kor(utolso) if utolso > 0 else "érvénytelen / nincs idő", "ido_s": round(utolso, 3) if utolso > 0 else None,
@@ -2385,7 +2390,7 @@ class Mernok:
             # (ha a célig elég, csak a tartalék hiányzik, akkor spórolást kérünk, nem boxkiállást)
             code = "fuel_box" if not terv["ve"] and terv["range"] < 1.4 else "strat_last"
             self.mond(self.T(code), "flag", "ablakvege", 120)
-        if spor:
+        if spor and st["session"].get("flag")=="GREEN" and not st.get("paused"):
             self.mond(self.T("strat_save", p=f"{spor:.1f}".replace(".", ",")), "strat", "sporolas", 600)
 
     def _strat_fcy(self, st, me_car, y=None):

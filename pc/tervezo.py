@@ -64,6 +64,9 @@ def boxterv(st, auto, tempo, ve_kor, gumi_kor=None):
                     target=akt+max(1,kor//(mandatory+1))-1,requiredOnly=True)
     if elso < 1:
         return dict(terv, urgent=True)
+    cap = me.get("fuelCap")
+    if not isinstance(cap,(float,int)) or not math.isfinite(cap) or cap <= 0:
+        return dict(terv, unknown=True, capacity=None)
     if not tank or tank < 1.3:
         return dict(terv, unknown=True)
     kap = math.floor(tank-0.3+1e-8)
@@ -72,7 +75,7 @@ def boxterv(st, auto, tempo, ve_kor, gumi_kor=None):
     elso = min(elso,kor-db)
     if elso < 1:
         return dict(terv, unknown=True, rulesConflict=True)
-    if not mandatory:
+    if not mandatory and not terv["vePending"]:
         terv["savePct"] = strategia.sporolas(kor-tort+.3,tav,db)
     kezd = max(1, kor-db*kap)
     ideal = min(elso, max(kezd, round((kor-tort)/(db+1)+tort)))
@@ -106,6 +109,13 @@ def beallitas(korok, fokusz):
     m=korok[-3:]
     if len(m)<3 or any(k.get("box") or k.get("excluded") or not k.get("ido_s") for k in m):
         return None
+    # Különböző keverékeket, setupokat és eltérő körülményeket ne átlagoljunk.
+    if any(k.get("compound") != m[0].get("compound") or
+           k.get("setupKey") != m[0].get("setupKey") or k.get("wetSetup") for k in m):
+        return None
+    track = [k.get("setupTrack") for k in m if k.get("setupTrack") is not None]
+    if track and (len(track)!=3 or max(track)-min(track)>3):
+        return None
     meres=[]
     for i,sor in enumerate(zip(*(k.get("gumi_hok_BE_JE_BH_JH") or [] for k in m))):
         kul=[]
@@ -116,7 +126,13 @@ def beallitas(korok, fokusz):
             meres.append((abs(median(kul)),i,median(kul)))
     if meres:
         _,i,d=max(meres)
-        return dict(wheel=i, delta=round(d,1))
+        pressures = [(k.get("nyomas") or [])[i] for k in m if len(k.get("nyomas") or [])>i]
+        result = dict(wheel=i, delta=round(d,1))
+        if len(pressures)==3 and all(isinstance(v,(float,int)) and 50<v<400 for v in pressures):
+            if max(pressures)-min(pressures)>5:
+                return None
+            result["pressureKPa"] = round(median(pressures),1)
+        return result
     # Többször késői gázadás és lassabb kijárat esetén összehasonlító próba.
     if fokusz and fokusz["traction"]>=2:
         return dict(tc=True)

@@ -60,7 +60,7 @@ from frissites import Frissito
 import lmu_telemetria
 
 import boxfal
-VERZIO = "4.0.20"
+VERZIO = "4.0.21"
 ALAP_PORT = 8765
 REST_ALAP = "http://127.0.0.1:6397"
 
@@ -676,6 +676,7 @@ class Feldolgozo:
         self.racs_minta = {}         # 10 méteres szakaszonként a tiszta áthaladások helyei [[x, z, d], …] (mentve)
         self.racs_latott = {}        # szakasz -> (autó, kör) párok, hogy egy áthaladás egyszer számítson
         self.palya_valtozott = 0.0
+        self.grid_generation = 0
         self.kulcs = None
         self.akt_kor = None
         self.box_volt = False
@@ -881,15 +882,32 @@ class Feldolgozo:
         return {"cars": kozel, "spd": round(math.sqrt(t.mLocalVel.x ** 2 + t.mLocalVel.z ** 2) * 3.6, 1),
                 "yaw": round(t.mLocalRot.y, 3), "surf": felulet, "t": round(t.mElapsedTime, 2)}
 
-    def rest_szam(self, vid, nev):
-        """Ha a járműnévben nincs valódi rajtszám (egyedi csapat), a REST állásból próbáljuk."""
+    def rest_szam(self, vid, nev, grid=None):
+        """Futamhoz rendelt szám, névütközésnél az egyező slot dönt."""
         # elsőként név szerint (biztos egyezés); slot szerint csak akkor, ha a név nem mond ellent
-        a = self.allas_rest.get(("nev", nev))
+        grid = self.allas_rest if grid is None else grid
+        a = grid.get(("nev", nev))
         if a is None:
-            a = self.allas_rest.get(("slot", str(vid))) or {}
+            a = grid.get(("slot", str(vid))) or {}
             if a.get("nev") and nev and a["nev"] != nev:
                 return ""
         return a.get("num", "")
+
+    def verseny_szam(self, v, m):
+        if getattr(self,"demo",False) or (self.beall.get("jatek") or "lmu") != "lmu":
+            return rajtszam(m) or self.rest_szam(v.mID, szoveg(v.mDriverName))
+        if v.mIsPlayer:
+            # Festésen lévő szám eltérhet a szerver által kiosztott számtól.
+            grid = self.allas_rest
+            if "generation" in grid and grid["generation"] != self.grid_generation:
+                return ""
+            if "received" in grid and time.monotonic() - grid["received"] > 15:
+                return ""
+            player = grid.get(("player", True))
+            if player and player["num"]:
+                return player["num"]
+            return self.rest_szam(v.mID, szoveg(v.mDriverName), grid)
+        return self.rest_szam(v.mID, szoveg(v.mDriverName)) or rajtszam(m)
 
     def jatek_uzenetek(self, ext):
         """A játék saját üzenetei (a képernyő üzenetsávja és az üzenetnapló): csak az újak.
@@ -958,6 +976,8 @@ class Feldolgozo:
         self._sequence = sequence
         if kulcs != self.kulcs or restart:
             self.kor_utolag = None
+            self.allas_rest = {}
+            self.grid_generation = getattr(self, "grid_generation", 0) + 1
             self.kulcs = kulcs
             if MUHOLD is not None:
                 MUHOLD.palya(szoveg(si.mTrackName))   # pályaváltás: a régi műholdas illesztés ne maradjon meg
@@ -1011,7 +1031,7 @@ class Feldolgozo:
                     self.rest_check.set()
                 self._pit_state = pit_state
             autok.append({
-                "pitState": pit_state, "id": vid, "cls": cls, "num": rajtszam(m) or self.rest_szam(vid, szoveg(v.mDriverName)) or (str(self.beall.get("sajat_rajtszam") or "") if v.mIsPlayer else ""),
+                "pitState": pit_state, "id": vid, "cls": cls, "num": self.verseny_szam(v, m),
                 "name": szoveg(v.mDriverName),
                 "team": self.rest_csapat(vid, szoveg(v.mDriverName), szoveg(v.mVehicleName)),
                 "sector": {1:1,2:2,0:3}.get(int(v.mSector)), "me": bool(v.mIsPlayer), "pos": v.mPlace, "laps": v.mTotalLaps, "lapDist": v.mLapDist,
@@ -1162,7 +1182,7 @@ class Feldolgozo:
                   "carName": ((sajat.get("team") + (" · " + tipus if tipus else "")) if sajat.get("team") else jnev)[:48],
                   "lap": jv.mTotalLaps + 1, "lapDist": d, "gear": t.mGear, "speed": sp, "rpm": t.mEngineRPM,
                   "pedal": {"thr": round(t.mUnfilteredThrottle * 100), "brk": round(t.mUnfilteredBrake * 100), "str": round(t.mUnfilteredSteering, 3)},
-                  "maxRpm": t.mEngineMaxRPM or 9000, "delta": delta if abs(delta) < 30 and not jv.mInPits else None, "fuel": t.mFuel, "fuelCap": t.mFuelCapacity or 100,
+                  "maxRpm": t.mEngineMaxRPM or 9000, "delta": delta if abs(delta) < 30 and not jv.mInPits else None, "fuel": t.mFuel, "fuelCap": t.mFuelCapacity if math.isfinite(t.mFuelCapacity) and t.mFuelCapacity > 0 else None,
                   "fuelPerLap": fpk,
                   # virtuális energia: élőben az LMU saját memóriájából, ha nincs, a REST-ből
                   "systems":live, "previousInvalid":getattr(self,"previous_invalid",False),
@@ -1505,7 +1525,11 @@ def allas_feldolgoz(v):
         if slot is not None:
             ki[("slot", str(slot))] = adat
         if nev:
-            ki[("nev", str(nev))] = adat
+            key = ("nev", str(nev))
+            ki[key] = adat if key not in ki else None
+        if str(_kulcs(e, "player", "isPlayer")).lower() in ("true", "1"):
+            key = ("player", True)
+            ki[key] = adat if key not in ki else None
     return ki
 
 
@@ -1701,9 +1725,17 @@ def rest_tick(fd):
     weather=get("weather","sessions/weather",30)
     if weather or time.monotonic()-poll.last.get("weather",-1000)>70:
         fd.idojaras_rest=weather
-    grid=get("grid","watch/standings",30)
+    generation = getattr(fd, "grid_generation", 0)
+    if getattr(poll, "grid_generation", None) != generation:
+        poll.grid_generation = generation
+        poll.due.pop("grid", None)
+    grid=get("grid","watch/standings",5)
+    if generation != getattr(fd, "grid_generation", 0) or not active():
+        return
+    if now - poll.last.get("grid", -100) > 15:
+        fd.allas_rest = {}
     if grid:
-        fd.allas_rest=allas_feldolgoz(grid)
+        fd.allas_rest=dict(allas_feldolgoz(grid), generation=generation, received=time.monotonic())
         fd.allas_minta=[{k:e.get(k) for k in ("slotID","carNumber","driverName","fullTeamName","vehicleName","vehicleFilename","player")}
                         for e in grid if isinstance(e,dict)] if isinstance(grid,list) else grid
     if active() and garage and grid and getattr(fd,"minta_mentve",None)!=session:
@@ -2251,8 +2283,6 @@ class Kezelo(BaseHTTPRequestHandler):
                     b["elevenlabs_api_kulcs"] = str(adat["elevenlabs_api_kulcs"]).strip()
                 if "elevenlabs_hang" in adat:
                     b["elevenlabs_hang"] = str(adat["elevenlabs_hang"]).strip()
-            if "sajat_rajtszam" in adat and self._helyi():
-                b["sajat_rajtszam"] = re.sub(r"\D", "", str(adat["sajat_rajtszam"]))[:4]
             if "udvozles_kesz" in adat and self._helyi():
                 b["udvozles_kesz"] = bool(adat["udvozles_kesz"])
             if "jatek" in adat and self._helyi() and adat["jatek"] in JATEKOK:     # játékválasztás csak a gépről

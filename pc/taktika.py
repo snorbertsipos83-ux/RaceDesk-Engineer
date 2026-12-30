@@ -69,7 +69,7 @@ def scenarios(st, plan, traffic, trend):
     for row in rows:
         row["delta"] = round(row["tyreCost"]-base,2) if base is not None else None
     # Maximum pace sacrifice at which saving one stop still breaks even.
-    if box.get("savePct") and loss and not neutral and not rain and not box.get("vePending") and (wear is None or wear>=laps):
+    if box.get("savePct") and loss and service is not None and not neutral and not rain and not box.get("vePending") and (wear is None or wear>=laps):
         result["save"]=dict(percent=box["savePct"],breakEven=round((loss+(service or 0))/laps,2))
     if not limits and all(r["space"] is not None for r in rows):
         valid = [r for r in rows if not r["risks"] and r["delta"] is not None]

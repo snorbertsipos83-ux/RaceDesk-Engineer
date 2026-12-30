@@ -92,6 +92,12 @@ class Archivum:
         """Az élő szakasz kezdete (ha a pálya / szakasz / autó megváltozott, új szakasz)."""
         kulcs = (palya or "", szakasz or "", auto or "")
         if not restart and self.akt and self.akt_kulcs == kulcs:
+            # Az élő rajtlista később érkezhet meg, mint az első telemetria.
+            if rajtszam and str(rajtszam) != getattr(self, "_active_number", ""):
+                with self.lock:
+                    self.db.execute("UPDATE szakaszok SET rajtszam=? WHERE id=?", (str(rajtszam), self.akt))
+                    self.db.commit()
+                    self._active_number = str(rajtszam)
             return self.akt
         most = time.time()
         with self.lock:
@@ -101,6 +107,7 @@ class Archivum:
                  csapat or "", str(rajtszam or ""), osztaly or "", "elo", f"elo:{os.urandom(10).hex()}"))
             self.db.commit()
             self.utolso_nyom = None
+            self._active_number = str(rajtszam or "")
             self.akt, self.akt_kulcs = cur.lastrowid, kulcs
         return self.akt
 
