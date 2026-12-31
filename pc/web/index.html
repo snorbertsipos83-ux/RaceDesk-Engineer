@@ -343,6 +343,7 @@ body.desk{--panel:#102338;--panel2:#162b43;--line:#26435e;--txt:#edf4ff;--dim:#a
 .desk #trainerPage{grid-template-rows:minmax(0,1fr)}
 .desk #settingsPage{overflow:auto;grid-auto-rows:max-content;align-content:start;grid-template-columns:repeat(2,minmax(0,1fr))}
 .desk #settingsPage article{padding:26px;overflow:visible}
+.desk #settingsPage .livePairPanel [hidden]{display:none!important}
 .desk #settingsPage .livePairPanel{min-height:max-content;grid-column:1/-1}
 .desk #settingsPage .livePairPanel img:not([hidden]){display:block;width:min(260px,100%);height:auto;aspect-ratio:1;margin:0 0 12px}
 .desk #settingsPage .livePairPanel :is(small,label):not([hidden]){display:block;margin-top:8px}
@@ -2631,6 +2632,64 @@ function installDesk(profile){
     answer.setAttribute('aria-live','polite');
     remote.append(number,approve,answer);
     live.append(codes,remote,devices,list);
+    const pc=document.createElement('div'),pcNote=document.createElement('span'),pcCode=document.createElement('input'),pcRows=document.createElement('div');
+    pcCode.placeholder=en?'PC invitation':'PC-meghívó';
+    pcCode.autocomplete='off';pcCode.spellcheck=false;pcCode.maxLength=32;pcCode.style.maxWidth='460px';
+    const makeButton=(name,action)=>{
+      const b=document.createElement('button');b.type='button';b.textContent=name;
+      b.onclick=async()=>{b.disabled=true;try{await action()}finally{b.disabled=false}};
+      return b;
+    };
+    let expires,role='';
+    function forgetInvite(){clearTimeout(expires);pcCode.value=''}
+    document.addEventListener('visibilitychange',forgetInvite);
+    const invitePC=makeButton(en?'Invite a PC':'PC meghívása',async()=>{
+      forgetInvite();
+      const r=await post('/live-pair',{action:'pc-invite'});
+      if(!r.code||document.hidden||!live.offsetWidth){pcNote.textContent=en?'Unavailable':'Nem elérhető';return}
+      pcCode.value=r.code;pcCode.hidden=false;pcCode.select();
+      pcNote.textContent=en?'Single use · 10 min · Share privately':'Egyszeri meghívó · 10 perc · Csak privátban küldd el!';
+      expires=setTimeout(()=>{forgetInvite();pcCode.hidden=true;pcNote.textContent=''},600000);
+    });
+    const pcList=makeButton(en?'Connected PCs':'Meghívott gépek',async()=>{
+      const r=await post('/live-pair',{action:'pc-list'});
+      pcRows.replaceChildren();
+      if(!Array.isArray(r.publishers)){pcRows.textContent=en?'Unavailable':'Nem elérhető';return}
+      if(!r.publishers.length)pcRows.textContent=en?'No invited PCs':'Nincs meghívott gép';
+      for(const d of r.publishers){
+        const row=document.createElement('div');
+        row.textContent='PC '+d.id.slice(-6).toUpperCase()+' · '+(d.online?'Online':'Offline')+' · '+new Date(d.created*1000).toLocaleString()+' ';
+        row.append(makeButton(en?'Revoke':'Visszavonás',async()=>{
+          if(!confirm(en?'Revoke this PC?':'Visszavonod ennek a gépnek a közvetítési jogát?'))return;
+          const result=await post('/live-pair',{action:'pc-remove:'+d.id});
+          if(result.removed)pcList.click();else pcNote.textContent=en?'Failed':'Sikertelen';
+        }));pcRows.append(row);
+      }
+    });
+    const pcJoin=makeButton(en?'Join as broadcaster':'Csatlakozás közvetítőként',async()=>{
+      const code=pcCode.value.trim().toLowerCase();
+      if(!/^[a-f0-9]{32}$/.test(code)){pcNote.textContent=en?'Invalid code':'Hibás meghívó';return}
+      if(!confirm(en?'Share LMU timing, driver names and liveries with all paired viewers until disconnected?':'Megosztod az LMU időeredményeit, a pilóták nevét és az autóképeket az összes párosított nézővel a kilépésig?'))return;
+      const r=await post('/live-pair',{action:'pc-join:'+code});
+      pcNote.textContent=r.joined?'':(en?'Invalid or expired invitation':'Hibás vagy lejárt meghívó');
+      if(r.joined){forgetInvite();refreshLive()}
+    });
+    const pcLeave=makeButton(en?'Stop sharing and leave':'Közvetítés leállítása és kilépés',async()=>{
+      if(!confirm(en?'Leave this group?':'Kilépsz a csoportból? Az újracsatlakozáshoz új meghívó kell.'))return;
+      await post('/live-pair',{action:'pc-leave'});refreshLive();
+    });
+    pc.append(invitePC,pcList,pcCode,pcJoin,pcLeave,pcNote);
+    live.append(pc,pcRows);
+    function showRole(next){
+      if(role===next)return;
+      role=next;forgetInvite();
+      const owner=next==='admin';
+      for(const el of [btn.parentElement,live.querySelector('small'),codes,remote,devices,list,invitePC,pcList,pcRows])el.hidden=!owner;
+      pcCode.readOnly=owner;pcCode.hidden=pcJoin.hidden=next!=='new';
+      pcLeave.hidden=next!=='guest';
+      pcNote.textContent=next==='guest'?(en?'Broadcast only':'Csak közvetítési jogosultság'):'';
+    }
+    showRole('disabled');
     let pinTimer,pinSeq=0;
     function clearPin(){pinSeq++;clearTimeout(pinTimer);showPin.textContent=''}
     document.addEventListener('visibilitychange',clearPin);
@@ -2695,6 +2754,7 @@ function installDesk(profile){
       if(!live.isConnected)return;
       if(!live.offsetWidth||document.hidden){hide();clearPin();return}
       const r=await post('/live-pair',{action:'status'});
+      showRole(r.role||'disabled');
       label.textContent=r.status||'–';btn.disabled=!r.available;
       auto.hidden=!r.installed;
       if(!checkAuto.disabled)checkAuto.checked=!!r.auto;

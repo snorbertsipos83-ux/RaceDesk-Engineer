@@ -62,8 +62,13 @@ jobs:
         shell: pwsh
         run: |
           $p = Start-Process -PassThru -FilePath .\RaceDesk-Engineer.exe -ArgumentList "--demo","--nincs-ablak","--port","8798"
-          Start-Sleep -Seconds 10
-          $j = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8798/allapot.json).Content | ConvertFrom-Json
+          $j=$null
+          for ($i=0; $i -lt 30; $i++) {
+            Start-Sleep -Seconds 1
+            if ($p.HasExited) { throw "Az EXE leállt" }
+            try { $j=(Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8798/allapot.json -TimeoutSec 2).Content | ConvertFrom-Json } catch { continue }
+            if ($j.engineer.kormany.mikrofon) { break }
+          }
           Stop-Process -Id $p.Id
           Write-Host "kormany:" ($j.engineer.kormany | ConvertTo-Json -Compress)
           if (-not $j.engineer.kormany.mikrofon) { throw "a mikrofon-modul hiányzik az exe-ből" }

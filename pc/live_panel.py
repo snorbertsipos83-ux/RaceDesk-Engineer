@@ -4,8 +4,13 @@ import cloud,qrcode
 _instance=None
 _stop=threading.Event()
 _error="Live inaktív"
+_lock=threading.RLock()
+_enabled=False
 def start(port):
-    global _instance,_error
+    global _instance,_error,_stop,_enabled
+    _enabled=True
+    _stop=threading.Event()
+    stop=_stop
     keys=cloud.keys()
     if not keys:
         _error="Nincs beállított felhős párosítás"
@@ -16,7 +21,7 @@ def start(port):
     _instance=b
     def run():
         global _error
-        try:asyncio.run(b.run(_stop))
+        try:asyncio.run(b.run(stop))
         except Exception as exc:_error="Live • "+type(exc).__name__
         finally:b.cloud_keys=None
     threading.Thread(target=run,name="RaceDesk Live",daemon=True).start()
@@ -38,9 +43,31 @@ def handle(h,n):
     keys=b.cloud_keys if b else None
     data={"installed":frissites.telepitett(),"auto":frissites.auto_enabled(),"status":(b.status+" • "+b.cloud).strip(" •") if keys else _error,"available":bool(keys)}
     if not isinstance(action,str):return h.send_error(400)
-    if keys:
+    data["role"]=keys[1] if keys else ("new" if _enabled else "disabled")
+    if _enabled and action.startswith("pc-join:") and not keys:
         try:
-            if action=="qr":
+            with _lock:
+                cloud.join(action[8:])
+                start(port)
+                data["joined"]=True
+        except Exception:data["error"]=True
+    if keys and keys[1]=="guest" and action=="pc-leave":
+        with _lock:
+            _stop.set()
+            try:cloud.manage(keys[0],"pc-leave")
+            except Exception:pass
+            cloud.member_path().unlink(missing_ok=True)
+            b.cloud_keys=None
+            data["left"]=True
+    if keys and keys[1]=="admin":
+        try:
+            if action=="pc-invite":
+                data["code"]=cloud.manage(keys[0],action)["code"]
+            elif action=="pc-list":
+                data["publishers"]=cloud.manage(keys[0],action)
+            elif action.startswith("pc-remove:"):
+                data["removed"]=cloud.manage(keys[0],action).get("ok",False)
+            elif action=="qr":
                 buf=io.BytesIO()
                 qrcode.make(cloud.invite(keys[0])).save(buf,format="PNG")
                 data["image"]="data:image/png;base64,"+base64.b64encode(buf.getvalue()).decode()
