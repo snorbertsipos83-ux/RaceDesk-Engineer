@@ -2615,7 +2615,43 @@ function installDesk(profile){
     const devices=document.createElement('button'),list=document.createElement('div');
     devices.type='button';
     devices.textContent='Párosított telefonok / Devices';
-    live.append(devices,list);
+    const codes=document.createElement('div'),newPin=document.createElement('button'),showPin=document.createElement('strong');
+    const remote=document.createElement('div'),approve=document.createElement('button'),number=document.createElement('input'),answer=document.createElement('span');
+    const en=curLang==='en';
+    newPin.type=approve.type='button';
+    newPin.textContent=en?'Get pairing code':'Párosítási kód kérése';
+    showPin.style.cssText='font-size:24px;letter-spacing:2px;color:var(--me)';
+    showPin.setAttribute('aria-live','polite');
+    codes.append(newPin,showPin);
+    number.type='text';number.inputMode='numeric';number.maxLength=8;number.autocomplete='off';
+    number.placeholder=en?'Approval number from phone':'Jóváhagyási szám a telefonról';
+    number.setAttribute('aria-label',number.placeholder);
+    number.style.maxWidth='340px';
+    approve.textContent=en?'Approve phone':'Telefon jóváhagyása';
+    answer.setAttribute('aria-live','polite');
+    remote.append(number,approve,answer);
+    live.append(codes,remote,devices,list);
+    let pinTimer,pinSeq=0;
+    function clearPin(){pinSeq++;clearTimeout(pinTimer);showPin.textContent=''}
+    document.addEventListener('visibilitychange',clearPin);
+    newPin.onclick=async()=>{
+      clearPin();hide();const i=pinSeq;newPin.disabled=true;
+      const r=await post('/live-pair',{action:'pin'});
+      newPin.disabled=false;
+      if(i!==pinSeq||document.hidden||!live.offsetWidth)return;
+      showPin.textContent=/^[0-9]{8}$/.test(r.pin)?r.pin+(en?' · 5 min':' · 5 perc'):(en?'Offline':'Nincs kapcsolat');
+      pinTimer=setTimeout(clearPin,295000);
+    };
+    approve.onclick=async()=>{
+      const v=number.value.trim();
+      if(!/^[0-9]{8}$/.test(v)){answer.textContent=en?'Enter 8 digits':'8 számjegy szükséges';return}
+      if(!confirm((en?'Approve only your own phone showing ':'Csak a saját telefonod kérését hagyd jóvá. Egyezik a szám? ')+v))return;
+      approve.disabled=true;
+      const r=await post('/live-pair',{action:'approve:'+v});
+      approve.disabled=false;
+      answer.textContent=r.approved?(en?'Approved':'Jóváhagyva'):(en?'Invalid or expired request':'Érvénytelen vagy lejárt kérés');
+      if(r.approved)number.value='';
+    };
     devices.onclick=async()=>{
       hide();
       list.textContent='…';
@@ -2646,6 +2682,7 @@ function installDesk(profile){
     let timer,seq=0;
     function hide(){seq++;clearTimeout(timer);pic.hidden=true;pic.removeAttribute('src');btn.textContent='QR-kód'}
     btn.onclick=async()=>{
+      clearPin();
       if(!pic.hidden)return hide();
       const id=++seq,r=await post('/live-pair',{action:'qr'});
       if(id===seq && !r.image)list.textContent='Nincs QR-kód. Próbáld újra. / Retry pairing.';
@@ -2656,12 +2693,12 @@ function installDesk(profile){
     document.addEventListener('visibilitychange',hide);
     async function refreshLive(){
       if(!live.isConnected)return;
-      if(!live.offsetWidth||document.hidden){hide();return}
+      if(!live.offsetWidth||document.hidden){hide();clearPin();return}
       const r=await post('/live-pair',{action:'status'});
       label.textContent=r.status||'–';btn.disabled=!r.available;
       auto.hidden=!r.installed;
       if(!checkAuto.disabled)checkAuto.checked=!!r.auto;
-      if(!r.available)hide();
+      if(!r.available){hide();clearPin()}
     }
     new IntersectionObserver(entries=>entries[0].isIntersecting?refreshLive():hide()).observe(live);
     setInterval(refreshLive,4000);

@@ -44,6 +44,10 @@ def handle(h,n):
                 buf=io.BytesIO()
                 qrcode.make(cloud.invite(keys[0])).save(buf,format="PNG")
                 data["image"]="data:image/png;base64,"+base64.b64encode(buf.getvalue()).decode()
+            elif action=="pin":
+                data["pin"]=cloud.manage(keys[0],"pin")["pin"]
+            elif action.startswith("approve:"):
+                data["approved"]=cloud.manage(keys[0],action).get("ok",False)
             elif action=="devices":
                 data["devices"]=cloud.manage(keys[0],action)
             elif action.startswith("revoke:"):

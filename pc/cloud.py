@@ -31,7 +31,10 @@ def manage(token,action):
     if re.fullmatch("revoke:[0-9a-f]{16}",action):
         headers["X-Device"]=action[7:]
         action="revoke"
-    elif action not in ("devices","invite"):
+    elif re.fullmatch("approve:[0-9]{8}",action):
+        headers["X-Pin"]=action[8:]
+        action="approve"
+    elif action not in ("devices","invite","pin"):
         raise ValueError("Invalid request")
     c=http.client.HTTPSConnection(HOST,timeout=6)
     try:
