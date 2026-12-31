@@ -37,10 +37,19 @@ def handle(h,n):
     b=_instance
     keys=b.cloud_keys if b else None
     data={"installed":frissites.telepitett(),"auto":frissites.auto_enabled(),"status":(b.status+" • "+b.cloud).strip(" •") if keys else _error,"available":bool(keys)}
-    if action=="qr" and keys:
-        buf=io.BytesIO()
-        qrcode.make("rdl2|"+keys[1]).save(buf,format="PNG")
-        data["image"]="data:image/png;base64,"+base64.b64encode(buf.getvalue()).decode()
+    if not isinstance(action,str):return h.send_error(400)
+    if keys:
+        try:
+            if action=="qr":
+                buf=io.BytesIO()
+                qrcode.make(cloud.invite(keys[0])).save(buf,format="PNG")
+                data["image"]="data:image/png;base64,"+base64.b64encode(buf.getvalue()).decode()
+            elif action=="devices":
+                data["devices"]=cloud.manage(keys[0],action)
+            elif action.startswith("revoke:"):
+                data["revoked"]=cloud.manage(keys[0],action).get("ok",False)
+        except Exception:
+            data["error"]=True
     payload=json.dumps(data).encode()
     h.send_response(200)
     h.send_header("Content-Type","application/json")

@@ -22,8 +22,30 @@ def credential(role):
 
 def keys():
     if os.name!="nt":return None
-    try:return credential("pc"),credential("phone")
+    try:return (credential("pc"),)
     except (OSError,ValueError,KeyError):return None
+
+def manage(token,action):
+    import http.client, re
+    headers={"Authorization":"Bearer "+token,"User-Agent":"RaceDeskLive/12"}
+    if re.fullmatch("revoke:[0-9a-f]{16}",action):
+        headers["X-Device"]=action[7:]
+        action="revoke"
+    elif action not in ("devices","invite"):
+        raise ValueError("Invalid request")
+    c=http.client.HTTPSConnection(HOST,timeout=6)
+    try:
+        c.request("GET" if action=="devices" else "POST","/"+action,headers=headers)
+        r=c.getresponse()
+        if r.status!=200:raise OSError("Pairing unavailable")
+        return json.loads(r.read(8192))
+    finally:c.close()
+
+def invite(token):
+    import re
+    value=manage(token,"invite").get("code","")
+    if not re.fullmatch("[0-9a-f]{64}",value):raise ValueError("Missing code")
+    return "rdl3|"+value
 
 def public_frame(raw):
     f=json.loads(raw)

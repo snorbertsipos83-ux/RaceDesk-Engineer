@@ -60,7 +60,7 @@ from frissites import Frissito
 import lmu_telemetria
 
 import boxfal
-VERZIO = "4.0.24"
+VERZIO = "4.0.25"
 ALAP_PORT = 8765
 REST_ALAP = "http://127.0.0.1:6397"
 
@@ -129,6 +129,37 @@ def gyari_adatok(cel=None):
         print("gyári adatok:", e)
 
 
+_API_FIELDS=("anthropic_api_kulcs","elevenlabs_api_kulcs")
+
+def _dpapi(raw, encrypt):
+    class Blob(ctypes.Structure):
+        _fields_=[("size",ctypes.c_uint32),("data",ctypes.c_void_p)]
+    buf=ctypes.create_string_buffer(raw)
+    src=Blob(len(raw),ctypes.addressof(buf))
+    dst=Blob()
+    fn=ctypes.windll.crypt32.CryptProtectData if encrypt else ctypes.windll.crypt32.CryptUnprotectData
+    if not fn(ctypes.byref(src),None,None,None,None,1,ctypes.byref(dst)):
+        raise OSError("Windows credential storage unavailable")
+    try:
+        return ctypes.string_at(dst.data,dst.size)
+    finally:
+        ctypes.windll.kernel32.LocalFree(ctypes.c_void_p(dst.data))
+
+def _stored_settings(settings):
+    safe=dict(settings)
+    for k in _API_FIELDS:
+        if safe.get(k):
+            if os.name!="nt":
+                raise OSError("Windows required for storing API keys")
+            safe[k]="dpapi:"+base64.b64encode(_dpapi(safe[k].encode(),True)).decode()
+    return safe
+
+def _read_keys(settings):
+    for k in _API_FIELDS:
+        value=settings.get(k,"")
+        if isinstance(value,str) and value.startswith("dpapi:"):
+            settings[k]=_dpapi(base64.b64decode(value[6:],validate=True),False).decode()
+
 def beallitasok():
     ut = os.path.join(adatmappa(), "beallitasok.json")
     alap = {"port": ALAP_PORT, "boxveszteseg_mp": 32, "frissites_hz": 10, "mintavetel_hz": 30, "nyelv": "hu",
@@ -162,6 +193,8 @@ def beallitasok():
             print("  A beállításfájl sérült: a legutóbbi jó mentést használom.")
         except (OSError, ValueError):
             print("  A beállításfájl sérült, és nincs korábbi mentés: alapbeállításokkal indulok.")
+    if isinstance(jo,dict):
+        _read_keys(jo)
     alap.update(jo if isinstance(jo, dict) else {})
     for kulcs, also, felso, ertek in (("port", 1, 65535, ALAP_PORT), ("frissites_hz", 1, 30, 10), ("mintavetel_hz", 5, 60, 30)):
         v = alap.get(kulcs)
@@ -170,7 +203,7 @@ def beallitasok():
     if (jo is not None or not zarolt) and beallitas_ment(alap):
         try:
             with open(ut + ".bak.tmp", "w", encoding="utf-8") as f:
-                json.dump(alap, f, indent=2, ensure_ascii=False)
+                json.dump({k:v for k,v in alap.items() if k not in _API_FIELDS}, f, indent=2, ensure_ascii=False)
             os.replace(ut + ".bak.tmp", ut + ".bak")
         except OSError:
             pass
@@ -188,6 +221,7 @@ def preview_ai(beall,demo):
     try:
         with open(os.path.join(root,"beallitasok.json"),encoding="utf-8-sig") as file:
             profile=json.load(file)
+            _read_keys(profile)
         with open(os.path.join(adatmappa(),"tudasbazis.md"),encoding="utf8") as file:
             if not file.read().strip():
                 return "",""
@@ -210,7 +244,7 @@ def beallitas_ment(beall):
         path=os.path.join(adatmappa(),"beallitasok.json")
         try:
             with open(path+".tmp","w",encoding="utf-8") as f:
-                json.dump(dict(beall),f,indent=2,ensure_ascii=False)
+                json.dump(_stored_settings(beall),f,indent=2,ensure_ascii=False)
             os.replace(path+".tmp",path)
             return True
         except OSError:
@@ -1790,12 +1824,14 @@ class Kezelo(BaseHTTPRequestHandler):
         self.send_header("Content-Type", tipus)
         self.send_header("Content-Length", str(len(adat)))
         self.send_header("Cache-Control", "no-store")
-        if not self.path.startswith("/radio/library"):
-            self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.send_header("Content-Security-Policy","frame-ancestors 'none'; base-uri 'self'")
+        self.send_header("Cross-Origin-Resource-Policy","same-origin")
         self.end_headers()
         self.wfile.write(adat)
 
     def do_GET(self):
+        if self._idegen_oldal():return self.send_error(403)
         ut = self.path.split("?", 1)[0]
         if ut == "/ws" and self.headers.get("Upgrade", "").lower() == "websocket":
             return self._websocket()
@@ -2054,8 +2090,13 @@ class Kezelo(BaseHTTPRequestHandler):
 
     def _idegen_oldal(self):
         """Igaz, ha a kérést egy másik weboldal küldi a pilóta böngészőjéből (a saját felület és az appok nem ilyenek)."""
-        o = self.headers.get("Origin")
-        return bool(o) and o.split("//", 1)[-1].casefold() != (self.headers.get("Host") or "").casefold()
+        host=self.headers.get("Host","").lower()
+        port=self.server.server_port
+        if host not in (f"127.0.0.1:{port}",f"localhost:{port}"):return True
+        origin=self.headers.get("Origin")
+        site=self.headers.get("Sec-Fetch-Site")
+        if self.headers.get("Upgrade","").lower()=="websocket" and not origin and site:return True
+        return (origin is not None and origin.lower()!="http://"+host) or site not in (None,"same-origin","none")
 
     def do_POST(self):
         ut = self.path.split("?", 1)[0]

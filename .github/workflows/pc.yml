@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: pw-pc-${{ github.ref }}
@@ -17,8 +17,10 @@ jobs:
   tests:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # setup-python@v5
         with:
           python-version: '3.12'
       - run: pip install "cryptography>=44,<51" "websockets>=15,<17" "qrcode[pil]>=8,<9" "psutil>=6,<8"
@@ -26,12 +28,16 @@ jobs:
       - run: python -m unittest discover -s tests -v
 
   build:
+    permissions:
+      contents: write
     needs: tests
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # setup-python@v5
         with:
           python-version: '3.12'
       - name: Gyors önellenőrzés (demó mód 6 másodpercig)
@@ -61,7 +67,7 @@ jobs:
           Stop-Process -Id $p.Id
           Write-Host "kormany:" ($j.engineer.kormany | ConvertTo-Json -Compress)
           if (-not $j.engineer.kormany.mikrofon) { throw "a mikrofon-modul hiányzik az exe-ből" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # upload-artifact@v4
         with:
           name: RaceDesk-Engineer-PC
           path: RaceDesk-Engineer.exe
@@ -74,13 +80,17 @@ jobs:
           gh release upload app RaceDesk-Engineer.exe --clobber
 
   telepito:
+    permissions:
+      contents: write
     needs: tests
     # telepítő (RaceDesk-Engineer-Setup.exe) + frissítési jegyzék a foltfrissítésekhez
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # setup-python@v5
         with:
           python-version: '3.12'
       - name: Indító és futtatókörnyezet (PyInstaller, mappás változat)
@@ -95,6 +105,8 @@ jobs:
         run: |
           $indito = python -c "import re;print(re.search(r'^INDITO_VERZIO = (\d+)', open('telepito/inditas.py',encoding='utf-8').read(), re.M).group(1))"
           python telepito/app_csomag.py pc pc/dist/RaceDesk-Engineer/app frissites.json $env:GITHUB_SHA $indito
+          python -c "import sys,json,pathlib; sys.path.insert(0,'pc'); import frissites; p=pathlib.Path('frissites.json'); j=json.loads(p.read_bytes()); j['signature']=pathlib.Path('telepito/release.sig').read_text().strip(); frissites.verify_release(j); p.write_text(json.dumps(j,ensure_ascii=False),encoding='utf-8')"
+          if ($LASTEXITCODE -ne 0) { throw "Érvénytelen kiadási aláírás" }
           $ver = (Get-Content frissites.json -Raw | ConvertFrom-Json).verzio
           "VERZIO=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Próba a csomagolt programmal (demó)
@@ -139,7 +151,7 @@ jobs:
           $un = Join-Path $env:LOCALAPPDATA "Programs\RaceDesk-Engineer\unins000.exe"
           Start-Process -Wait -FilePath $un -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES"
           Write-Host "telepítés és eltávolítás rendben"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # upload-artifact@v4
         with:
           name: RaceDesk-Engineer-Setup
           path: |

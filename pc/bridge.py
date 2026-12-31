@@ -245,7 +245,7 @@ def main():
         stop=threading.Event()
         active.append((b,stop))
         code=qrcode.QRCode(box_size=5,border=4)
-        code.add_data("rdl2|"+keys[1] if b.cloud_keys else b.pairing())
+        code.add_data(cloud.invite(keys[0]) if b.cloud_keys else b.pairing())
         img=ImageTk.PhotoImage(code.make_image().convert('RGB'))
         qr.configure(image=img);qr.image=img
         def start():

@@ -2605,13 +2605,37 @@ function installDesk(profile){
   {
     const live=document.createElement('article');
     live.className='panel livePairPanel';
-    live.innerHTML='<div class="ptitle">RaceDesk Live</div><p style="color:var(--me)"></p><div><button type="button" disabled>QR-kód</button></div><img hidden width="260" style="max-width:100%" alt="RaceDesk Live QR"><small data-hu-label="A QR-kód tartós hozzáférést ad. Ne oszd meg!" data-en-label="Keep your pairing QR code private."></small>';
+    live.innerHTML='<div class="ptitle">RaceDesk Live</div><p style="color:var(--me)"></p><div><button type="button" disabled>QR-kód</button></div><img hidden width="260" style="max-width:100%" alt="RaceDesk Live QR"><small data-hu-label="Egyszer használható QR-kód · 60 másodperc · iPhone 1.1 (12+) · Ne oszd meg!" data-en-label="Single use · 60 seconds · iPhone 1.1 (12+) · Keep private."></small>';
     $('settingsPage').prepend(live);
     const btn=live.querySelector('button'),pic=live.querySelector('img'),label=live.querySelector('p');
     const auto=document.createElement('label');
     auto.hidden=true;
     auto.innerHTML='<input type="checkbox"> <span data-hu-label="GitHub-frissítések automatikus letöltése · telepítés a következő indításkor" data-en-label="Download GitHub patches automatically · install on next launch"></span>';
     live.append(auto);
+    const devices=document.createElement('button'),list=document.createElement('div');
+    devices.type='button';
+    devices.textContent='Párosított telefonok / Devices';
+    live.append(devices,list);
+    devices.onclick=async()=>{
+      hide();
+      list.textContent='…';
+      const r=await post('/live-pair',{action:'devices'});
+      if(!Array.isArray(r.devices)){list.textContent='Nincs kapcsolat / Offline';return}
+      list.textContent=r.devices.length?'':'Nincs párosított telefon / No devices';
+      for(const d of r.devices){
+        const line=document.createElement('div'),remove=document.createElement('button');
+        line.textContent='iPhone · '+new Date(d.created*1000).toLocaleString()+' · '+d.id.slice(-6)+' ';
+        remove.type='button';remove.textContent='Visszavonás / Revoke';
+        remove.onclick=async()=>{
+          if(!confirm('Megszakítod ennek a telefonnak a hozzáférését? / Revoke this phone?'))return;
+          remove.disabled=true;
+          const res=await post('/live-pair',{action:'revoke:'+d.id});
+          if(res.revoked)devices.click();
+          else{remove.disabled=false;alert('Sikertelen / Failed')}
+        };
+        line.append(remove);list.append(line);
+      }
+    };
     const checkAuto=auto.querySelector('input');
     checkAuto.onchange=async()=>{
       checkAuto.disabled=true;
@@ -2624,6 +2648,7 @@ function installDesk(profile){
     btn.onclick=async()=>{
       if(!pic.hidden)return hide();
       const id=++seq,r=await post('/live-pair',{action:'qr'});
+      if(id===seq && !r.image)list.textContent='Nincs QR-kód. Próbáld újra. / Retry pairing.';
       if(id===seq && r.image && live.offsetWidth && !document.hidden){
         pic.src=r.image;pic.hidden=false;btn.textContent='× QR';timer=setTimeout(hide,60000);
       }

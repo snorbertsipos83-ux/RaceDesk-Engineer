@@ -52,6 +52,36 @@ def verzio_tuple(v):
         return (0,)
 
 
+def signed_bytes(j):
+    return json.dumps({k:v for k,v in j.items() if k not in ("signature","commit","forras")},
+                      sort_keys=True,separators=(",",":"),ensure_ascii=True).encode("ascii")
+
+def verify_release(j):
+    import base64
+    commit=j.get("commit","")
+    repo="snorbertsipos83-ux/RaceDesk-Engineer"
+    if (not re.fullmatch("[a-f0-9]{40}",commit)
+        or j.get("forras")!="https://raw.githubusercontent.com/"+repo+"/"+commit+"/pc/"
+        or j.get("telepito")!="https://github.com/"+repo+"/releases/download/app/RaceDesk-Engineer-Setup.exe"
+        or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",j.get("verzio",""))):
+        raise ValueError("Érvénytelen kiadási forrás")
+    sig=base64.b64decode(j.get("signature",""),validate=True)
+    if len(sig)!=384:raise ValueError("Hiányzó vagy hibás aláírás")
+    # Only the digest and signature are supplied on stdin. The command is fixed.
+    cmd="""$ErrorActionPreference='Stop'
+$r=New-Object System.Security.Cryptography.RSACryptoServiceProvider
+$r.PersistKeyInCsp=$false
+$r.FromXmlString('<RSAKeyValue><Modulus>spX3OWGzv6yTFGe+XNIGgvMEx0njP3dzj+Tww/8gs5SU/v43zuT18w6JW4QA9pD1Vibwb17a5ZukAIQBCJvUWn+8r+hcDIBxOcAI1UOSSHorZxGH15FRJLwCBX5aIr1vJ8KBSqNSyGFNkA6cHTh2R0eYrQKWSSk6lPplpJ9YBGTryZUjC4I0M26E/Ql/oZtCv0Pr8jA5EHTlo+2SFwu1IEOgu2+OXTMXF3rWNj4IE4ZdEZGZDz5aRplzltVQ8zNF4dCsxwDdwv1/8vgq1Eg2DnBslAi0nK4/lF00TXheONm0Ze6/0MuoSY0iARlCiPTXthD46AKGjtQFyIrtL7kvllTCbgQJgU4YJDNEqbhefH4srqJDHcZPVvytSWdBf9IeIb7+AWSjJFKD+qGvcUHnOYDI4xVEkmquDAWVYepxKEgsKrgr+IPCUd3FR+KNc8xhwtnWPaV17EP7NgGzjKFi5rQi09AlBdEL2wUA1wqk7e4DXibTxO6oGuwBU2t1H9qt</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>')
+$d=[Convert]::FromBase64String([Console]::ReadLine())
+$s=[Convert]::FromBase64String([Console]::ReadLine())
+if(!$r.VerifyHash($d,[Security.Cryptography.CryptoConfig]::MapNameToOID('SHA256'),$s)){exit 1}
+exit 0"""
+    payload=base64.b64encode(hashlib.sha256(signed_bytes(j)).digest())+b"\n"+base64.b64encode(sig)+b"\n"
+    exe=os.path.join(os.environ["SystemRoot"],"System32","WindowsPowerShell","v1.0","powershell.exe")
+    if subprocess.run([exe,"-NoProfile","-NonInteractive","-Command",cmd],input=payload,
+                      stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=18,creationflags=0x08000000).returncode:
+        raise ValueError("A frissítés aláírása hibás")
+
 def _letolt(url, idokorlat=20):
     kerdes = urllib.request.Request(url, headers={"User-Agent": "RaceDesk-Engineer", "Cache-Control": "no-cache"})
     with urllib.request.urlopen(kerdes, timeout=idokorlat) as v:
@@ -124,6 +154,7 @@ class Frissito:
             return self.adatok()
         try:
             j = json.loads(_letolt(JEGYZEK_URL))
+            verify_release(j)
             uj = j["verzio"]
             if not isinstance(uj, str) or verzio_tuple(uj) == (0,) or not j.get("forras"):
                 raise ValueError("Hibás frissítési jegyzék")
@@ -191,7 +222,11 @@ class Frissito:
                     if os.path.isdir(src):
                         shutil.copytree(src,dest,ignore=shutil.ignore_patterns("archivum.db*"))
                     elif os.path.isfile(src) and not rel.endswith(".sqlite"):
-                        shutil.copy2(src,dest)
+                        if rel=="beallitasok.json":
+                            with open(src,encoding="utf-8-sig") as srcfile:cfg=json.load(srcfile)
+                            with open(dest,"w",encoding="utf-8") as dstfile:
+                                json.dump({k:v for k,v in cfg.items() if not k.endswith("_api_kulcs")},dstfile)
+                        else:shutil.copy2(src,dest)
                 for rel in ("archivum/archivum.db","radio21.sqlite"):
                     if os.path.isfile(os.path.join(root,rel)):
                         a=sqlite3.connect(os.path.join(root,rel))
