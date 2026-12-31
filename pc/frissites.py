@@ -25,6 +25,21 @@ def telepitett():
     return bool(os.environ.get("RACEDESK_TELEPITES")) and not os.environ.get("RACEDESK_PREVIEW")
 
 
+def _auto_flag():
+    return os.path.join(os.environ.get("RACEDESK_ADAT",""),"github-auto.enabled")
+
+def auto_enabled():
+    return bool(telepitett() and os.environ.get("RACEDESK_ADAT") and os.path.isfile(_auto_flag()))
+
+def set_auto(enabled):
+    if not telepitett() or not os.environ.get("RACEDESK_ADAT"):
+        return
+    if enabled:
+        with open(_auto_flag(),"w",encoding="ascii") as f:
+            f.write("1")
+    elif os.path.isfile(_auto_flag()):
+        os.remove(_auto_flag())
+
 def verzio_tuple(v):
     try:
         base, _, tag = str(v).partition("-")
@@ -67,7 +82,9 @@ class Frissito:
         time.sleep(20)          # induláskor ne a frissítéssel kezdjünk
         while True:
             try:
-                self.ellenoriz()
+                result=self.ellenoriz()
+                if result.get("uj") and not result.get("teljes_kell") and auto_enabled():
+                    self.frissit(ujrainditas=False, automatic=True)
             except Exception as e:
                 with self.lock:
                     self.allapot["hiba"] = f"Nem sikerült ellenőrizni: {e}"[:200]
@@ -129,7 +146,7 @@ class Frissito:
                                  "ellenorizve": time.time(), "hiba": ""})
         return self.adatok()
 
-    def frissit(self, ujrainditas=True):
+    def frissit(self, ujrainditas=True, automatic=False):
         """Letölti a megváltozott fájlokat, ellenőrzi, előkészíti, majd újraindítja a programot."""
         with self.lock:
             j, terv = self.jegyzek, self.terv
@@ -137,6 +154,14 @@ class Frissito:
                     or self.allapot.get("folyamat") or not j.get("verzio")
                     or verzio_tuple(j["verzio"]) <= verzio_tuple(self.sajat)):
                 return False
+            if automatic:
+                commit=str(j.get("commit",""))
+                if not auto_enabled() or not re.fullmatch("[0-9a-f]{40}",commit) or j.get("forras") != "https://raw.githubusercontent.com/snorbertsipos83-ux/RaceDesk-Engineer/"+commit+"/pc/":
+                    return False
+                if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",j["verzio"]):
+                    return False
+                if os.path.exists(os.path.join(os.environ["RACEDESK_TELEPITES"],"frissites_var","kesz.json")):
+                    return False
             self.allapot["folyamat"] = "letöltés"
         kell, torol = terv
         telep = os.environ["RACEDESK_TELEPITES"]
@@ -197,7 +222,7 @@ class Frissito:
                 self.allapot.update({"folyamat": "", "hiba": f"A frissítés nem sikerült: {e}"[:200]})
             return False
         with self.lock:
-            self.allapot["folyamat"] = "újraindítás"
+            self.allapot["folyamat"] = "a következő indításkor" if automatic else "újraindítás"
         if ujrainditas:
             threading.Thread(target=self._ujraindit, daemon=True).start()
         return True

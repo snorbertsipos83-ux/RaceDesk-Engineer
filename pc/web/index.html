@@ -2599,6 +2599,46 @@ function installDesk(profile){
   panel.className='panel';
   panel.innerHTML='<div class="ptitle" data-hu-label="LMU · Képernyőfelismerés" data-en-label="LMU · Screen recognition"></div><label><input id="ocrSwitch" type="checkbox"> <span data-hu-label="Angol fényszóró-felszólítás felismerése" data-en-label="Detect English headlight prompts"></span></label><p style="margin-top:14px;color:var(--dim)" data-hu-label="Csak az előtérben lévő játék ablakát figyeli, helyben. Nem ment képeket." data-en-label="Local only. Scans the foreground game window without saving images."></p><p id="ocrStatus" style="margin-top:12px;color:var(--me)"></p>';
   $('settingsPage').append(panel);
+  {
+    const live=document.createElement('article');
+    live.className='panel';
+    live.innerHTML='<div class="ptitle">RaceDesk Live</div><p style="color:var(--me)"></p><div><button type="button" disabled>QR-kód</button></div><img hidden width="260" style="max-width:100%" alt="RaceDesk Live QR"><small data-hu-label="A QR-kód tartós hozzáférést ad. Ne oszd meg!" data-en-label="Keep your pairing QR code private."></small>';
+    $('settingsPage').prepend(live);
+    const btn=live.querySelector('button'),pic=live.querySelector('img'),label=live.querySelector('p');
+    const auto=document.createElement('label');
+    auto.hidden=true;
+    auto.innerHTML='<input type="checkbox"> <span data-hu-label="GitHub-frissítések automatikus letöltése · telepítés a következő indításkor" data-en-label="Download GitHub patches automatically · install on next launch"></span>';
+    live.append(auto);
+    const checkAuto=auto.querySelector('input');
+    checkAuto.onchange=async()=>{
+      checkAuto.disabled=true;
+      const r=await post('/live-pair',{action:checkAuto.checked?'auto-on':'auto-off'});
+      checkAuto.checked=!!r.auto;
+      checkAuto.disabled=false;
+    };
+    let timer,seq=0;
+    function hide(){seq++;clearTimeout(timer);pic.hidden=true;pic.removeAttribute('src');btn.textContent='QR-kód'}
+    btn.onclick=async()=>{
+      if(!pic.hidden)return hide();
+      const id=++seq,r=await post('/live-pair',{action:'qr'});
+      if(id===seq && r.image && live.offsetWidth && !document.hidden){
+        pic.src=r.image;pic.hidden=false;btn.textContent='× QR';timer=setTimeout(hide,60000);
+      }
+    };
+    document.addEventListener('visibilitychange',hide);
+    async function refreshLive(){
+      if(!live.isConnected)return;
+      if(!live.offsetWidth||document.hidden){hide();return}
+      const r=await post('/live-pair',{action:'status'});
+      label.textContent=r.status||'–';btn.disabled=!r.available;
+      auto.hidden=!r.installed;
+      if(!checkAuto.disabled)checkAuto.checked=!!r.auto;
+      if(!r.available)hide();
+    }
+    new IntersectionObserver(entries=>entries[0].isIntersecting?refreshLive():hide()).observe(live);
+    setInterval(refreshLive,4000);
+  }
+
   const check=$('ocrSwitch');
   check.checked=profile.lights_ocr!==false;
   check.onchange=async()=>{

@@ -60,7 +60,7 @@ from frissites import Frissito
 import lmu_telemetria
 
 import boxfal
-VERZIO = "4.0.21"
+VERZIO = "4.0.22"
 ALAP_PORT = 8765
 REST_ALAP = "http://127.0.0.1:6397"
 
@@ -2069,6 +2069,9 @@ class Kezelo(BaseHTTPRequestHandler):
         if not 0 <= n <= 8_000_000:   # hibás vagy túl nagy kérés: ne olvassunk a kapcsolatból
             self.close_connection = True
             return self._kuld(400, "application/json", b'{"ok":false}')
+        if ut=="/live-pair":
+            import live_panel
+            return live_panel.handle(self,n)
         if ut=="/hud" and self.client_address[0] in ("127.0.0.1","::1","::ffff:127.0.0.1"):
             if self.headers.get("Sec-Fetch-Site")!="same-origin" or not 0<n<=512 or self.headers.get_content_type()!="application/json":
                 return self._kuld(400,"application/json",b'{"ok":false}')
@@ -2943,6 +2946,12 @@ def main():
     srv = szerver_inditas(port, args, beall)      # előbb a port: ha már fut egy példány, ez nem indul el mellette
     if srv is None:
         return
+    if os.name=="nt" and not args.demo and (beall.get("jatek") or "lmu")=="lmu":
+        try:
+            import live_panel
+            live_panel.start(port)
+        except Exception as exc:
+            print("Live:",type(exc).__name__)
     if os.name=="nt" and not args.demo:
         import lmu_ocr
         MERNOK.ocr_reader=lmu_ocr.Reader(beall)
