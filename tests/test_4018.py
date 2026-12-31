@@ -110,7 +110,10 @@ class Adatbiztonsag4018(unittest.TestCase):
             for rossz in (b'{"anthropic_api_kul', b"[1]", b""):
                 self.irj("beallitasok.json", rossz)
                 self.assertEqual(pitwall.beallitasok()["anthropic_api_kulcs"], "TESZT", rossz)
-                self.assertEqual(json.loads(self.olvas("beallitasok.json"))["anthropic_api_kulcs"], "TESZT")
+                for name in ("beallitasok.json","beallitasok.json.bak"):
+                    saved=json.loads(self.olvas(name))["anthropic_api_kulcs"]
+                    self.assertTrue(saved.startswith("dpapi:"))
+                    self.assertNotIn("TESZT",saved)
         self.assertTrue([f for f in os.listdir(self.t) if ".serult-" in f])
 
     def test_serult_archivum_felre_es_indul(self):
@@ -189,7 +192,7 @@ class Adatbiztonsag4018(unittest.TestCase):
 
     def test_idegen_weboldal_nem_parancsolhat(self):
         for o, vart in ((None, False), ("http://127.0.0.1:8765", False), ("https://gonosz.example", True), ("null", True)):
-            h = Mock(headers={k2: v for k2, v in (("Origin", o), ("Host", "127.0.0.1:8765")) if v})
+            h = Mock(server=Mock(server_port=8765),headers={k2: v for k2, v in (("Origin", o), ("Host", "127.0.0.1:8765")) if v})
             f = next(getattr(c, "_idegen_oldal") for c in vars(pitwall).values() if hasattr(c, "_idegen_oldal"))
             self.assertEqual(f(h), vart, o)
 

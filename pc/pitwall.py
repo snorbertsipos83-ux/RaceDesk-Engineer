@@ -203,7 +203,7 @@ def beallitasok():
     if (jo is not None or not zarolt) and beallitas_ment(alap):
         try:
             with open(ut + ".bak.tmp", "w", encoding="utf-8") as f:
-                json.dump({k:v for k,v in alap.items() if k not in _API_FIELDS}, f, indent=2, ensure_ascii=False)
+                json.dump(_stored_settings(alap), f, indent=2, ensure_ascii=False)
             os.replace(ut + ".bak.tmp", ut + ".bak")
         except OSError:
             pass
