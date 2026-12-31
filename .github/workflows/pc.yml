@@ -50,7 +50,7 @@ jobs:
         working-directory: pc
         run: |
           pip install pyinstaller sounddevice pyirsdk pyyaml "cryptography>=44,<51" "websockets>=15,<17" "qrcode[pil]>=8,<9" "psutil>=6,<8"
-          pyinstaller --collect-all websockets --hidden-import qrcode.image.pil --onefile --name RaceDesk-Engineer --add-data "web;web" --add-data "gyari;gyari" --hidden-import sounddevice --hidden-import irsdk --hidden-import yaml --hidden-import jatekok --collect-data _sounddevice_data --icon web/rd.ico pitwall.py
+          pyinstaller --hidden-import cryptography.x509 --collect-all websockets --hidden-import qrcode.image.pil --onefile --name RaceDesk-Engineer --add-data "web;web" --add-data "gyari;gyari" --hidden-import sounddevice --hidden-import irsdk --hidden-import yaml --hidden-import jatekok --collect-data _sounddevice_data --icon web/rd.ico pitwall.py
           copy dist\RaceDesk-Engineer.exe ..\RaceDesk-Engineer.exe
       - name: EXE próba (mikrofon-modul benne van?)
         shell: pwsh
@@ -88,7 +88,7 @@ jobs:
         run: |
           pip install pyinstaller sounddevice pyirsdk pyyaml "cryptography>=44,<51" "websockets>=15,<17" "qrcode[pil]>=8,<9" "psutil>=6,<8"
           python telepito/fuggosegek_gen.py pc telepito/_fuggosegek.py
-          pyinstaller --collect-all websockets --hidden-import qrcode.image.pil --noconfirm --onedir --noconsole --icon "$PWD/pc/web/rd.ico" --name RaceDesk-Engineer --paths telepito --hidden-import _fuggosegek `
+          pyinstaller --hidden-import cryptography.x509 --collect-all websockets --hidden-import qrcode.image.pil --noconfirm --onedir --noconsole --icon "$PWD/pc/web/rd.ico" --name RaceDesk-Engineer --paths telepito --hidden-import _fuggosegek `
             --collect-data _sounddevice_data --distpath pc/dist --workpath build_tel --specpath build_tel telepito/inditas.py
       - name: A program fájljai (app mappa) és a frissítési jegyzék
         shell: pwsh
@@ -104,6 +104,8 @@ jobs:
           Start-Sleep -Seconds 12
           $j = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8797/allapot.json).Content | ConvertFrom-Json
           $h = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8797/helyi).Content | ConvertFrom-Json
+          $live = Invoke-RestMethod -Uri "http://127.0.0.1:8797/live-pair" -Method Post -ContentType 'application/json' -Body '{"action":"status"}' -Headers @{Origin='http://127.0.0.1:8797';'Sec-Fetch-Site'='same-origin'}
+          if (!$live.installed -or $live.available -ne $false -or !$live.status) { throw 'Live panel unavailable in packaged app' }
           # második példány ugyanarra a portra: nem indulhat el mellette (Windowson a port kizárólagos)
           $p2 = Start-Process -PassThru -FilePath pc/dist/RaceDesk-Engineer/RaceDesk-Engineer.exe -ArgumentList "--demo","--nincs-ablak","--port","8797"
           $kilepett = $p2.WaitForExit(15000)

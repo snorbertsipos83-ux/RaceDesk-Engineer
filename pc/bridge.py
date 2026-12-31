@@ -4,9 +4,6 @@ import tempfile, threading, time
 from pathlib import Path
 import qrcode
 import cloud
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
 from websockets.asyncio.client import connect
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
@@ -108,6 +105,9 @@ def snapshot(raw,grid=None):
                       separators=(",",":"),allow_nan=False)
 
 def certificate(ip):
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "RaceDesk Live")])
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -127,13 +127,13 @@ def certificate(ip):
     return ctx,cert.fingerprint(hashes.SHA256()).hex()
 
 class Bridge:
-    def __init__(self,ip,port=8766,source=8765):
+    def __init__(self,ip,port=8766,source=8765,*,cloud_only=False):
         self.grid={}
         self.lmu_running=None
         self.cloud_keys=None
         self.cloud="Helyi mód"
         self.ip,self.port,self.source=ip,port,source
-        self.ctx,self.pin=certificate(ip)
+        self.ctx,self.pin=(None,"") if cloud_only else certificate(ip)
         self.token=secrets.token_urlsafe(32)
         self.latest,self.stamp,self.clients,self.status='{"state":"offline"}',0,0,""
     def pairing(self):
@@ -181,6 +181,8 @@ class Bridge:
         except ConnectionClosed: pass
         finally: self.clients-=1
     async def run(self,stop):
+        if not self.cloud_keys and self.ctx is None:
+            raise RuntimeError("Local TLS unavailable")
         from contextlib import nullcontext
         listener=nullcontext() if self.cloud_keys else serve(self.stream,self.ip,self.port,ssl=self.ctx,origins=[None],
                          max_size=2048,compression=None,close_timeout=1)

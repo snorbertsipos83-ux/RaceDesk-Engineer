@@ -60,7 +60,7 @@ from frissites import Frissito
 import lmu_telemetria
 
 import boxfal
-VERZIO = "4.0.22"
+VERZIO = "4.0.23"
 ALAP_PORT = 8765
 REST_ALAP = "http://127.0.0.1:6397"
 

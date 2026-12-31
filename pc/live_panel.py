@@ -10,7 +10,7 @@ def start(port):
     if not keys:
         _error="Nincs beállított felhős párosítás"
         return
-    b=Bridge("127.0.0.1",source=port)
+    b=Bridge("127.0.0.1",source=port,cloud_only=True)
     b.cloud_keys=keys
     b.cloud="Cloudflare • kapcsolódás…"
     _instance=b
