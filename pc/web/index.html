@@ -341,8 +341,11 @@ body.desk{--panel:#102338;--panel2:#162b43;--line:#26435e;--txt:#edf4ff;--dim:#a
 .desk #wait{top:118px;background:#091628}
 .desk #coachFrame{position:static;width:100%;height:100%;box-shadow:none;border:0;border-radius:6px;min-height:0}
 .desk #trainerPage{grid-template-rows:minmax(0,1fr)}
-.desk #settingsPage{overflow:auto;align-content:start;grid-template-columns:repeat(2,minmax(0,1fr))}
+.desk #settingsPage{overflow:auto;grid-auto-rows:max-content;align-content:start;grid-template-columns:repeat(2,minmax(0,1fr))}
 .desk #settingsPage article{padding:26px;overflow:visible}
+.desk #settingsPage .livePairPanel{min-height:max-content;grid-column:1/-1}
+.desk #settingsPage .livePairPanel img:not([hidden]){display:block;width:min(260px,100%);height:auto;aspect-ratio:1;margin:0 0 12px}
+.desk #settingsPage .livePairPanel :is(small,label):not([hidden]){display:block;margin-top:8px}
 .desk #settingsPage .ptitle{padding:0 0 24px}
 .desk #settingsPage article>div:not(.ptitle){display:flex;flex-wrap:wrap;gap:12px;padding:14px 0;align-items:center}
 .desk #settingsPage :is(input,select,button){padding:12px;font-size:18px;max-width:100%;min-width:0}
@@ -2601,7 +2604,7 @@ function installDesk(profile){
   $('settingsPage').append(panel);
   {
     const live=document.createElement('article');
-    live.className='panel';
+    live.className='panel livePairPanel';
     live.innerHTML='<div class="ptitle">RaceDesk Live</div><p style="color:var(--me)"></p><div><button type="button" disabled>QR-kód</button></div><img hidden width="260" style="max-width:100%" alt="RaceDesk Live QR"><small data-hu-label="A QR-kód tartós hozzáférést ad. Ne oszd meg!" data-en-label="Keep your pairing QR code private."></small>';
     $('settingsPage').prepend(live);
     const btn=live.querySelector('button'),pic=live.querySelector('img'),label=live.querySelector('p');
