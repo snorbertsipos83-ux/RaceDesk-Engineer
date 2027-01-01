@@ -309,6 +309,8 @@ class MegosztottMemoria:
         for addr,_ in self.nezetek.values():
             self.Unmap(addr)
         self.nezetek.clear()
+        self._score_version = None
+        self._score_live = False
         if getattr(self,"lmu_cim",None):
             self.Unmap(self.lmu_cim)
             self.lmu_cim=None
@@ -324,7 +326,29 @@ class MegosztottMemoria:
             self.Close(h)
             if cim:
                 self.nezetek[nev] = (cim, tipus)
-        return all(n in self.nezetek for n in PUFFEREK)
+        if not all(n in self.nezetek for n in PUFFEREK):
+            if self.nezetek:
+                self.leall()
+            return False
+        # A megnyitott nézet a játék kilépése után is életben tarthatja az
+        # előző futam adatait. A befejezett írásokat figyeljük, nem a köridőt.
+        addr = self.nezetek["allas"][0]
+        version = rF2MappedBufferVersionBlock.from_address(addr).mVersionUpdateEnd
+        now = time.monotonic()
+        previous = getattr(self, "_score_version", None)
+        if previous is None or version != previous:
+            self._score_version = version
+            self._score_time = now
+            self._score_live = previous is not None
+        elif now - self._score_time >= 8:
+            self.leall()
+            return False
+        return self._score_live
+
+    def varakozas(self):
+        if self.nezetek:
+            return "Várakozás az LMU friss időmérési adataira…"
+        return "Nincs friss LMU-adat. A játék és az rF2 Shared Memory plugin ellenőrzése folyamatban."
 
     # Az LMU saját megosztott memóriája ("LMU_Data", plugin nélkül): ebben van a játék eseménynaplója
     # (results stream: büntetések, incidensek…). Eltolások a játék SharedMemoryInterface.hpp-jából (V1.5).
