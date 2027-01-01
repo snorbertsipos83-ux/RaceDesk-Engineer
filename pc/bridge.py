@@ -70,7 +70,7 @@ def snapshot(raw,grid=None):
     if d.get("demo") or (d.get("diagnostics") or {}).get("demo"): grid = {}
     cars = []
     for c in d["cars"][:180]:
-        row = pick(c, "id cls num name team me pos classPos laps last best ls1 ls2 ls3 gap lapsBehind int inPit pits x z")
+        row = pick(c, "id cls num name team me pos classPos laps last best ls1 ls2 ls3 gap lapsBehind int inPit pits penalties finishStatus x z")
         if type(row.get("id")) != int: continue
         row["num"] = str(row.get("num",""))
         record=(grid or {}).get(row["id"],("",""))

@@ -1077,6 +1077,7 @@ class Feldolgozo:
                 "bs3": v.mBestLapTime - v.mBestSector2 if v.mBestLapTime > 0 and v.mBestSector2 > 0 else 0,
                 "gap": v.mTimeBehindLeader, "lapsBehind": v.mLapsBehindLeader,
                 "int": v.mTimeBehindNext if v.mLapsBehindNext == 0 else 0,
+                "penalties": max(0, int(v.mNumPenalties)), "finishStatus": int(v.mFinishStatus),
                 "inPit": bent, "pits": v.mNumPitstops, "stintStart": self.stint.get(vid, 0),
             })
         autok.sort(key=lambda a: a["pos"] or 999)
